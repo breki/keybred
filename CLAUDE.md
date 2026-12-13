@@ -15,10 +15,20 @@ they require manual approval every time.**
 
 ## Project Overview
 
-<!-- TODO: describe your project here -->
+Keybred is a planned keyboard-first Rust desktop terminal. Read
+[the product brief](docs/product-brief.md) before planning or implementing
+features; it distinguishes agreed requirements, the first milestone,
+proposals and open decisions. [Research](docs/research.md) records candidate
+libraries and implementations without choosing a stack.
 
-- **Stack**: Rust/Axum backend, Svelte 5/Vite frontend
-- **Target platforms**: Windows, Linux, macOS
+- **Intended platform**: native Rust desktop UI; rendering stack undecided.
+- **Required desktop targets**: Linux and Windows.
+- **Initial milestone**: one terminal pane in the launching directory,
+  interactive Bash/PowerShell, keyboard input, scrolling and resizing.
+- **Current repository**: unadapted rustbase scaffold. The crate names and
+  web/deployment instructions below describe inherited template code,
+  not an implemented Keybred terminal or a selected application stack.
+- Keep real sessions, local machine details and credentials out of Git.
 
 ### Workspace Crates
 

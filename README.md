@@ -1,4 +1,32 @@
-# rustbase
+# Keybred
+
+A planned keyboard-first Rust desktop terminal for ordinary shells and
+Claude Code/Codex CLI sessions.
+
+## Start here
+
+- [Product brief](docs/product-brief.md): agreed requirements, working
+  patterns, proposed UI, first milestone and open decisions.
+- [Research](docs/research.md): GPUI and terminal libraries, existing
+  implementations, notification signals and evaluation ideas.
+- [Agent guidance](AGENTS.md) and [shared rules](CLAUDE.md).
+
+The first milestone is a simple CLI launch that opens one terminal window
+in the launch directory, running Bash on Linux or PowerShell on Windows,
+with working keyboard input, scrolling and resizing. It has not been
+implemented. The rendering stack and CLI syntax remain undecided.
+
+## Repository status
+
+Created from the rustbase GitHub template. Application renaming, removal of
+unused template subsystems and downstream shared-crate migration remain to
+be done. The inherited Axum/Svelte application and rustbase binaries are
+scaffolding, not Keybred's chosen architecture or an implemented terminal.
+
+The following reference describes that inherited scaffold. Use its setup
+steps when adapting the repository; the product brief defines Keybred.
+
+## Inherited rustbase template reference
 
 Opinionated Rust project template with Claude Code and Codex
 integration and quality gates.

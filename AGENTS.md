@@ -11,6 +11,14 @@ Read it separately from this file: it exceeds Codex's default project
 instruction size limit. Follow its project rules with the Codex mappings
 below; system, developer, and explicit user instructions take precedence.
 
+## Keybred context
+
+Read `docs/product-brief.md` before implementation. Consult
+`docs/research.md` for candidate libraries and source links. Keep the agreed
+one-pane proof of concept separate from later workspace/agent features.
+No rendering stack has been selected; the web stack is inherited template
+scaffolding. Preserve the ordinary agent CLI/TUI and keyboard-only operation.
+
 ## Codex mappings
 
 - Project skills live in `.agents/skills/`. Invoke `$check`, `$test`,
