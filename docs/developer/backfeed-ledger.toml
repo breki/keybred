@@ -1,0 +1,35 @@
+# Backfeed ledger -- machine-owned by `cargo xtask backfeed-record`.
+#
+# One table per downstream rustbase-derived project. It records
+# how far `/template-backfeed` has already evaluated that
+# downstream's `template-feedback.md`, so a run never re-scans
+# history it has already judged:
+#
+#   watermark        newest feedback-entry date already evaluated
+#                    (YYYY-MM-DD); `backfeed-diff` shows only
+#                    entries on or after this date
+#   downstream-head  the downstream commit SHA seen at last run
+#                    (provenance; best-effort, read from <ds>/.git)
+#   last-run         the date this ledger entry was last updated
+#
+# Do not hand-edit; `cargo xtask backfeed-record` rewrites it.
+
+[bombyx]
+watermark = "2026-10-19"
+downstream-head = "acaefce36712ebae93bc8c6f5ed7bcc92d8c0a1e"
+last-run = "2026-10-19"
+
+[clockdump]
+watermark = "2026-07-18"
+downstream-head = "f7905878f8b264fbcdd25f624ec5b90b0dae6ef3"
+last-run = "2026-07-18"
+
+[jutro]
+watermark = "2026-07-23"
+downstream-head = "ab709316f9002b5d711cd3c0d83e59166f4ffbd4"
+last-run = "2026-07-24"
+
+[ledgerstone]
+watermark = "2026-07-16"
+downstream-head = "969601023c8e7d0c1a83d28de18151dc8e4c38cc"
+last-run = "2026-07-16"

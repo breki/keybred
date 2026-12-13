@@ -1,0 +1,140 @@
+# rustbase
+
+> Opinionated Rust project template with Claude Code and Codex
+> integration, quality gates, and CI/CD.
+
+## Project Structure
+
+Cargo workspace with three crates:
+
+- `crates/rustbase` — Core library and CLI binary
+- `crates/rustbase-web` — Axum web server (optional)
+- `xtask` — Build automation (not published)
+
+Frontend: Svelte 5 + Vite in `frontend/` (optional).
+
+## Build Commands
+
+```
+cargo xtask validate          # fmt + clippy + tests + coverage + dupes + frontend
+cargo xtask check             # type-check all targets (compiles tests, runs none)
+cargo xtask test [filter]     # tests only
+cargo xtask clippy            # lint (+ xtask: all features off, each alone)
+cargo xtask fmt [--check]     # format code (--check: read-only)
+cargo xtask frontend-test [filters] [-- vitest opts]  # frontend unit tests
+cargo xtask coverage          # coverage check (>=90% workspace, >=85% per module)
+cargo xtask dupes             # code duplication check (<=6%)
+cargo xtask deploy            # build + sync + restart on remote Linux+systemd host
+cargo xtask deploy-setup      # one-time remote provisioning (user, dirs, service)
+cargo xtask clean-cache       # drop stale target/{debug,release}/incremental/ content
+```
+
+`cargo xtask validate` is the canonical quality gate;
+CI runs it, and the Stop hook runs a fast subset (fmt-check,
+clippy, doc, tests). Coverage failures
+include uncovered-line ranges per failing module, so
+diagnosis doesn't need a separate detail command.
+
+## Claude Code Skills
+
+Codex reads `AGENTS.md` and discovers adapters in `.agents/skills/`.
+Use `$name` for the project workflow (`$review`, `$commit`, etc.).
+Setup, hook trust, and tool mappings: `docs/ai-agents/codex.md`.
+
+Slash commands shipped under `.claude/commands/`:
+
+| Skill | Purpose |
+|-------|---------|
+| `/check` | Type-check all targets (`cargo xtask check`) |
+| `/test` | Run tests with agent-friendly output |
+| `/validate` | Full quality pipeline with stepwise progress |
+| `/commit` | Save-point commit: CHANGELOG entry and a post-commit workflow retrospective (no version bump, no review) |
+| `/review` | Three reviewers in sequence (Artisan, Red Team, Fresh Reader), one lane each, against an immutable snapshot, with a stopping rule; commits nothing |
+| `/issue` | Work a GitHub issue end to end: verify, plan, TDD, review, PR (needs `gh`) |
+| `/ask` | Re-put the last decision raised in prose as a structured question |
+| `/rundown` | Grouped one-line rundown of the session, ending with what is open |
+| `/short` | Restate the reply above in under 40 words |
+| `/retrospect` | Workflow retrospective on the session (Efficiency / Quality / Speed / Cleanup). Invoked automatically by `/commit`; also callable manually mid-session |
+| `/todo` | Capture a work item with a generated slug into `docs/todo.md` (capture only) |
+| `/implement` | Plan + execute a captured item. Phase 1 writes a working `docs/issues/<slug>.md` (removed at the end); Phase 2 codes with TDD; Phase 3 finalises and hands off to `/commit` |
+| `/template-sync` | Pull improvements from the upstream rustbase template into derived projects; cross-references open divergences from `template-feedback.md` so documented differences aren't re-proposed |
+| `/template-improve` | Log template feedback into one of three lifecycle sections (Open divergences / Resolved / Suggestions to flow back) |
+| `/architect` | Project overview and architecture guide |
+| `/web-dev` | Axum + Svelte 5 + Vite + Playwright patterns |
+
+Deferred review findings are logged in
+`docs/developer/redteam-log.md`, `artisan-log.md` and
+`fresh-reader-log.md` (newest first).
+
+## Template Sync
+
+The repo tracks its template origin in
+`.template-sync.toml`. Derived projects use
+`/template-sync` to pull selected improvements
+upstream-to-downstream while preserving local
+customisations. The sync command consults the
+project's own `template-feedback.md` "Open
+divergences" section and auto-skips incoming changes
+that conflict with a documented divergence.
+
+## Web Server
+
+The `rustbase-web` binary serves the Svelte frontend
+and exposes a JSON API:
+
+```
+rustbase-web [OPTIONS]
+
+Options:
+  -p, --port <PORT>          Port [default: 3000]
+  -b, --bind <ADDR>          Bind address [default: 127.0.0.1]
+  -f, --frontend <PATH>      Frontend dist dir [default: frontend/dist]
+```
+
+### API Endpoints
+
+| Method | Path           | Description            |
+|--------|----------------|------------------------|
+| GET    | /health        | Health check (JSON `{"status":"ok"}`) |
+| GET    | /api/status    | Version and status     |
+| GET    | /api/greeting  | Sample greeting        |
+
+All non-API routes fall back to `index.html` for SPA
+client-side routing.
+
+## Quality Gates
+
+- `#[deny(warnings)]`, `#[forbid(unsafe_code)]`
+- Clippy pedantic + perf
+- 90% line coverage minimum, 85% per module
+- Code duplication <= 6% (production code, tests excluded)
+- `cargo fmt` enforced
+- Frontend: ESLint + Prettier + svelte-check, plus
+  Vitest unit/component tests and Playwright E2E
+
+## Build Profile
+
+`[profile.release]` ships with `incremental = true`
+and `codegen-units = 256`, tuned for fast iteration
+on personal-use deployments. Override these for
+performance-critical targets — see the comment block
+in the workspace `Cargo.toml` for the trade-off
+analysis and override recipe.
+
+## Conventions
+
+- Conventional Commits (`feat`, `fix`, `chore`, etc.)
+  with AI-Generated footer
+- Semantic Versioning (version in
+  `crates/rustbase/Cargo.toml`)
+- Keep a Changelog format in `CHANGELOG.md`
+- LF line endings, 80-char line width
+- TDD: behaviour changes follow strict red/green;
+  structural additions (new self-contained modules)
+  may land test + impl together. See CLAUDE.md
+  "Test-Driven Development" for the full rule.
+
+## Removing the Web App
+
+Delete `crates/rustbase-web/`, `frontend/`, and remove
+`"crates/rustbase-web"` from `Cargo.toml` members.

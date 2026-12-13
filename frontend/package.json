@@ -1,0 +1,44 @@
+{
+  "name": "rustbase-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "dupes": "jscpd src",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fix": "prettier --write . && eslint . --fix",
+    "check:all": "npm run check && npm run lint && npm run format:check && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@testing-library/svelte": "^5.3.1",
+    "@tsconfig/svelte": "^5.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "eslint": "^10.2.0",
+    "eslint-plugin-svelte": "^3.17.0",
+    "globals": "^17.4.0",
+    "jscpd": "^5.0.11",
+    "jsdom": "^29.0.2",
+    "prettier": "^3.8.2",
+    "prettier-plugin-svelte": "^4.1.1",
+    "svelte": "^5.46.4",
+    "svelte-check": "^4.0.0",
+    "svelte-eslint-parser": "^1.6.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.1.6",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "postcss": "8.5.29",
+    "undici": "7.30.0"
+  }
+}

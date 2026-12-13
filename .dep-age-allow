@@ -1,0 +1,16 @@
+# Dependencies waved through the 14-day cooldown gate (dep-age-check).
+# One `name@version` per line, the reason as a comment, e.g.
+#   ring@0.17.9   # RUSTSEC-2026-0042; the only fix is 3 days old
+# The gate reads this file as committed at the base it diffs against:
+# HEAD locally; in CI the pull request's base, or for a push to main
+# the tip before the push. So push or merge a waiver to main before
+# the change that adopts the version. Prune a line once its version
+# is 14 days old.
+vitest@4.1.12  # GHSA-qxg6-89mg-rqv8, GHSA-xp26-3454-mjgp; prune 2026-10-29
+@vitest/mocker@4.1.12  # GHSA-qxg6-89mg-rqv8, GHSA-xp26-3454-mjgp
+@vitest/expect@4.1.12  # same release as vitest@4.1.12
+@vitest/pretty-format@4.1.12  # same release as vitest@4.1.12
+@vitest/runner@4.1.12  # same release as vitest@4.1.12
+@vitest/snapshot@4.1.12  # same release as vitest@4.1.12
+@vitest/spy@4.1.12  # same release as vitest@4.1.12
+@vitest/utils@4.1.12  # same release as vitest@4.1.12
