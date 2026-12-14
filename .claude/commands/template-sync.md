@@ -6,6 +6,15 @@ allowed-tools: Bash(git remote:*), Bash(git fetch:*), Bash(git log:*), Bash(git 
 Sync changes from the upstream rustbase template into
 this project.
 
+## Keybred merge boundaries
+
+Read `docs/xtask-library.md` before applying tooling changes. Merge the
+registry pin and features in `xtask/Cargo.toml`, Keybred settings in
+`xtask/src/helpers.rs`, command selection in `xtask/src/main.rs` and gate
+assembly in `xtask/src/validate.rs`. Shared-library sources and removed
+web/deployment application files must stay absent. Do not restore them
+from upstream. The shared library arrives through dependency updates.
+
 ## Instructions
 
 1. **Read sync state** -- Read `.template-sync.toml` in
@@ -193,7 +202,7 @@ this project.
 9. **Update sync marker** -- Edit `.template-sync.toml`:
    - Set `last-synced` to `template/main` HEAD SHA
    - Set `last-synced-version` to the version from the
-     template's `crates/rustbase/Cargo.toml` at that SHA
+     template's application manifest at that SHA
      (use `git show template/main:crates/rustbase/Cargo.toml`
      to read it).
      **Windows note:** the `<rev>:<path>` form of

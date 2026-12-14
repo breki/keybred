@@ -4,16 +4,6 @@
 mod backfeed;
 #[cfg(feature = "clean-cache")]
 mod clean_cache;
-#[cfg(feature = "deploy")]
-mod deploy;
-#[cfg(feature = "deploy")]
-mod deploy_config;
-#[cfg(feature = "deploy")]
-mod deploy_guard;
-#[cfg(feature = "deploy")]
-mod deploy_remote;
-#[cfg(feature = "deploy")]
-mod deploy_setup;
 #[cfg(feature = "template-tools")]
 mod feedback;
 mod helpers;
@@ -54,13 +44,6 @@ enum XCommand {
         #[arg(long, value_name = "GATE")]
         skip: Vec<String>,
     },
-    /// Deploy to a remote Linux host (build frontend, sync,
-    /// build on remote, restart service)
-    #[cfg(feature = "deploy")]
-    Deploy,
-    /// One-time remote provisioning (user, dirs, service)
-    #[cfg(feature = "deploy")]
-    DeploySetup,
     /// Empty `target/{debug,release}/incremental/` while
     /// keeping the dirs themselves (manual invocation only)
     #[cfg(feature = "clean-cache")]
@@ -127,10 +110,6 @@ fn main() {
     let result = match cli.command {
         XCommand::Lib(cmd) => cli::run(cmd, &tasks_config()),
         XCommand::Validate { check, skip } => validate::validate(check, &skip),
-        #[cfg(feature = "deploy")]
-        XCommand::Deploy => deploy::deploy(),
-        #[cfg(feature = "deploy")]
-        XCommand::DeploySetup => deploy_setup::deploy_setup(),
         #[cfg(feature = "clean-cache")]
         XCommand::CleanCache => clean_cache::clean_cache(),
         #[cfg(feature = "template-tools")]

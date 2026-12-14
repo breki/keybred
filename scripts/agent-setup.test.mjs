@@ -11,7 +11,7 @@ const root = resolve(import.meta.dirname, '..');
 
 // Mock tools keep hook tests offline and prevent changes to the real index.
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'rustbase-hooks-'));
+  const dir = mkdtempSync(join(tmpdir(), 'keybred-hooks-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
@@ -20,7 +20,7 @@ function fixture(t) {
 if [[ "$1" == rev-parse ]]; then
   printf '%s\\n' "$TEST_ROOT"
 elif [[ "$1" == diff && "$TEST_CHANGED" == yes ]]; then
-  printf 'crates/rustbase/src/lib.rs\\n'
+  printf 'crates/keybred/src/lib.rs\\n'
 fi
 `, { mode: 0o755 });
   writeFileSync(join(bin, 'cargo'), `#!/usr/bin/env bash

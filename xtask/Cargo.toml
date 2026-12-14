@@ -17,12 +17,10 @@ workspace = true
 # every feature off and each one alone, so a dropped group leaves
 # no dead code behind. See "Optional xtask features" in CLAUDE.md.
 [features]
-default = ["frontend", "deploy", "template-tools", "clean-cache"]
+default = ["template-tools", "clean-cache"]
 # The four `frontend-*` gates and subcommands (Prettier, svelte-check,
 # jscpd, vitest), from the library's `frontend` feature.
 frontend = ["rustbase-xtask/frontend"]
-# `deploy` and `deploy-setup`.
-deploy = []
 # The commands behind `/template-sync`, `/template-improve` and
 # `/template-backfeed`: `sync-candidates`, `feedback-add`,
 # `backfeed-diff`, `backfeed-record`. A derived project keeps it
@@ -35,8 +33,8 @@ clean-cache = ["dep:windows-sys"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-serde_json = "1"
-rustbase-xtask = { path = "../crates/rustbase-xtask", version = "0.3", features = ["clap"] }
+serde_json = "1.0.157"
+rustbase-xtask = { version = "=0.3.0", features = ["clap"] }
 
 # Used only for the canonical
 # `FILE_ATTRIBUTE_REPARSE_POINT` constant in

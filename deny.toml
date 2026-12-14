@@ -25,13 +25,13 @@
 allow = [
     "MIT",
     "Apache-2.0",
-    # A permissive BSD variant; present in the web stack's transitive
-    # tree (a crate offering `MIT AND BSD-3-Clause` needs both).
-    "BSD-3-Clause",
-    # rustix / linux-raw-sys. The exception only *loosens*
-    # Apache-2.0, removing the requirement to carry the licence into
-    # derived binaries.
     "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "NCSA",
+    "Zlib",
     # unicode-ident, as `(MIT OR Apache-2.0) AND Unicode-3.0` -- the
     # `AND` means these terms apply on top, so this is required
     # rather than optional. Permissive, attribution only.
@@ -52,6 +52,19 @@ allow = [
 # matches nothing is a stale entry.
 unused-allowed-license = "deny"
 confidence-threshold = 0.9
+
+# GPUI's Windows font loader, macOS binding generator and directory helper.
+[[licenses.exceptions]]
+name = "dwrote"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "cbindgen"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "option-ext"
+allow = ["MPL-2.0"]
 
 [bans]
 # Two copies of one crate is not an error here -- a transitive tree

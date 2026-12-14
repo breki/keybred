@@ -1,6 +1,6 @@
 ---
 name: update-deps
-description: "Upgrade third-party dependencies (Rust + frontend) within the cooldown"
+description: "Upgrade Rust dependencies within the cooldown"
 ---
 
 Read `AGENTS.md` in the repository root for Codex tool and workflow mappings.

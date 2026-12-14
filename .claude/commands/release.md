@@ -7,9 +7,8 @@ Cut a SemVer release: bump the version, promote the
 `[Unreleased]` block in `CHANGELOG.md` to a dated release
 section, validate, commit, and tag.
 
-`/release` is the prerequisite for `cargo xtask deploy` --
-the deploy task refuses to ship a `HEAD` that is not on a
-`vX.Y.Z` tag matching `Cargo.toml`.
+Keybred has no deployment or binary publishing command configured.
+The workflow records validated source with an annotated release tag.
 
 ## Usage
 
@@ -25,7 +24,7 @@ the deploy task refuses to ship a `HEAD` that is not on a
 1. **Check working tree is clean** -- Run `git status`.
    Refuse if there are any unstaged, uncommitted or
    untracked changes: the later steps dirty
-   `crates/rustbase/Cargo.toml`, `Cargo.lock`,
+   `crates/keybred/Cargo.toml`, `Cargo.lock`,
    `CHANGELOG.md` and the docs `version-sync` rewrites, and
    nothing else may ride along. A retry after a release that
    failed before step 9's commit starts from a clean tree
@@ -45,16 +44,14 @@ the deploy task refuses to ship a `HEAD` that is not on a
    `cargo -q xtask changelog infer-bump`, even when a level was
    passed: it fails with "nothing to release" when
    `[Unreleased]` holds no bullet, and then abort. Reason: a
-   release with no user-visible changes is a deploy in
-   disguise; if the user wants to ship the same version with
-   no changes, they should just `cargo xtask deploy` (which
-   will pass the tag check on the existing tag).
+   release with no user-visible changes has nothing to record.
+   Use the existing tag to rebuild the same source.
 
    One exception, checked only when the abort happens: if
    `HEAD` is a `release: vX.Y.Z` commit (`git log -1`) that
    `git describe --exact-match --match 'v*' HEAD` finds no
    tag on, an earlier run stopped at step 10. Say instead
-   that the release commit has no tag, so deploy refuses it,
+   that the release commit has no tag,
    and point to step 10's hand finish.
 
 3. **Determine the bump:**
@@ -77,18 +74,18 @@ the deploy task refuses to ship a `HEAD` that is not on a
 
 4. **Compute the new version:**
    - Read the current version from
-     `crates/rustbase/Cargo.toml`.
+     `crates/keybred/Cargo.toml`.
    - Apply the bump (major: `X+1.0.0`; minor: `X.Y+1.0`;
      patch: `X.Y.Z+1`).
    - Today's date in ISO format (`YYYY-MM-DD`) -- the date in
      your session context; ask the operator if there is none.
      Do not hardcode it.
 
-5. **Edit `crates/rustbase/Cargo.toml`** -- update the
+5. **Edit `crates/keybred/Cargo.toml`** -- update the
    `version = "X.Y.Z"` line.
 
 6. **Sync `Cargo.lock` and the docs' version** -- run
-   `cargo update -p rustbase`
+   `cargo update -p keybred`
    (updates only that package's entry). Do **not** use
    `cargo generate-lockfile` -- it refreshes every
    transitive dependency, folding an unrelated
@@ -125,9 +122,7 @@ the deploy task refuses to ship a `HEAD` that is not on a
      ## [X.Y.Z] - YYYY-MM-DD
      ```
 
-8. **Run the release gates** -- three checks, all before
-   the tag, because the tag is what `cargo xtask deploy`
-   trusts:
+8. **Run the release gates** -- three checks before the tag:
    - **`cargo -q xtask validate`** -- the umbrella gate. If it
      fails, abort and tell the user what failed; do not
      commit a broken release.
@@ -170,7 +165,7 @@ the deploy task refuses to ship a `HEAD` that is not on a
      included) can catch it. Abort if it fails.
 
 9. **Stage and commit:**
-   - Stage `crates/rustbase/Cargo.toml`, `Cargo.lock`,
+   - Stage `crates/keybred/Cargo.toml`, `Cargo.lock`,
      `CHANGELOG.md` and the files `version-sync` listed as
      having a sentinel (and nothing else). If `git status`
      shows one of those as untracked, stop and ask the
@@ -195,9 +190,8 @@ the deploy task refuses to ship a `HEAD` that is not on a
      ```
 
 10. **Tag** -- the tag must be **annotated**, never
-    lightweight (`git tag vX.Y.Z`): the deploy guard runs
-    `git describe --exact-match --match 'v*' HEAD`, which
-    only sees annotated tags by default. Whether it is also
+    lightweight (`git tag vX.Y.Z`), so the source release has
+    an explicit release annotation. Whether it is also
     signed depends on one file. `git ls-files
     .github/release-signers` prints that path when the
     project tracks a list of keys allowed to sign releases,
@@ -209,8 +203,7 @@ the deploy task refuses to ship a `HEAD` that is not on a
       `cargo -q xtask verify-release-tag vX.Y.Z`, whatever
       `git tag -s` printed or returned. git can exit 0 and
       leave an unsigned tag (a passphrase-protected key with
-      no ssh-agent does this), and the deploy guard accepts
-      any annotated tag, so only the check decides.
+      no ssh-agent does this), so only the signature check decides.
     - **When either command fails**, keep the release commit
       and report the reason. Do not rerun `/release`: its
       `[Unreleased]` block is already promoted, so step 2
@@ -251,11 +244,9 @@ the deploy task refuses to ship a `HEAD` that is not on a
     - The CHANGELOG bullets that were released
     - The targets the cross-platform clippy linted, so a
       platform that was never checked is visible
-    - "Next: `cargo xtask deploy` will now accept this
-      HEAD." (or "Push with `git push && git push
-      --tags`" if appropriate). After a step-10 failure,
-      say instead that the release commit has no tag yet,
-      so deploy refuses it, and how to finish (step 10).
+    - "The release is local; push the commit and tag when ready."
+      After a step-10 failure, say that the release commit has no
+      tag yet and explain how to finish (step 10).
 
     This command has no `git push` grant, deliberately: the
     operator pushes.

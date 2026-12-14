@@ -26,8 +26,9 @@ A rendering and terminal-engine proof of concept:
 
 The purpose is to validate terminal compatibility, rendering performance
 and responsiveness. Saved workspaces, splits, session discovery, agent
-integration and notifications are later milestones. The CLI syntax and
-rendering stack are not selected yet.
+integration and notifications are later milestones. The CLI syntax remains
+open. GPUI was selected as the rendering framework on 13 December 2026;
+the first prototype will use Alacritty for emulation.
 
 ## Firm requirements for the eventual application
 
@@ -119,20 +120,18 @@ Keybred has no required coupling to Silkboard or another progress dashboard.
 
 ## Open decisions and repository preparation
 
-- Rendering framework and terminal engine, or a component/application fork.
+- GPUI release and terminal integration details for the first prototype.
 - CLI syntax, startup/exit behavior and ownership of child processes.
 - Workspace layout, storage format, defaults and keyboard bindings.
 - In-app branch/worktree management and the Sessionary integration boundary.
 - Reliable provider attention signals and vendor remote-control lifecycle.
 
-The repository was generated from rustbase. Before implementing the proof
-of concept, adapt its application names and remove unused web/deployment
-scaffolding using the inherited setup guidance in CLAUDE.md and README.md.
-Consume published rustbase shared crates rather than copying their source
-into the eventual downstream workspace; see
-[the downstream migration guidance](xtask-library.md#migrating-a-downstream).
+The repository was generated from rustbase and adapted for Keybred. The
+application crate is renamed; unused web/deployment scaffolding and copied
+shared-library sources are removed. Build tooling consumes the published
+rustbase-xtask crate; see
+[the downstream migration guidance](xtask-library.md).
 Keep dependency adoption subject to the 14-day policy in CLAUDE.md.
 
 See [research](research.md) for libraries, existing implementations and the
-proposed evaluation. No framework choice or performance claim is approved
-by this document.
+proposed evaluation. GPUI is selected; no performance claim is established.

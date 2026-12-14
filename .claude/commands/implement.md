@@ -1,6 +1,6 @@
 ---
 description: Plan and implement a captured issue from docs/todo.md
-allowed-tools: Bash(cargo xtask*), Bash(cargo -q xtask*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rm:*), Bash(scripts/e2e.sh*), Read, Write, Edit, Glob, Grep, Agent, AskUserQuestion, Skill(commit), Skill(review)
+allowed-tools: Bash(cargo xtask*), Bash(cargo -q xtask*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git rm:*), Read, Write, Edit, Glob, Grep, Agent, AskUserQuestion, Skill(commit), Skill(review)
 ---
 
 Plan and implement an item captured by `/todo`. The
@@ -94,17 +94,11 @@ particular:
   Development" for the full rule.
 - **Test level -- prefer the cheapest that proves
   the behaviour.** Rust unit tests for library
-  logic, integration tests for CLI behaviour,
-  Vitest unit/component tests for frontend logic.
-  Reach for a Playwright E2E test only when the
-  behaviour genuinely requires a real browser:
-  full-page navigation, multi-route flows, real
-  network boundaries, focus or keyboard
-  interactions that depend on the actual DOM, or a
-  bug that only reproduces end-to-end. Note the
-  choice briefly in the issue doc's
-  `## Test strategy` section. Use the `web-dev`
-  skill when writing E2E tests.
+  logic and integration tests for CLI behaviour.
+  For native UI work, use integration tests where practical and
+  exercise keyboard focus, rendering and interaction in the application.
+  Record the test level in the issue doc's `## Test strategy` section.
+
 - **All tests must pass.** Fix pre-existing failures
   you encounter; do not work around them.
 - **Update `Status:`** in `docs/issues/<slug>.md` to
@@ -152,28 +146,11 @@ particular:
    live work only; the commit and git history record what
    shipped.
 
-5. Verify the change manually. For UI / API
-   changes, exercise the feature in a browser (run
-   the backend + frontend dev servers; see
-   `CLAUDE.md` "Frontend Development"). For
-   deployment-affecting changes consider running
-   `cargo xtask deploy` against a staging target.
+5. Verify the change manually. For desktop UI changes, exercise the
+   native application on the affected platforms.
 
-6. **Review, if you want the work hardened.** Run
-   `/review` before committing; it is a separate
-   process from `/commit` (see `CLAUDE.md` under
-   **Reviewing is its own process**). It comes after
-   step 5 on purpose: verification can reshape the
-   design, and reviewers should not read code that is
-   about to change. Reshaping is likely with inference /
-   heuristic logic, open clarifying questions, user data the agent
-   has not seen, or an undo / inverse /
-   optimistic-concurrency path -- a shape an adversarial
-   review routinely overturns, because it looks right
-   for the simple case and breaks the recurring or
-   concurrent one.
-
-7. Commit with `/commit`.
+6. Commit with `/commit`, which runs the project review after
+   manual verification and before staging.
 
 ## Rules
 

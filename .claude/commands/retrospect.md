@@ -179,11 +179,10 @@ Speed:
 
 Cleanup:
   3-stale-skill-ref [trivial]
-    Short: `web-dev` names a renamed config file.
-    Long: the web-dev skill still names
-      `playwright.config.js`; the file is
-      `playwright.config.ts`.
-    Fix: rename the reference in the web-dev skill.
+    Short: the architecture guide names an old crate.
+    Long: its entry-point path still uses the template
+      application name after the crate was renamed.
+    Fix: update the architecture guide to match the crate.
 ```
 
 Every shown finding names a concrete edit / command /

@@ -2,19 +2,9 @@ name: Release
 
 # Fires on the annotated tag that `/release` creates.
 #
-# This template's distribution is `cargo xtask deploy` (a remote
-# Linux + systemd host), not a set of published binary archives, so
-# there is deliberately **no build-and-publish matrix here** -- the
-# tag's job is to run the heavier gates somewhere nobody can skip,
-# not to mint release assets. A project that *does* ship binaries
-# (a `cargo install` CLI, say) adds a build/publish job below, and
-# puts `cargo xtask licenses --package <crate> --target <triple>
-# --out <archive dir>/` in it: the licences of the crates a binary is
-# built from require their texts to travel with it. It also copies
-# the project's own `LICENSE` into that directory, which the
-# generated file refers to. Such a job must run on a tag push only
-# (`if: github.event_name == 'push' && startsWith(github.ref,
-# 'refs/tags/v')`), since this workflow can also be started by hand.
+# Keybred distribution is not configured yet. Tags and manual runs
+# run quality gates only. Future binary archives must carry the
+# application's LICENSE and generated third-party licence notices.
 #
 # Started by hand (Actions, Release, Run workflow) on any branch, it
 # runs the gates on that branch's tip before a tag, rather than only
@@ -73,6 +63,12 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup component add llvm-tools-preview
+
+      - name: Install Linux desktop development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libfontconfig1-dev libssl-dev libxcb1-dev
 
       # **No `~/.cargo/bin` cache for these tools, and installed
       # `--force`.** cargo-llvm-cov runs the instrumented test

@@ -16,8 +16,8 @@ below; system, developer, and explicit user instructions take precedence.
 Read `docs/product-brief.md` before implementation. Consult
 `docs/research.md` for candidate libraries and source links. Keep the agreed
 one-pane proof of concept separate from later workspace/agent features.
-No rendering stack has been selected; the web stack is inherited template
-scaffolding. Preserve the ordinary agent CLI/TUI and keyboard-only operation.
+The prototype uses GPUI and Alacritty. Preserve the ordinary agent CLI/TUI
+and keyboard-only operation.
 
 ## Codex mappings
 
@@ -49,7 +49,8 @@ scaffolding. Preserve the ordinary agent CLI/TUI and keyboard-only operation.
   or cannot write merely because its Claude definition says so.
 - Use `Codex` in the `AI-Generated` commit footer, with the actual model
   and date. Preserve the existing Conventional Commits format and the
-  separation of `$commit`, `$review`, and `$release`.
+  distinction between a commit and a release. `$commit` invokes the
+  project `$review` workflow before staging.
 - Use the current platform's paths and available browser/file tools for
   `$html-report`; keep the report local and self-contained. Claude's
   scratchpad and Windows Desktop example are not assumed to exist.

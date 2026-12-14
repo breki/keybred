@@ -1,24 +1,15 @@
 ---
 description: Commit current changes following project conventions
-allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git tag --list:*), Bash(git add:*), Bash(git commit:*), Bash(scripts/e2e.sh*), Bash(cargo xtask*), Bash(cargo -q xtask*), Read, Edit, AskUserQuestion, Skill(retrospect)
+allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git tag --list:*), Bash(git add:*), Bash(git commit:*), Bash(cargo xtask*), Bash(cargo -q xtask*), Read, Edit, AskUserQuestion, Skill(review), Skill(retrospect)
 ---
 
 Commit the current changes following the project's git commit
 conventions.
 
-`/commit` is a save-point, not a release event. It does **not**
-bump the version, sync `Cargo.lock`, or run
-`cargo xtask validate`. Those belong to `/release`, which is
-invoked separately (and is required before
-`cargo xtask deploy`). `/commit` itself never runs
-`cargo xtask validate`; if you want the full gate on a
-work-in-progress, run it manually at your own shell (outside
-this flow). `/release` runs it as the authoritative release
-gate.
-
-`/commit` does no reviewing either. Run `/review` first when
-you want the work hardened; `CLAUDE.md` under **Reviewing is
-its own process** says why the two are separate.
+`/commit` runs the project review before staging. For source changes,
+that review runs `cargo xtask validate --check`. The separate
+`/release` workflow handles version bumps, release lockfile updates and
+the release gates.
 
 ## Instructions
 
@@ -27,14 +18,23 @@ its own process** says why the two are separate.
    - `git diff` for unstaged changes
    - `git diff --cached` for staged changes
    - `git log --oneline -5` for recent commit style reference
+   - If there are no changes to commit, inform the user and stop.
 
-2. **Review changes** - Analyze what was changed and determine:
+2. **Run `/review`** against `HEAD` for the pending change. Follow the
+   shared review workflow, including its scope and stage rules: source
+   changes run artisan, red-team and fresh-reader in sequence. Prose-only
+   changes run fresh-reader. Wait for the review to finish and resolve any
+   questions it raises before continuing.
+
+3. **Analyze the reviewed changes** - Read status and both diffs again
+   to account for review fixes and identify what belongs in the commit.
+   Determine:
    - The commit type: feat, fix, chore, refactor, docs, test,
      style, perf
    - A concise subject line (imperative mood, no period)
    - A brief body explaining what and why
 
-3. **Update CHANGELOG.md** (for user-observable
+4. **Update CHANGELOG.md** (for user-observable
    changes):
    - The trigger is the **observable effect**, not the
      commit type. If a user of the software would see
@@ -86,22 +86,15 @@ its own process** says why the two are separate.
      only changes, CI/lint config tweaks invisible to
      users, docs-only edits.
 
-4. **E2E tests** -- Run `scripts/e2e.sh` to verify the
-   full stack works end-to-end. The script kills stale
-   servers and runs Playwright, which auto-starts both
-   backend and frontend using test data (not production
-   data).
-   - If E2E tests **fail**, ask the user whether to
-     commit anyway or abort.
-   - Skip if no frontend or API changes in the diff.
-
-5. **Fix line endings** - After staging, check for CRLF
-   warnings. All text files must use LF line endings.
+5. **Verify application behavior** -- confirm relevant tests and manual
+   checks have passed. Desktop UI changes must be exercised in the native
+   application.
 
 6. **Stage files** - Add specific files by name (avoid
    `git add -A` or `git add .`). Never commit sensitive
    files (.env, credentials, etc.). Include the
-   changelog if updated.
+   changelog if updated. Check for CRLF warnings after staging.
+   All text files must use LF line endings.
 
 7. **Commit** using this exact format (use HEREDOC):
 
@@ -141,7 +134,7 @@ EOF
 - Use the AI-Generated footer format shown above
 - If no changes to commit, inform the user
 - If changes look incomplete or risky, ask before committing
-- Never bump `crates/rustbase/Cargo.toml` from `/commit`.
+- Never bump `crates/keybred/Cargo.toml` from `/commit`.
   That is `/release`'s job.
 
 ## Commit Types

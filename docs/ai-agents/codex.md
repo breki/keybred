@@ -7,7 +7,7 @@ There is no model pin or repository override of your approval policy.
 
 ## Project workflows
 
-Codex discovers the 22 adapters in `.agents/skills/`. Type `$` to
+Codex discovers the project adapters in `.agents/skills/`. Type `$` to
 select one, or use `/skills` in Codex CLI. For example:
 
 ```text
@@ -19,14 +19,15 @@ $review
 $commit
 ```
 
-Every command under `.claude/commands/` and both domain skills under
+Every command under `.claude/commands/` and the architecture skill under
 `.claude/skills/` have an adapter. Command workflows require explicit
-invocation; architecture and web development skills can also activate
+invocation; the architecture skill can also activate
 when relevant. The adapters read the original workflow files, including
 any referenced procedures, so edits to shared instructions apply to both
 agents. Arguments come from the user's invocation.
 
-Use `$review` for the project's snapshot-based review workflow. Codex's
+The `$commit` skill runs the project's snapshot-based review before
+staging. Use `$review` to run the same workflow independently. Codex's
 built-in `/review` is a separate feature. `$review` uses the `artisan`,
 `red-team`, and `fresh-reader` roles under `.codex/agents/`; each reads
 its shared `.claude/agents/` brief. The shared procedure determines which
@@ -84,8 +85,8 @@ in a fresh Codex session and review the hook through `/hooks`.
 
 When adding or removing a Claude command or domain skill, update the
 matching Codex adapter. When editing a review role, keep its substantive
-criteria in the shared role brief. When removing the optional web app,
-remove `.agents/skills/web-dev/` along with the Claude skill entry.
+criteria in the shared role brief. Keep adapters in sync when removing
+shared domain skills.
 The current `cargo xtask canon-check` scans the Claude canon; the Node
 checks above cover adapter parity and hook behavior separately.
 

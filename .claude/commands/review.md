@@ -5,10 +5,9 @@ argument-hint: "[base commit]"
 
 Review the change with one reviewer at a time, fixing what each
 finds before the next one reads. **This command never commits.**
-It leaves the tree edited, reports what happened, and the
-developer decides when the work becomes a commit. Nothing
-requires this command; `CLAUDE.md` under **Reviewing is its own
-process** says why.
+It leaves the tree edited and reports what happened. When invoked
+by `/commit`, it returns control to the commit workflow for staging
+and committing. It can also be run independently.
 
 This file carries no `allowed-tools` line on purpose. An
 incomplete list is worse than none: a step that runs something
@@ -81,8 +80,8 @@ last.
 
 ### Snapshot
 
-Reviewers must read one immutable text, not a tree that moves
-while they read it.
+Save the diff for artisan and red-team and the changed-file list for
+fresh-reader, who uses the list to read the full files.
 
 ```bash
 mkdir -p target
@@ -130,8 +129,8 @@ reviewer's.
 
 - **A code change** -- `cargo xtask validate --check`, so the
   formatter cannot rewrite the tree the snapshot just captured.
-  A UI change also needs the browser check from **Definition
-  of Done**.
+  A desktop UI change also needs the native application check from
+  **Definition of Done**.
 - **A sample config, a quoted command** -- execute it and
   compare. Do not eyeball it.
 - **A procedure document** -- follow it from the state it
@@ -224,7 +223,8 @@ to keep and the ID greps. Each entry is a `### <id>` heading
 (the level `canon-check` and `records-check` read), a
 `**Category:**` line, and a short description. Any other field
 line under the heading must use a label `records-check` knows
-(`crates/rustbase-xtask/src/records.rs`, `KNOWN_LABELS`).
+(the published rustbase-xtask records module): `Category`, `Summary`,
+`Source`, `Issue`, `Depends on` and `Supersedes`.
 
 **Closing one is the other half of the rule:**
 

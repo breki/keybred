@@ -1,9 +1,6 @@
 [workspace]
 members = [
-    "crates/rustbase",
-    "crates/rustbase-updater",
-    "crates/rustbase-web",
-    "crates/rustbase-xtask",
+    "crates/keybred",
     "xtask",
 ]
 resolver = "2"
@@ -23,21 +20,10 @@ missing_panics_doc = "allow"
 must_use_candidate = "allow"
 module_name_repetitions = "allow"
 
-# Extra paths to exclude from the coverage gate, merged with
-# `cargo xtask coverage`'s baseline (which already ignores
-# src/main.rs and src/bin/). Each entry is a regex fragment
-# passed to `cargo llvm-cov --ignore-filename-regex`. Use this
-# for hardware-bound leaf modules that can't run under llvm-cov
-# in CI (see CLAUDE.md "Coverage exceptions for hardware-bound
-# code"). Use single-quoted TOML literal strings so
-# backslashes reach the regex verbatim.
 [workspace.metadata.coverage]
-# The shared library's process leaves: the cooldown gate's
-# (curl, git) and every cargo, npm and code-dupes spawn.
-ignore = [
-    'rustbase-xtask[/\\]src[/\\]dep_age[/\\]io\.rs',
-    'rustbase-xtask[/\\]src[/\\]process\.rs',
-]
+# Native window/painting and PTY leaves are exercised by desktop and
+# process smoke tests. Terminal parsing and keyboard policy stay covered.
+ignore = ['crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$']
 
 [profile.test]
 opt-level = 1

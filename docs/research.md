@@ -16,6 +16,11 @@ are in [the product brief](product-brief.md).
 
 A rendering library does not automatically supply the other layers.
 
+The [one-pane evaluation](terminal-evaluation.md) records the current
+comparison, published-source checks and a proposed first experiment.
+The user selected GPUI after this comparison. The first prototype uses
+GPUI with an application-owned terminal view and Alacritty emulation.
+
 ## Libraries
 
 - [GPUI](https://gpui.rs/) is Zed's Rust GPU-rendered UI framework, with
@@ -58,7 +63,8 @@ A rendering library does not automatically supply the other layers.
 
 OmniPTY was suggested as the first desktop-architecture reference and
 rterminal as an agent-integration reference. No candidate or fork has been
-selected. Check reuse terms and current platform support during evaluation.
+selected as a fork. GPUI is now selected as the framework. Check reuse
+terms and current platform support during integration.
 
 ## Agent signals
 

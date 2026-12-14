@@ -14,10 +14,8 @@ target/
 .DS_Store
 Thumbs.db
 
-# Claude Code
+# Local agent settings and credentials
 .claude/settings.local.json
-
-# Environment
 .env
 .env.*
 
@@ -26,28 +24,3 @@ coverage.xml
 coverage.json
 *.profraw
 *.profdata
-
-# Frontend (covered by frontend/.gitignore, belt-and-suspenders)
-/frontend/node_modules/
-/frontend/dist/
-
-# Port config (local override)
-.ports
-
-# Deploy config (local override; .deploy.sample is committed)
-.deploy
-
-# Playwright
-/test-results/
-/playwright-report/
-/playwright/.cache/
-
-# E2E test data (copied from fixtures at runtime)
-/test-data/
-
-# Node (root-level, for Playwright). The root package-lock.json
-# is committed so the cooldown gate can check the E2E harness.
-/node_modules/
-
-# mise local overrides
-.mise.local.toml

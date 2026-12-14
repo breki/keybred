@@ -30,6 +30,21 @@ section they belong to.
 
 ## Open divergences
 
+### tf-2026-12-13-keybred-desktop-workspace-and-published-build-to -- Keybred desktop workspace and published build tooling
+
+Keybred is a native Rust desktop terminal project. Its application lives in
+crates/keybred; no rendering framework has been selected yet. The copied
+web application, frontend, browser tests, server deployment and updater
+source were removed during preparation.
+
+Shared gates use the published rustbase-xtask dependency. Do not restore
+crates/rustbase-xtask or crates/rustbase-updater from the template. Merge
+xtask/Cargo.toml, xtask/src/helpers.rs, xtask/src/main.rs and
+xtask/src/validate.rs using docs/xtask-library.md. The optional frontend
+tooling feature stays disabled by default; there is no deploy feature.
+Keep README.md, CLAUDE.md, build.ps1, CI and shared workflows aligned with
+this layout, and keep the deleted web-dev skill and Codex adapter absent.
+
 ### tf-2026-04-10-build-ps1-build-command-double-validates -- `build.ps1 build` command double-validates
 
 `Invoke-Build` (line 36) calls `Invoke-Validate`, which
@@ -1095,6 +1110,25 @@ and `jsdom`; `test` script wired into the frontend.
 ---
 
 ## Suggestions to flow back to the template
+
+### tf-2026-12-13-exact-suffixed-dependency-versions-and-registry -- Exact suffixed dependency versions and registry request throttling
+
+Adopting GPUI 0.2.2 in Keybred exposed two issues in rustbase-xtask 0.3.0.
+
+The locked versions spirv 0.3.0+sdk-1.3.268.0, toml 1.2.3+spec-1.1.0 and
+Zed's published -zed versions are present in crates.io with old publication
+dates and non-yanked status, but preflight reports that they are absent
+from the registry listing. Checking an exact adopted version needs to
+handle these names even when latest-aged intentionally omits prereleases.
+Keybred recorded exact metadata-verified versions as temporary waivers.
+
+A large dependency graph also caused the repeat cooldown gate to receive
+HTTP 429 responses. Preflight's first serial scan succeeded except for the
+known exceptions; a later check sent another burst of registry requests.
+A persistent short-lived metadata cache and shared request throttling or
+Retry-After handling would keep large first adoptions reliable. A local
+serialized curl wrapper is being used only to space actual server requests
+while verifying this change; no fake registry responses are supplied.
 
 (In a derived project, this section lists ideas the
 project wants to push upstream into the template. In

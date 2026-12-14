@@ -17,10 +17,13 @@ and this project adheres to
   again after the coverage gate's intermittent failure (#81). In this template,
   which has no publish job, a manual run only checks; a project that adds one
   must limit it to tag pushes.
-- Codex integration shares the Claude workflows through AGENTS.md, 22 project
+- Codex integration shares the Claude workflows through AGENTS.md, project
   skill adapters, three reviewer roles, and a Stop validation hook with
   Codex-compatible JSON. Setup and hook trust are documented in
   docs/ai-agents/codex.md.
+- Add the GPUI one-pane terminal prototype with an Alacritty model, native
+  Bash/PowerShell PTY launch, keyboard input, paste, scrolling and resizing;
+  native desktop verification remains in progress.
 
 ### Changed
 
@@ -28,11 +31,20 @@ and this project adheres to
   instead of installing the newest, and logs their versions; README.md's
   prerequisites pin the same versions, so local and CI gates measure alike
   (#81).
+- Adapt the workspace for Keybred: rename the application and CLI, consume
+  published rustbase-xtask, and remove unused web, browser-test, updater and
+  server-deployment scaffolding.
 
 ### Fixed
 
 - The Stop validation hook checks the value of stop_hook_active, so a false flag
   no longer skips checks for modified Rust files.
+- Require serde_json 1.0.157 in build tooling to address RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659; record the temporary security
+  cooldown waiver.
+- Resolve an installed monospace font, cache grouped terminal text, batch PTY
+  output and add Wayland window controls; native interaction verification
+  remains open.
 
 ### Removed
 
