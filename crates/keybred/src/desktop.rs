@@ -3,32 +3,83 @@
 #![allow(clippy::cast_precision_loss)]
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 pub mod benchmark;
+mod settings;
+mod tabs;
+mod window;
+mod window_placement;
+mod window_state;
 
-use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Application, AsyncApp, Bounds, Context, Decorations,
-    FocusHandle, Font, FontFeatures, FontStyle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
-    ResizeEdge, ScrollWheelEvent, ShapedLine, StatefulInteractiveElement,
-    Styled, Task, TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window,
-    WindowBounds, WindowDecorations, WindowOptions, canvas, div, fill, font,
-    point, px, rgb, size,
+    App, AppContext, Application, AsyncApp, Bounds, Context, EventEmitter,
+    FocusHandle, Font, FontStyle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ResizeEdge,
+    ScrollWheelEvent, ShapedLine, StatefulInteractiveElement, Styled, Task,
+    TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window, WindowBounds,
+    WindowDecorations, WindowOptions, canvas, div, fill, point, px, rgb, size,
 };
 
-use crate::presentation::{RowPlan, WindowEdge, resize_edge};
+use self::window::TerminalWindow;
+use self::window_placement::WindowPlacement;
+use self::window_state::MIN_WINDOW_SIZE;
+use crate::preferences::{
+    DEFAULT_LINE_HEIGHT, LineHeight, RowMetrics, TerminalPreferences,
+};
+use crate::presentation::{RowPlan, WindowEdge};
 use crate::session::{Output, Session, SessionError};
 use crate::terminal::{
     BACKGROUND, CellSnapshot, Frame, InputAction, Key, TerminalModel,
     encode_key, grid_dimensions, input_action,
 };
 
-const FONT_SIZE: Pixels = px(15.);
 const RESIZE_BORDER: f32 = 6.;
+
+#[derive(Clone, PartialEq, Eq)]
+struct Appearance {
+    font: Font,
+    size: u16,
+    line_height: u16,
+}
+
+impl Appearance {
+    fn new(
+        font: Font,
+        size: u16,
+        line_height: LineHeight,
+        system: &gpui::TextSystem,
+    ) -> Self {
+        let mut appearance = Self {
+            font,
+            size,
+            line_height: DEFAULT_LINE_HEIGHT,
+        };
+        appearance.line_height =
+            appearance.row_metrics(system).multiplier(line_height);
+        appearance
+    }
+
+    fn pixels(&self) -> Pixels {
+        px(f32::from(self.size))
+    }
+
+    fn row_metrics(&self, system: &gpui::TextSystem) -> RowMetrics {
+        let id = system.resolve_font(&self.font);
+        let font_size = self.pixels();
+        RowMetrics::new(
+            font_size.into(),
+            system.ascent(id, font_size).into(),
+            system.descent(id, font_size).into(),
+        )
+    }
+
+    fn row_height(&self, system: &gpui::TextSystem) -> Pixels {
+        px(self.row_metrics(system).height(self.line_height))
+    }
+}
 
 /// Failures starting the native terminal window.
 #[derive(Debug, thiserror::Error)]
@@ -49,49 +100,99 @@ pub enum DesktopError {
     Benchmark(String),
 }
 
-/// Open one terminal in the launching directory and run until it closes.
+/// Open a window with one terminal tab in the launching directory.
+/// Run until the window closes.
 pub fn launch(directory: &Path) -> Result<(), DesktopError> {
     let application = Application::new();
-    let terminal_font = terminal_font(&application.text_system())?;
+    let path = settings::preferences_path();
+    let preferences = path
+        .as_deref()
+        .map_or_else(
+            || Ok(TerminalPreferences::default()),
+            TerminalPreferences::load,
+        )
+        .unwrap_or_else(|error| {
+            eprintln!("read terminal settings: {error}");
+            TerminalPreferences::default()
+        });
+    let system = application.text_system();
+    let names = system.all_font_names();
+    let font = preferences
+        .family
+        .as_deref()
+        .into_iter()
+        .chain(["Fira Code"])
+        .filter(|family| names.iter().any(|name| name == family))
+        .find_map(|family| settings::fixed_width_font(&system, family))
+        .map_or_else(|| terminal_font(&system), Ok)?;
+    let appearance = Appearance::new(
+        font,
+        preferences.size,
+        preferences.line_height,
+        &system,
+    );
+    let shell = start_shell(directory)?;
+    run_session(
+        application,
+        appearance,
+        shell,
+        None,
+        path,
+        Some(directory.to_owned()),
+    )
+}
+
+type Shell = (Session, flume::Receiver<Output>);
+
+fn start_shell(directory: &Path) -> Result<Shell, SessionError> {
     #[cfg(target_os = "windows")]
     let (program, args): (&str, &[&str]) = ("powershell.exe", &["-NoLogo"]);
     #[cfg(not(target_os = "windows"))]
     let (program, args): (&str, &[&str]) = ("bash", &["-i"]);
-    let (session, output) = Session::start(program, args, directory)?;
-    run_session(application, terminal_font, session, output, None)
+    Session::start(program, args, directory)
 }
 
 fn run_session(
     application: Application,
-    terminal_font: Font,
-    session: Session,
-    output: flume::Receiver<Output>,
+    appearance: Appearance,
+    shell: Shell,
     benchmark: Option<benchmark::Run>,
+    preferences_path: Option<PathBuf>,
+    shell_directory: Option<PathBuf>,
 ) -> Result<(), DesktopError> {
     let error = Rc::new(RefCell::new(None));
     let window_error = error.clone();
     application.run(move |cx: &mut App| {
         cx.on_window_closed(|cx| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
+            // Let the native close callback finish before quitting the platform.
+            cx.spawn(async |cx| {
+                let _ = cx.update(|cx| {
+                    if cx.windows().is_empty() {
+                        cx.quit();
+                    }
+                });
+            })
+            .detach();
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1000.), px(640.)), cx);
-        let label = if benchmark.is_some() {
-            benchmark::WINDOW_TITLE
-        } else {
-            "Keybred"
-        };
+        let placement = preferences_path.as_ref().map(|path| {
+            WindowPlacement::open(path.with_file_name("window.conf"), cx)
+        });
+        let bounds = placement.as_ref().map_or_else(
+            || WindowBounds::centered(size(px(1000.), px(640.)), cx),
+            WindowPlacement::bounds,
+        );
+        let remember_window = placement.is_some();
+        let label = window_title(benchmark.is_some());
         let observer = benchmark.as_ref().map(benchmark::Run::observer);
         match cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
                 titlebar: Some(TitlebarOptions {
                     title: Some(label.into()),
                     ..TitlebarOptions::default()
                 }),
-                window_min_size: Some(size(px(320.), px(200.))),
+                window_min_size: Some(MIN_WINDOW_SIZE),
                 window_decorations: Some(
                     if cx.compositor_name() == "Wayland" {
                         WindowDecorations::Client
@@ -102,19 +203,35 @@ fn run_session(
                 ..WindowOptions::default()
             },
             move |window, cx| {
-                cx.new(move |cx| {
-                    TerminalView::new(
-                        session,
-                        output,
-                        terminal_font,
+                let view = cx.new(|cx| {
+                    TerminalWindow::new(
+                        shell,
+                        appearance,
+                        observer,
+                        preferences_path,
+                        shell_directory,
                         window,
                         cx,
-                        observer,
                     )
-                })
+                });
+                if let Some(placement) = placement {
+                    view.update(cx, |view, cx| {
+                        view.track_placement(placement, window, cx);
+                    });
+                }
+                view
             },
         ) {
             Ok(window) => {
+                if remember_window {
+                    cx.on_app_quit(move |cx| {
+                        let _ = window.update(cx, |view, window, _| {
+                            view.save_placement(window);
+                        });
+                        std::future::ready(())
+                    })
+                    .detach();
+                }
                 if let Some(benchmark) = benchmark {
                     let _ = window.update(cx, |_, window, _| {
                         window.set_window_title(label);
@@ -139,21 +256,28 @@ struct TerminalView {
     dimensions: Rc<Cell<(u16, u16)>>,
     focus: FocusHandle,
     status: Option<String>,
+    settings: Option<settings::Panel>,
+    preferences_path: Option<PathBuf>,
     paint_cache: Rc<RefCell<PaintCache>>,
     _reader: Task<()>,
 }
 
+enum TerminalEvent {
+    Closed,
+    AppearanceSaved(Appearance),
+}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
+
 impl TerminalView {
     fn new(
-        session: Session,
-        output: flume::Receiver<Output>,
-        terminal_font: Font,
-        window: &mut Window,
+        (session, output): Shell,
+        appearance: Appearance,
         cx: &mut Context<Self>,
         observer: Option<benchmark::PaintObserver>,
+        preferences_path: Option<PathBuf>,
     ) -> Self {
         let focus = cx.focus_handle();
-        focus.focus(window);
         let executor = cx.background_executor().clone();
         let reader =
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -166,31 +290,30 @@ impl TerminalView {
                         };
                         batch.push(next);
                     }
-                    if this
-                        .update(cx, |view, cx| {
-                            for output in batch {
-                                match output {
-                                    Output::Bytes(bytes) => {
-                                        view.model.borrow_mut().feed(&bytes);
-                                    }
-                                    Output::Error(error) => {
-                                        eprintln!("terminal I/O: {error}");
-                                        view.status = Some(error);
-                                    }
-                                    Output::Closed => {
-                                        cx.quit();
-                                        break;
-                                    }
+                    let updated = this.update(cx, |view, cx| {
+                        for output in batch {
+                            match output {
+                                Output::Bytes(bytes) => {
+                                    view.model.borrow_mut().feed(&bytes);
+                                }
+                                Output::Error(error) => {
+                                    eprintln!("terminal I/O: {error}");
+                                    view.status = Some(error);
+                                }
+                                Output::Closed => {
+                                    cx.emit(TerminalEvent::Closed);
+                                    return false;
                                 }
                             }
-                            let reply = view.model.borrow().take_responses();
-                            if !reply.is_empty() {
-                                view.send(&reply);
-                            }
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
+                        }
+                        let reply = view.model.borrow().take_responses();
+                        if !reply.is_empty() {
+                            view.send(&reply);
+                        }
+                        cx.notify();
+                        true
+                    });
+                    if !matches!(updated, Ok(true)) {
                         break;
                     }
                     // A continuously ready PTY must yield to input and paint.
@@ -205,9 +328,11 @@ impl TerminalView {
             dimensions: Rc::new(Cell::new((80, 24))),
             focus,
             status: None,
+            settings: None,
+            preferences_path,
             paint_cache: Rc::new(RefCell::new(PaintCache {
                 observer,
-                font: terminal_font,
+                appearance,
                 frame: Frame {
                     columns: 0,
                     rows: 0,
@@ -236,6 +361,10 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.handle_settings_key(stroke, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let modifiers = &stroke.modifiers;
         let key = Key {
             name: stroke.key.clone(),
@@ -276,6 +405,10 @@ impl TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.is_some() {
+            cx.stop_propagation();
+            return;
+        }
         let delta: f32 = event.delta.pixel_delta(px(20.)).y.into();
         let lines = (delta / 20.).round().clamp(-100., 100.) as i32;
         if self.model.borrow().alternate_screen() {
@@ -297,56 +430,26 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(
         &mut self,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let model = self.model.clone();
         let session = self.session.clone();
         let dimensions = self.dimensions.clone();
         let paint_cache = self.paint_cache.clone();
-        let label = if self.paint_cache.borrow().observer.is_some() {
-            benchmark::WINDOW_TITLE
-        } else {
-            "Keybred"
-        };
-        let client =
-            matches!(window.window_decorations(), Decorations::Client { .. });
-        if client {
-            window.set_client_inset(px(RESIZE_BORDER));
-        }
+        let panel = self.render_settings(cx);
         div()
-            .size_full()
+            .relative()
+            .flex_1()
+            .w_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .overflow_hidden()
             .bg(rgb(BACKGROUND))
-            .when(client, |div| div.p(px(RESIZE_BORDER)))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_scroll_wheel(cx.listener(Self::scroll))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(
-                    move |view, event: &gpui::MouseDownEvent, window, cx| {
-                        if client {
-                            let bounds = window.viewport_size();
-                            if let Some(edge) = resize_edge(
-                                event.position.x.into(),
-                                event.position.y.into(),
-                                bounds.width.into(),
-                                bounds.height.into(),
-                                RESIZE_BORDER,
-                            ) {
-                                window.start_window_resize(native_edge(edge));
-                                cx.stop_propagation();
-                                return;
-                            }
-                        }
-                        view.focus.focus(window);
-                    },
-                ),
-            )
-            .children(client.then(|| titlebar(label)))
             .child(
                 canvas(
                     move |bounds, _, _| bounds,
@@ -397,6 +500,7 @@ impl Render for TerminalView {
             .children(self.status.as_ref().map(|status| {
                 div().text_color(rgb(0xf3_8b_a8)).child(status.clone())
             }))
+            .children(panel)
     }
 }
 
@@ -449,27 +553,7 @@ fn terminal_font(system: &gpui::TextSystem) -> Result<Font, DesktopError> {
         if !names.iter().any(|name| name == family) {
             continue;
         }
-        let mut candidate = font(family.to_owned());
-        candidate.features = FontFeatures(std::sync::Arc::new(vec![
-            ("calt".into(), 0),
-            ("liga".into(), 0),
-        ]));
-        let id = system.resolve_font(&candidate);
-        let widths: Option<Vec<_>> = [' ', 'i', 'W', '0']
-            .into_iter()
-            .map(|ch| {
-                system
-                    .advance(id, FONT_SIZE, ch)
-                    .ok()
-                    .map(|size| size.width)
-            })
-            .collect();
-        if let Some(widths) = widths
-            && widths[0] > px(0.)
-            && widths
-                .iter()
-                .all(|width| (*width - widths[0]).abs() < px(0.01))
-        {
+        if let Some(candidate) = settings::fixed_width_font(system, family) {
             return Ok(candidate);
         }
     }
@@ -484,25 +568,31 @@ struct CachedRow {
 
 struct PaintCache {
     observer: Option<benchmark::PaintObserver>,
-    font: Font,
+    appearance: Appearance,
     frame: Frame,
     rows: Vec<CachedRow>,
     metrics: Option<(Pixels, Pixels)>,
 }
 
 impl PaintCache {
+    fn set_appearance(&mut self, appearance: Appearance) {
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            self.metrics = None;
+            self.rows.clear();
+        }
+    }
+
     fn metrics(&mut self, window: &Window) -> (Pixels, Pixels) {
         *self.metrics.get_or_insert_with(|| {
             let system = window.text_system();
-            let id = system.resolve_font(&self.font);
+            let id = system.resolve_font(&self.appearance.font);
+            let font_size = self.appearance.pixels();
             let width = system
-                .advance(id, FONT_SIZE, ' ')
+                .advance(id, font_size, ' ')
                 .expect("verified monospace font")
                 .width;
-            let height = ((system.ascent(id, FONT_SIZE)
-                + system.descent(id, FONT_SIZE))
-                * 1.2)
-                .ceil();
+            let height = self.appearance.row_height(system);
             (width, height)
         })
     }
@@ -533,7 +623,7 @@ impl PaintCache {
                 .into_iter()
                 .map(|span| {
                     let run = text_run(
-                        &self.font,
+                        &self.appearance.font,
                         &span.text,
                         span.foreground,
                         span.bold,
@@ -542,7 +632,7 @@ impl PaintCache {
                     );
                     let line = window.text_system().shape_line(
                         span.text.into(),
-                        FONT_SIZE,
+                        self.appearance.pixels(),
                         &[run],
                         None,
                     );
@@ -620,7 +710,19 @@ fn native_edge(edge: WindowEdge) -> ResizeEdge {
     }
 }
 
-fn titlebar(label: &'static str) -> impl IntoElement {
+fn window_title(benchmark: bool) -> &'static str {
+    if benchmark {
+        benchmark::WINDOW_TITLE
+    } else {
+        "Keybred"
+    }
+}
+
+fn titlebar(
+    label: &'static str,
+    settings_button: impl IntoElement,
+    close_button: impl IntoElement,
+) -> impl IntoElement {
     div()
         .h(px(32.))
         .w_full()
@@ -643,19 +745,20 @@ fn titlebar(label: &'static str) -> impl IntoElement {
             cx.stop_propagation();
         })
         .child(div().flex_1().pl(px(10.)).child(label))
-        .child(chrome_button("minimize", "−", |window| {
+        .child(settings_button)
+        .child(chrome_button("minimize", "−", |window, _| {
             window.minimize_window();
         }))
-        .child(chrome_button("maximize", "□", |window| {
+        .child(chrome_button("maximize", "□", |window, _| {
             window.zoom_window();
         }))
-        .child(chrome_button("close", "×", Window::remove_window))
+        .child(close_button)
 }
 
 fn chrome_button(
     id: &'static str,
     label: &'static str,
-    action: impl Fn(&mut Window) + 'static,
+    action: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
         .id(id)
@@ -667,7 +770,7 @@ fn chrome_button(
         .hover(|style| style.bg(rgb(0x45_47_5a)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, window, cx| {
-            action(window);
+            action(window, cx);
             cx.stop_propagation();
         })
         .child(label)

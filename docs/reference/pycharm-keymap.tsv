@@ -1,0 +1,927 @@
+Action	Keymap layer	First keystroke	Second keystroke
+$Copy	$default	control C	-
+$Copy	$default	control INSERT	-
+$Copy	Visual Studio	control C	-
+$Copy	Visual Studio	control INSERT	-
+$Cut	$default	control X	-
+$Cut	$default	shift DELETE	-
+$Cut	Visual Studio	control X	-
+$Cut	Visual Studio	shift DELETE	-
+$Delete	$default	DELETE	-
+$Paste	$default	control V	-
+$Paste	$default	shift INSERT	-
+$Paste	Visual Studio	control V	-
+$Paste	Visual Studio	shift INSERT	-
+$Redo	$default	control shift Z	-
+$Redo	$default	alt shift BACK_SPACE	-
+$Redo	Visual Studio	control Y	-
+$Redo	Visual Studio	shift control Z	-
+$Redo	Visual Studio	alt shift BACK_SPACE	-
+$SelectAll	$default	control A	-
+$Undo	$default	control Z	-
+$Undo	$default	alt BACK_SPACE	-
+ActivateBookmarksToolWindow	$default	alt 2	-
+ActivateBookmarksToolWindow	Visual Studio copy	-	-
+ActivateBuildToolWindow	Visual Studio	alt 0	-
+ActivateCommitToolWindow	$default	alt 0	-
+ActivateCommitToolWindow	Visual Studio	-	-
+ActivateDatabaseToolWindow	Visual Studio	alt control 3	-
+ActivateDebugToolWindow	$default	alt 5	-
+ActivateErrorsInSolutionToolWindow	Visual Studio	alt control 2	-
+ActivateFavoritesToolWindow	$default	-	-
+ActivateFindToolWindow	$default	alt 3	-
+ActivateFindToolWindow	Visual Studio	alt 3	-
+ActivateFindToolWindow	Visual Studio	control alt F12	-
+Activategithub.copilotToolWindowToolWindow	Visual Studio copy	alt 7	-
+ActivateGitHubCopilotChatToolWindow	Visual Studio copy	shift ctrl u	-
+ActivateHierarchyToolWindow	$default	-	-
+ActivateInspectionResultsToolWindow	Visual Studio	alt control 4	-
+ActivateInspectionResultsToolWindow	Visual Studio	control alt V	-
+ActivateNuGetToolWindow	$default	alt shift 7	-
+ActivateNuGetToolWindow	Visual Studio	alt 7	-
+ActivateNuGetToolWindow	Visual Studio	alt shift 7	-
+ActivateNuGetToolWindow	Visual Studio copy	shift alt 7	-
+ActivateProblemsViewToolWindow	$default	alt 6	-
+ActivateProblemsViewToolWindow	Visual Studio copy	-	-
+ActivateProjectToolWindow	$default	alt 1	-
+ActivateProjectToolWindow	Visual Studio	control alt L	-
+ActivateProjectToolWindow	Visual Studio	Alt 1	-
+ActivateProjectToolWindow	Visual Studio copy	alt 1	-
+ActivateProjectToolWindow	Visual Studio copy	ctrl alt l	-
+ActivatePylintToolWindow	Visual Studio copy	alt 6	-
+ActivateRunToolWindow	$default	alt 4	-
+ActivateServicesToolWindow	$default	alt 8	-
+ActivateServicesToolWindow	Visual Studio	-	-
+ActivateStructureToolWindow	$default	alt 7	-
+ActivateStructureToolWindow	Visual Studio	control alt F	-
+ActivateTerminalToolWindow	$default	alt F12	-
+ActivateTerminalToolWindow	Visual Studio	alt control 1	-
+ActivateTerminalToolWindow	Visual Studio copy	ctrl alt 1	-
+ActivateTerminalToolWindow	Visual Studio copy	ctrl p	-
+ActivateTODOToolWindow	Visual Studio copy	alt 8	-
+ActivateUnitTestsToolWindow	$default	alt shift 8	-
+ActivateUnitTestsToolWindow	Visual Studio	alt 8	-
+ActivateUnitTestsToolWindow	Visual Studio	alt shift 8	-
+ActivateVersionControlToolWindow	$default	alt 9	-
+ActivateVersionControlToolWindow	Visual Studio copy	-	-
+ActivateWebToolWindow	Visual Studio	control alt W	-
+android.deploy.ApplyChanges	Visual Studio copy	ctrl f10	-
+android.deploy.CodeSwap	Visual Studio copy	ctrl alt f10	-
+AutoIndentLines	$default	control alt I	-
+Back	$default	control alt LEFT	-
+Back	Visual Studio	control MINUS	-
+Back	Visual Studio	control SUBTRACT	-
+BraceOrQuoteOut	$default	TAB	-
+BuildProject	Visual Studio	control shift B	-
+CallHierarchy	$default	control alt H	-
+ChangeSignature	$default	control F6	-
+ChangeSignature	Visual Studio	control R	S
+ChangeSignature	Visual Studio	control R	control S
+ChangesView.GroupBy.Directory	$default	control alt P	-
+ChangesView.GroupBy.Module	$default	control alt M	-
+ChangesView.Move	$default	alt shift M	-
+ChangesView.Move	Visual Studio copy	-	-
+ChangesView.Rename	$default	F2	-
+ChangesView.Rename	$default	Shift F6	-
+ChangesView.Rename	Visual Studio	control R	R
+ChangesView.Revert	$default	control alt Z	-
+ChangesView.SetDefault	$default	control SPACE	-
+ChangesView.ShowCommitOptions	$default	control O	-
+ChangesView.ShowCommitOptions	Visual Studio	-	-
+ChangeTypeSignature	$default	control shift F6	-
+CheckinProject	Visual Studio	control alt K	-
+CheckinProject	Visual Studio copy	alt 9	-
+ChooseDebugConfiguration	$default	alt shift F9	-
+ChooseRunConfiguration	$default	alt shift F10	-
+ChooseRunConfiguration	Visual Studio	control shift alt R	-
+ClassNameCompletion	$default	control alt SPACE	-
+ClassNameCompletion	Visual Studio	shift alt SPACE	-
+CloseActiveTab	$default	control shift F4	-
+CloseAllNotifications	Visual Studio copy	ctrl back_quote	-
+CloseContent	$default	control F4	-
+CloseContent	Visual Studio copy	ctrl f4	-
+CloseContent	Visual Studio copy	ctrl w	-
+CloseGotItTooltip	$default	ESCAPE	-
+CodeCleanup	Visual Studio	control E	C
+CodeCleanup	Visual Studio	control E	control C
+CodeCompletion	$default	control SPACE	-
+CodeCompletion	Visual Studio	control SPACE	-
+CodeCompletion	Visual Studio	control J	-
+CodeCompletion	Visual Studio copy	ctrl space	-
+CodeFloatingToolbar.GotoNextMenu	$default	TAB	-
+CodeFloatingToolbar.GotoPrevMenu	$default	shift TAB	-
+CodeInspection.OnEditor	$default	alt shift I	-
+CollapseAll	$default	control SUBTRACT	-
+CollapseAll	$default	control MINUS	-
+CollapseAll	Visual Studio copy	ctrl subtract	-
+CollapseAllRegions	$default	control shift SUBTRACT	-
+CollapseAllRegions	$default	control shift MINUS	-
+CollapseAllRegions	Visual Studio	control M	A
+CollapseAllRegions	Visual Studio	control M	control A
+CollapseBlock	$default	control shift PERIOD	-
+CollapseExpandableComponent	$default	shift ENTER	-
+CollapseExpandableComponent	$default	control SUBTRACT	-
+CollapseExpandableComponent	$default	control MINUS	-
+CollapseExpandableComponent	Visual Studio copy	shift enter	-
+CollapseExpandableComponent	Visual Studio copy	ctrl subtract	-
+CollapseRegion	$default	control SUBTRACT	-
+CollapseRegion	$default	control MINUS	-
+CollapseRegion	Visual Studio	control M	S
+CollapseRegion	Visual Studio	control M	control S
+CollapseRegion	Visual Studio copy	ctrl subtract	-
+CollapseRegionRecursively	$default	control alt SUBTRACT	-
+CollapseRegionRecursively	$default	control alt MINUS	-
+CollapseSelection	$default	control PERIOD	-
+CollapseSelection	Visual Studio	control M	H
+CollapseSelection	Visual Studio	control M	control H
+CollapseTreeNode	$default	SUBTRACT	-
+CommentByBlockComment	$default	control shift SLASH	-
+CommentByBlockComment	$default	control shift DIVIDE	-
+CommentByLineComment	$default	control SLASH	-
+CommentByLineComment	$default	control DIVIDE	-
+CommentByLineComment	Visual Studio	control alt SLASH	-
+CommentByLineComment	Visual Studio	control alt DIVIDE	-
+CommentByLineComment	Visual Studio	control K	C
+CommentByLineComment	Visual Studio	control K	control C
+CommentByLineComment	Visual Studio	control K	control SLASH
+CommentByLineComment	Visual Studio	control K	control U
+CommentByLineComment	Visual Studio copy	ctrl slash	-
+CommentByLineComment	Visual Studio copy	ctrl divide	-
+CommentByLineComment	Visual Studio copy	ctrl colon	-
+CommentByLineComment	Visual Studio copy	ctrl k	ctrl c
+Compare.SameVersion	$default	control D	-
+CompareTwoFiles	$default	control D	-
+Compile	$default	control shift F9	-
+Compile	Visual Studio	control F7	-
+Compile	Visual Studio copy	ctrl b	-
+CompileDirty	$default	control F9	-
+CompileDirty	Visual Studio	F7	-
+CompileDirty	Visual Studio copy	shift ctrl b	-
+Console.Execute	$default	ENTER	-
+Console.Execute.Multiline	$default	control ENTER	-
+Console.History.Browse	$default	control alt E	-
+Console.History.Next	$default	-	-
+Console.History.Previous	$default	-	-
+Console.Open	$default	control shift F10	-
+Console.Open	Visual Studio	-	-
+Console.TableResult.EditValueMaximized	Visual Studio	shift ENTER	-
+ContextHelp	$default	F1	-
+copilot.applyInlays	Visual Studio copy	shift alt enter	-
+CopyElement	$default	F5	-
+CopyElement	Visual Studio	-	-
+CopyPaths	$default	control shift C	-
+CopyReference	$default	control alt shift C	-
+CopySourceRootPath	Visual Studio copy	ctrl semicolon	-
+Coverage	Visual Studio copy	ctrl f5	-
+Debug	$default	shift F9	-
+Debug	Visual Studio	alt F5	-
+DebugClass	$default	-	-
+DebugClass	Visual Studio copy	alt f9	-
+DebugClass	Visual Studio copy	ctrl m	k
+Diff.ApplyLeftSide	$default	control alt R	-
+Diff.ApplyRightSide	$default	control alt A	-
+Diff.FocusOppositePane	$default	control shift TAB	-
+Diff.FocusOppositePaneAndScroll	$default	-	-
+Diff.NextChange	$default	alt shift RIGHT	-
+Diff.PrevChange	$default	alt shift LEFT	-
+Diff.ShowDiff	$default	control D	-
+Diff.ShowSettingsPopup	$default	control shift D	-
+DirDiffMenu.SynchronizeDiff	$default	ENTER	-
+DirDiffMenu.SynchronizeDiff.All	$default	control ENTER	-
+DumpLookupElementWeights	$default	control alt shift W	-
+DuplicatesForm.SendToLeft	$default	control 1	-
+DuplicatesForm.SendToRight	$default	control 2	-
+EditBreakpoint	$default	control shift F8	-
+EditBreakpoint	Visual Studio	alt F9	-
+EditBreakpoint	Visual Studio copy	-	-
+EditorAddCaretPerSelectedLine	$default	shift alt G	-
+EditorAddOrRemoveCaret	$default	-	-
+EditorAddOrRemoveCaret	Visual Studio	-	-
+EditorAddRectangularSelectionOnMouseDrag	$default	-	-
+EditorBackSpace	$default	BACK_SPACE	-
+EditorBackSpace	$default	shift BACK_SPACE	-
+EditorChooseLookupItem	$default	ENTER	-
+EditorChooseLookupItemDot	$default	control PERIOD	-
+EditorChooseLookupItemReplace	$default	TAB	-
+EditorCodeBlockEnd	$default	control CLOSE_BRACKET	-
+EditorCodeBlockEnd	Visual Studio	-	-
+EditorCodeBlockEnd	Visual Studio copy	shift alt close_bracket	-
+EditorCodeBlockEndWithSelection	$default	control shift CLOSE_BRACKET	-
+EditorCodeBlockEndWithSelection	Visual Studio	control alt shift CLOSE_BRACKET	-
+EditorCodeBlockStart	$default	control OPEN_BRACKET	-
+EditorCodeBlockStart	Visual Studio	shift alt OPEN_BRACKET	-
+EditorCodeBlockStartWithSelection	$default	control shift OPEN_BRACKET	-
+EditorCodeBlockStartWithSelection	Visual Studio	control alt shift OPEN_BRACKET	-
+EditorCompleteStatement	$default	control shift ENTER	-
+EditorContextInfo	$default	alt Q	-
+EditorCreateRectangularSelection	$default	-	-
+EditorCreateRectangularSelection	Visual Studio	-	-
+EditorCreateRectangularSelectionOnMouseDrag	$default	-	-
+EditorCreateRectangularSelectionOnMouseDrag	Visual Studio	-	-
+EditorDecreaseFontSizeGlobal	$default	alt shift COMMA	-
+EditorDecreaseFontSizeGlobal	Visual Studio	-	-
+EditorDeleteLine	$default	control Y	-
+EditorDeleteLine	Visual Studio	ctrl L	-
+EditorDeleteLine	Visual Studio	ctrl shift L	-
+EditorDeleteLine	Visual Studio copy	shift ctrl l	-
+EditorDeleteLine	Visual Studio copy	ctrl l	-
+EditorDeleteToWordEnd	$default	control DELETE	-
+EditorDeleteToWordStart	$default	control BACK_SPACE	-
+EditorDown	$default	DOWN	-
+EditorDownWithSelection	$default	shift DOWN	-
+EditorDuplicate	$default	control D	-
+EditorEnter	$default	ENTER	-
+EditorEscape	$default	ESCAPE	-
+EditorFocusGutter	$default	alt shift 6	F
+EditorIncreaseFontSizeGlobal	$default	alt shift PERIOD	-
+EditorIncreaseFontSizeGlobal	Visual Studio	-	-
+EditorIndentSelection	$default	TAB	-
+EditorJoinLines	$default	control shift J	-
+EditorLeft	$default	LEFT	-
+EditorLeftWithSelection	$default	shift LEFT	-
+EditorLeftWithSelection	Visual Studio	shift left	-
+EditorLeftWithSelection	Visual Studio	shift alt left	-
+EditorLineEnd	$default	END	-
+EditorLineEndWithSelection	$default	shift END	-
+EditorLineStart	$default	HOME	-
+EditorLineStartWithSelection	$default	shift HOME	-
+EditorLookupDown	$default	control DOWN	-
+EditorLookupUp	$default	control UP	-
+EditorMatchBrace	$default	control shift M	-
+EditorMatchBrace	Visual Studio	control CLOSE_BRACKET	-
+EditorMoveToPageBottom	$default	control PAGE_DOWN	-
+EditorMoveToPageBottomWithSelection	$default	control shift PAGE_DOWN	-
+EditorMoveToPageTop	$default	control PAGE_UP	-
+EditorMoveToPageTopWithSelection	$default	control shift PAGE_UP	-
+EditorNextWord	$default	control RIGHT	-
+EditorNextWordWithSelection	$default	control shift RIGHT	-
+EditorPageDown	$default	PAGE_DOWN	-
+EditorPageDownWithSelection	$default	shift PAGE_DOWN	-
+EditorPageUp	$default	PAGE_UP	-
+EditorPageUpWithSelection	$default	shift PAGE_UP	-
+EditorPasteFromX11	$default	-	-
+EditorPasteSimple	$default	control alt shift V	-
+EditorPreviousWord	$default	control LEFT	-
+EditorPreviousWordWithSelection	$default	control shift LEFT	-
+EditorRight	$default	RIGHT	-
+EditorRightWithSelection	$default	shift RIGHT	-
+EditorRightWithSelection	Visual Studio	shift right	-
+EditorRightWithSelection	Visual Studio	shift alt right	-
+EditorScrollDown	$default	control DOWN	-
+EditorScrollToCenter	$default	control M	-
+EditorScrollToCenter	Visual Studio	control M	C
+EditorScrollToCenter	Visual Studio	control M	control C
+EditorScrollUp	$default	control UP	-
+EditorSelectWord	$default	control W	-
+EditorSelectWord	Visual Studio	shift alt EQUALS	-
+EditorSelectWord	Visual Studio	control alt RIGHT	-
+EditorSelectWord	Visual Studio	control W	-
+EditorSelectWord	Visual Studio copy	-	-
+EditorShowGutterIconTooltip	$default	alt shift 6	T
+EditorSplitLine	$default	control ENTER	-
+EditorSplitLine	Visual Studio	-	-
+EditorStartNewLine	$default	shift ENTER	-
+EditorStartNewLineBefore	$default	control alt ENTER	-
+EditorStartNewLineBefore	Visual Studio	control ENTER	-
+EditorStartNewLineBefore	Visual Studio copy	-	-
+EditorTab	$default	TAB	-
+EditorTextEnd	$default	control END	-
+EditorTextEndWithSelection	$default	control shift END	-
+EditorTextStart	$default	control HOME	-
+EditorTextStartWithSelection	$default	control shift HOME	-
+EditorToggleCase	$default	control shift U	-
+EditorToggleCase	Visual Studio copy	-	-
+EditorToggleColumnMode	$default	alt shift INSERT	-
+EditorToggleInsertState	$default	INSERT	-
+EditorToggleShowWhitespaces	Visual Studio	control R	W
+EditorToggleShowWhitespaces	Visual Studio	control R	control W
+EditorToggleUseSoftWraps	Visual Studio	control E	W
+EditorToggleUseSoftWraps	Visual Studio	control E	control W
+EditorUnindentSelection	$default	shift TAB	-
+EditorUnSelectWord	$default	control shift W	-
+EditorUnSelectWord	Visual Studio	shift alt MINUS	-
+EditorUnSelectWord	Visual Studio	control alt LEFT	-
+EditorUnSelectWord	Visual Studio	control shift W	-
+EditorUp	$default	UP	-
+EditorUpWithSelection	$default	shift UP	-
+EditSource	$default	F4	-
+EditSourceInNewWindow	$default	shift F4	-
+EmmetNextEditPoint	Visual Studio copy	-	-
+EvaluateExpression	$default	alt F8	-
+EvaluateExpression	Visual Studio	shift F9	-
+ExpandAll	$default	control ADD	-
+ExpandAll	$default	control EQUALS	-
+ExpandAllRegions	$default	control shift ADD	-
+ExpandAllRegions	$default	control shift EQUALS	-
+ExpandAllRegions	Visual Studio	control M	X
+ExpandAllRegions	Visual Studio	control M	control X
+ExpandAllToLevel1	$default	control shift MULTIPLY	1
+ExpandAllToLevel1	$default	control shift MULTIPLY	NUMPAD1
+ExpandAllToLevel2	$default	control shift MULTIPLY	2
+ExpandAllToLevel2	$default	control shift MULTIPLY	NUMPAD2
+ExpandAllToLevel3	$default	control shift MULTIPLY	3
+ExpandAllToLevel3	$default	control shift MULTIPLY	NUMPAD3
+ExpandAllToLevel4	$default	control shift MULTIPLY	4
+ExpandAllToLevel4	$default	control shift MULTIPLY	NUMPAD4
+ExpandAllToLevel5	$default	control shift MULTIPLY	5
+ExpandAllToLevel5	$default	control shift MULTIPLY	NUMPAD5
+ExpandCollapseToggleAction	Visual Studio	control M	M
+ExpandCollapseToggleAction	Visual Studio	control M	control M
+ExpandCollapseToggleAction	Visual Studio copy	-	-
+ExpandExpandableComponent	$default	shift ENTER	-
+ExpandExpandableComponent	$default	control ADD	-
+ExpandExpandableComponent	$default	control EQUALS	-
+ExpandLiveTemplateByTab	$default	TAB	-
+ExpandRegion	$default	control ADD	-
+ExpandRegion	$default	control EQUALS	-
+ExpandRegion	Visual Studio	control M	E
+ExpandRegion	Visual Studio	control M	control E
+ExpandRegionRecursively	$default	control alt ADD	-
+ExpandRegionRecursively	$default	control alt EQUALS	-
+ExpandToLevel1	$default	control MULTIPLY	1
+ExpandToLevel1	$default	control MULTIPLY	NUMPAD1
+ExpandToLevel2	$default	control MULTIPLY	2
+ExpandToLevel2	$default	control MULTIPLY	NUMPAD2
+ExpandToLevel3	$default	control MULTIPLY	3
+ExpandToLevel3	$default	control MULTIPLY	NUMPAD3
+ExpandToLevel4	$default	control MULTIPLY	4
+ExpandToLevel4	$default	control MULTIPLY	NUMPAD4
+ExpandToLevel5	$default	control MULTIPLY	5
+ExpandToLevel5	$default	control MULTIPLY	NUMPAD5
+ExpandTreeNode	$default	ADD	-
+ExportToTextFile	$default	alt O	-
+ExportToTextFile	Visual Studio copy	-	-
+ExpressionTypeInfo	$default	control shift P	-
+ExpressionTypeInfo	Visual Studio	-	-
+ExpressionTypeInfo	Visual Studio copy	alt i	i
+ExternalJavaDoc	$default	shift F1	-
+ExternalJavaDoc	Visual Studio	shift F1	-
+ExtractMethod	$default	control alt M	-
+ExtractMethod	Visual Studio	control R	M
+ExtractMethod	Visual Studio	control R	control M
+FileChooser.GotoDesktop	$default	control D	-
+FileChooser.GotoHome	$default	control 1	-
+FileChooser.GotoModule	$default	control 3	-
+FileChooser.GoToParent	$default	BACK_SPACE	-
+FileChooser.GotoProject	$default	control 2	-
+FileChooser.GoToRoot	$default	control BACK_SLASH	-
+FileChooser.NewFolder	$default	alt INSERT	-
+FileChooser.NewFolder	$default	control N	-
+FileChooser.TogglePathBar	$default	control P	-
+FileChooser.TogglePathBar	Visual Studio copy	-	-
+FileChooser.TogglePathShowing	Visual Studio copy	-	-
+FileStructurePopup	$default	control F12	-
+FileStructurePopup	Visual Studio	alt BACK_SLASH	-
+FileStructurePopup	Visual Studio copy	alt u	-
+Find	$default	control F	-
+Find	$default	alt F3	-
+Find	Visual Studio copy	ctrl f	-
+Find	Visual Studio copy	alt f3	-
+Find	Visual Studio copy	ctrl i	-
+FindInPath	$default	control shift F	-
+FindInPath	Visual Studio copy	shift ctrl f	-
+FindInPath	Visual Studio copy	shift ctrl i	-
+FindNext	$default	F3	-
+FindNext	$default	control L	-
+FindNext	Visual Studio	F3	-
+FindNext	Visual Studio	control alt PAGE_DOWN	-
+FindNext	Visual Studio	alt shift SLASH	-
+FindPrevious	$default	shift F3	-
+FindPrevious	$default	control shift L	-
+FindPrevious	Visual Studio	shift F3	-
+FindPrevious	Visual Studio	control alt PAGE_UP	-
+FindPrevWordAtCaret	$default	control shift F3	-
+FindUsages	$default	alt F7	-
+FindUsages	Visual Studio	shift F12	-
+FindUsages	Visual Studio copy	shift alt f7	-
+FindUsages	Visual Studio copy	shift f12	-
+FindUsages	Visual Studio copy	alt k	l
+FindUsagesInFile	$default	control F7	-
+FindUsagesInFile	Visual Studio	shift alt F11	-
+FindUsagesInFile	Visual Studio copy	shift ctrl f7	-
+FindWordAtCaret	$default	control F3	-
+FocusEditor	$default	ESCAPE	-
+ForceRefresh	$default	control shift F5	-
+ForceRefresh	Visual Studio	-	-
+ForceRunToCursor	$default	control alt F9	-
+ForceStepInto	$default	alt shift F7	-
+ForceStepInto	Visual Studio	alt F11	-
+ForceStepOver	$default	alt shift F8	-
+Forward	$default	control alt RIGHT	-
+Forward	Visual Studio	control shift MINUS	-
+Forward	Visual Studio	control shift SUBTRACT	-
+FullyExpandTreeNode	$default	MULTIPLY	-
+Generate	$default	alt INSERT	-
+Generate.Missing.Members.ES6	Visual Studio copy	-	-
+Generate.Missing.Members.TypeScript	Visual Studio copy	-	-
+Git.Commit.And.Push.Executor	Visual Studio	control alt shift K	-
+Git.Commit.And.Push.Executor	Visual Studio copy	-	-
+Git.CreateNewBranch	$default	control alt N	-
+Git.Fetch	Visual Studio copy	shift ctrl alt j	-
+Git.New.Branch.In.Log	$default	control alt N	-
+Git.Pull	Visual Studio copy	shift ctrl k	-
+Git.Rename.Local.Branch	$default	F2	-
+Git.Rename.Local.Branch	$default	Shift F6	-
+Git.Rename.Local.Branch	Visual Studio	control R	R
+Git.Reword.Commit	$default	F2	-
+Git.Reword.Commit	$default	Shift F6	-
+Git.Reword.Commit	Visual Studio	control R	R
+GoFmtProjectAction	Visual Studio	-	-
+GotoAction	$default	control shift A	-
+GotoBookmark0	$default	control 0	-
+GotoBookmark1	$default	control 1	-
+GotoBookmark2	$default	control 2	-
+GotoBookmark3	$default	control 3	-
+GotoBookmark4	$default	control 4	-
+GotoBookmark5	$default	control 5	-
+GotoBookmark6	$default	control 6	-
+GotoBookmark7	$default	control 7	-
+GotoBookmark8	$default	control 8	-
+GotoBookmark9	$default	control 9	-
+GotoChangedFile	$default	-	-
+GotoChangedFile	Visual Studio	-	-
+GotoChangedFile	Visual Studio copy	-	-
+GotoClass	$default	control N	-
+GotoClass	Visual Studio	-	-
+GotoClass	Visual Studio copy	ctrl t	-
+GotoClass	Visual Studio copy	shift alt t	-
+GotoClass	Visual Studio copy	ctrl u	j
+GotoCustomRegion	$default	control alt PERIOD	-
+GotoDeclaration	$default	control B	-
+GotoDeclaration	Visual Studio	F12	-
+GotoDeclaration	Visual Studio copy	f12	-
+GotoDeclaration	Visual Studio copy	alt semicolon	-
+GotoDeclaration	Visual Studio copy	alt k	k
+GotoFile	$default	control shift N	-
+GotoFile	Visual Studio	control shift T	-
+GotoFile	Visual Studio copy	shift ctrl n	-
+GotoFile	Visual Studio copy	shift ctrl t	-
+GotoImplementation	$default	control alt B	-
+GotoImplementation	Visual Studio	alt END	-
+GotoImplementation	Visual Studio copy	alt end	-
+GotoImplementation	Visual Studio copy	alt quote	-
+GotoLine	$default	control G	-
+GotoLine	Visual Studio	control G	-
+GotoNextBookmark	Visual Studio	ctrl K	N
+GotoNextBookmark	Visual Studio	ctrl K	ctrl N
+GotoNextBookmark	Visual Studio copy	ctrl k	n
+GotoNextElementUnderCaretUsage	Visual Studio	control shift DOWN	-
+GotoNextError	$default	F2	-
+GotoNextError	Visual Studio	alt PAGE_DOWN	-
+GotoNextError	Visual Studio copy	f2	-
+GotoNextError	Visual Studio copy	alt page_down	-
+GotoPrevElementUnderCaretUsage	Visual Studio	control shift UP	-
+GotoPreviousBookmark	Visual Studio	ctrl K	P
+GotoPreviousBookmark	Visual Studio	ctrl K	ctrl P
+GotoPreviousBookmark	Visual Studio copy	ctrl k	p
+GotoPreviousError	$default	shift F2	-
+GotoPreviousError	Visual Studio	alt PAGE_UP	-
+GotoPreviousError	Visual Studio copy	shift f2	-
+GotoPreviousError	Visual Studio copy	alt page_up	-
+GotoRelated	$default	control alt HOME	-
+GotoRelated	Visual Studio	ctrl alt F7	-
+GotoSuperMethod	$default	control U	-
+GotoSuperMethod	Visual Studio	alt HOME	-
+GotoSuperMethod	Visual Studio copy	alt home	-
+GotoSymbol	$default	control shift alt N	-
+GotoSymbol	Visual Studio	control shift alt T	-
+GotoTest	$default	control shift T	-
+GotoTest	Visual Studio	-	-
+GotoTest	Visual Studio copy	-	-
+GotoTypeDeclaration	$default	control shift B	-
+GotoTypeDeclaration	Visual Studio	ctrl shift F11	-
+HelpTopics	Visual Studio	control F1	-
+Hg.Commit.And.Push.Executor	Visual Studio	control alt shift K	-
+Hg.Commit.And.Push.Executor	Visual Studio copy	-	-
+hg4idea.QPushAction	Visual Studio copy	-	-
+HideActiveWindow	$default	shift ESCAPE	-
+HideAllWindows	$default	control shift F12	-
+HideAllWindows	Visual Studio copy	shift ctrl f12	-
+HideAllWindows	Visual Studio copy	alt j	j
+HideSideWindows	$default	-	-
+HighlightUsagesInFile	$default	control shift F7	-
+HighlightUsagesInFile	Visual Studio	shift alt F11	-
+HippieBackwardCompletion	$default	alt shift SLASH	-
+HippieBackwardCompletion	Visual Studio	-	-
+HippieCompletion	$default	alt SLASH	-
+Images.ShowThumbnails	Visual Studio copy	-	-
+ImplementMethods	$default	control I	-
+ImplementMethods	Visual Studio	shift control I	-
+ImplementMethods	Visual Studio copy	-	-
+IncrementalSearch	Visual Studio	control I	-
+IncrementalSearch	Visual Studio copy	-	-
+Inline	$default	control alt N	-
+Inline	Visual Studio	control R	I
+Inline	Visual Studio	control R	control I
+InsertLiveTemplate	$default	control J	-
+InsertLiveTemplate	Visual Studio	control K	X
+InsertLiveTemplate	Visual Studio	control K	control X
+InsertLiveTemplate	Visual Studio	control E	L
+InsertLiveTemplate	Visual Studio	control E	control L
+IntroduceConstant	$default	control alt C	-
+IntroduceField	$default	control alt F	-
+IntroduceField	Visual Studio	control R	F
+IntroduceField	Visual Studio	control R	control F
+IntroduceParameter	$default	control alt P	-
+IntroduceParameter	Visual Studio	control R	P
+IntroduceParameter	Visual Studio	control R	control P
+IntroduceVariable	$default	control alt V	-
+IntroduceVariable	Visual Studio	control R	V
+IntroduceVariable	Visual Studio	control R	control V
+IntroduceVariable	Visual Studio copy	ctrl r	v
+Jdbc.OpenConsole.New	Visual Studio copy	-	-
+Jdbc.OpenConsole.New.Generate	Visual Studio copy	-	-
+JumpToLastChange	$default	control shift BACK_SPACE	-
+JumpToLastChange	Visual Studio	shift control BACK_SPACE	-
+JumpToLastChange	Visual Studio copy	shift ctrl f2	-
+JumpToLastChange	Visual Studio copy	ctrl minus	-
+JumpToLastWindow	$default	F12	-
+JumpToLastWindow	Visual Studio	control alt BACK_SPACE	-
+JumpToLastWindow	Visual Studio	shift alt F6	-
+JupyterDebugAction	Visual Studio copy	-	-
+JupyterNotebookMoveCellUpCommandModeAction	Visual Studio copy	alt up	-
+MainMenuButton.ShowMenu	$default	alt BACK_SLASH	-
+MainMenuButton.ShowMenu	Visual Studio	alt PERIOD	-
+Markdown.Styling.CreateLink	Visual Studio copy	-	-
+MaximizeToolWindow	$default	control shift QUOTE	-
+MethodDown	$default	alt DOWN	-
+MethodHierarchy	$default	control shift H	-
+MethodHierarchy	Visual Studio	-	-
+MethodOverloadSwitchDown	$default	control DOWN	-
+MethodOverloadSwitchUp	$default	control UP	-
+MethodUp	$default	alt UP	-
+Move	$default	F6	-
+Move	Visual Studio	control R	O
+Move	Visual Studio	control R	control O
+MoveEditorToOppositeTabGroup	Visual Studio copy	shift alt m	-
+MoveElementLeft	$default	control alt shift LEFT	-
+MoveElementRight	$default	control alt shift RIGHT	-
+MoveLineDown	$default	alt shift DOWN	-
+MoveLineDown	Visual Studio	-	-
+MoveLineUp	$default	alt shift UP	-
+MoveLineUp	Visual Studio	-	-
+MoveStatementDown	$default	control shift DOWN	-
+MoveStatementDown	Visual Studio	control alt shift DOWN	-
+MoveStatementDown	Visual Studio copy	shift ctrl down	-
+MoveStatementDown	Visual Studio copy	shift ctrl alt down	-
+MoveStatementUp	$default	control shift UP	-
+MoveStatementUp	Visual Studio	control alt shift UP	-
+MoveStatementUp	Visual Studio copy	shift ctrl up	-
+MoveStatementUp	Visual Studio copy	shift ctrl alt up	-
+MoveToolWindowTabToEditorAction	$default	alt shift ENTER	-
+MoveToolWindowTabToEditorAction	Visual Studio	-	-
+NewElement	$default	alt INSERT	-
+NewElement	Visual Studio	control N	-
+NewElement	Visual Studio	alt INSERT	-
+NewElementSamePlace	$default	control alt INSERT	-
+NewScratchFile	$default	control alt shift INSERT	-
+NextDiff	$default	F7	-
+NextDiff	Visual Studio	F7	-
+NextDiff	Visual Studio	F8	-
+NextEditorTab	$default	alt shift RIGHT	-
+NextEditorTab	Visual Studio	-	-
+NextOccurence	$default	control alt DOWN	-
+NextOccurence	Visual Studio	control alt DOWN	-
+NextOccurence	Visual Studio	F8	-
+NextOccurence	Visual Studio copy	shift alt page_down	-
+NextParameter	$default	TAB	-
+NextProjectWindow	$default	control alt CLOSE_BRACKET	-
+NextSplitter	Visual Studio copy	alt m	-
+NextTab	$default	alt RIGHT	-
+NextTab	Visual Studio	alt RIGHT	-
+NextTemplateVariable	$default	TAB	-
+NextTemplateVariable	$default	ENTER	-
+OpenFile	Visual Studio	control O	-
+OpenInlineChatAction	Visual Studio copy	shift ctrl g	-
+OpenInRightSplit	$default	shift ENTER	-
+OptimizeImports	$default	control alt O	-
+OptimizeImports	Visual Studio	control R	G
+OptimizeImports	Visual Studio	control R	control G
+OptimizeImports	Visual Studio	control alt O	-
+org.intellij.plugins.markdown.ui.actions.styling.InsertImageAction	Visual Studio copy	-	-
+org.intellij.plugins.markdown.ui.actions.styling.ToggleItalicAction	Visual Studio copy	-	-
+org.intellij.plugins.markdown.ui.actions.styling.ToggleStrikethroughAction	Visual Studio copy	-	-
+OverrideMethods	$default	control O	-
+OverrideMethods	Visual Studio	-	-
+ParameterInfo	$default	control P	-
+ParameterInfo	Visual Studio	shift control SPACE	-
+PasteMultiple	$default	control shift V	-
+PasteMultiple	$default	control shift INSERT	-
+PasteMultiple	Visual Studio copy	shift ctrl v	-
+PasteMultiple	Visual Studio copy	shift ctrl insert	-
+PasteMultiple	Visual Studio copy	shift ctrl q	-
+Pause	Visual Studio	control alt CANCEL	-
+Pause	Visual Studio	control PAUSE	-
+Pause	Visual Studio	shift control P	-
+Pause	Visual Studio copy	ctrl alt cancel	-
+Pause	Visual Studio copy	ctrl pause	-
+PinActiveEditorTab	Visual Studio copy	-	-
+PinToolwindowTab	Visual Studio copy	-	-
+PopupHector	$default	ctrl alt shift H	-
+PreviousDiff	$default	shift F7	-
+PreviousDiff	Visual Studio	shift F7	-
+PreviousDiff	Visual Studio	shift F8	-
+PreviousEditorTab	$default	alt shift LEFT	-
+PreviousEditorTab	Visual Studio	-	-
+PreviousOccurence	$default	control alt UP	-
+PreviousOccurence	Visual Studio	control alt UP	-
+PreviousOccurence	Visual Studio	shift F8	-
+PreviousOccurence	Visual Studio copy	shift alt page_up	-
+PreviousProjectWindow	$default	control alt OPEN_BRACKET	-
+PreviousTab	$default	alt LEFT	-
+PreviousTab	Visual Studio	alt LEFT	-
+PreviousTemplateVariable	$default	shift TAB	-
+PrevParameter	$default	shift TAB	-
+Print	Visual Studio	control P	-
+Print	Visual Studio copy	-	-
+PylintModifiedFilesAction	Visual Studio copy	shift ctrl p	-
+QuickActionPopup	$default	control alt ENTER	-
+QuickActionPopup	Visual Studio	-	-
+QuickActionPopup	Visual Studio copy	-	-
+QuickChangeScheme	$default	control BACK_QUOTE	-
+QuickChangeScheme	Visual Studio	-	-
+QuickEvaluateExpression	$default	control alt F8	-
+QuickImplementations	$default	control shift I	-
+QuickImplementations	Visual Studio	alt F12	-
+QuickJavaDoc	$default	control Q	-
+QuickJavaDoc	Visual Studio	control K	I
+QuickJavaDoc	Visual Studio	control K	control I
+QuickJavaDoc	Visual Studio	control shift F1	-
+RecentChangedFiles	$default	-	-
+RecentChangedFiles	Visual Studio	control shift COMMA	-
+RecentChanges	Visual Studio	-	-
+RecentFiles	$default	control E	-
+RecentFiles	Visual Studio	control COMMA	-
+RecentFiles	Visual Studio copy	ctrl e	-
+RecentFiles	Visual Studio copy	ctrl comma	-
+RecentLocations	$default	control shift E	-
+Refactorings.QuickListPopupAction	$default	control alt shift T	-
+Refactorings.QuickListPopupAction	Visual Studio	control shift R	-
+Refactorings.QuickListPopupAction	Visual Studio copy	shift ctrl r	-
+Refactorings.QuickListPopupAction	Visual Studio copy	alt o	-
+ReformatCode	$default	control alt L	-
+ReformatCode	Visual Studio	control alt ENTER	-
+ReformatCode	Visual Studio	control K	F
+ReformatCode	Visual Studio	control K	control F
+ReformatCode	Visual Studio	control K	D
+ReformatCode	Visual Studio	control K	control D
+ReformatCode	Visual Studio copy	ctrl alt enter	-
+Refresh	$default	control F5	-
+Refresh	Visual Studio	control alt R	-
+RenameElement	$default	shift F6	-
+RenameElement	Visual Studio	control R	R
+RenameElement	Visual Studio	control R	control R
+RenameElement	Visual Studio copy	shift f6	-
+RenameElement	Visual Studio copy	ctrl r	r
+Replace	$default	control R	-
+Replace	Visual Studio	control H	-
+ReplaceInPath	$default	control shift R	-
+ReplaceInPath	Visual Studio	control shift H	-
+ReplaceInPath	Visual Studio copy	-	-
+Rerun	$default	control F5	-
+Rerun	Visual Studio	control shift F5	-
+Rerun	Visual Studio copy	ctrl j	j
+RerunFailedTests	Visual Studio copy	ctrl alt f5	-
+RerunTests	$default	shift alt R	-
+RerunTests	Visual Studio	-	-
+ResetIdeScaleAction	$default	shift alt 0	-
+ResizeToolWindowDown	$default	control alt shift DOWN	-
+ResizeToolWindowLeft	$default	control alt shift LEFT	-
+ResizeToolWindowRight	$default	control alt shift RIGHT	-
+ResizeToolWindowUp	$default	control alt shift UP	-
+RestoreDefaultLayout	$default	shift F12	-
+RestoreDefaultLayout	Visual Studio	-	-
+RestoreDefaultLayout	Visual Studio copy	-	-
+Resume	$default	F9	-
+Resume	Visual Studio	F5	-
+Resume	Visual Studio copy	f5	-
+Resume	Visual Studio copy	ctrl m	j
+RiderBackendAction-EncapsulateField	Visual Studio	control R	E
+RiderBackendAction-EncapsulateField	Visual Studio	control R	control E
+Run	$default	shift F10	-
+Run	Visual Studio	control F5	-
+Run	Visual Studio copy	-	-
+RunAnything	$default	-	-
+RunAnything	Visual Studio copy	-	-
+RunClass	$default	control shift F10	-
+RunClass	Visual Studio	control alt F5	-
+RunClass	Visual Studio copy	ctrl f9	-
+RunClass	Visual Studio copy	ctrl j	k
+RunCoverage	$default	-	-
+RunCoverage	Visual Studio copy	ctrl j	l
+RunDashboard.Debug	Visual Studio copy	alt f9	-
+RunDashboard.Debug	Visual Studio copy	ctrl m	k
+RunDashboard.ShowConfigurations	Visual Studio copy	-	-
+RunInspection	$default	control shift alt I	-
+RunToCursor	$default	alt F9	-
+RunToCursor	Visual Studio	control F10	-
+SafeDelete	$default	alt DELETE	-
+SafeDelete	Visual Studio	control R	D
+SafeDelete	Visual Studio	control R	control D
+SafeDelete	Visual Studio	alt delete	-
+SaveAll	$default	control S	-
+SaveAll	Visual Studio	control shift S	-
+SaveAs	$default	control shift S	-
+SaveAs	Visual Studio	-	-
+SaveDocument	Visual Studio	control S	-
+SearchEverywhere	$default	-	-
+SearchEverywhere	Visual Studio	control T	-
+SearchEverywhere	Visual Studio copy	ctrl t	-
+SearchEverywhere	Visual Studio copy	ctrl u	u
+SearchEverywhere.CompleteCommand	$default	TAB	-
+SearchEverywhere.NavigateToNextGroup	$default	PAGE_DOWN	-
+SearchEverywhere.NavigateToNextGroup	$default	control DOWN	-
+SearchEverywhere.NavigateToPrevGroup	$default	PAGE_UP	-
+SearchEverywhere.NavigateToPrevGroup	$default	control UP	-
+SearchEverywhere.NextTab	$default	TAB	-
+SearchEverywhere.PrevTab	$default	shift TAB	-
+SearchEverywhere.SelectItem	$default	Enter	-
+SelectAllOccurrences	$default	control alt shift J	-
+SelectAllOccurrences	Visual Studio	alt shift SEMICOLON	-
+SelectIn	$default	alt F1	-
+SelectNextOccurrence	$default	alt J	-
+SelectNextOccurrence	Visual Studio	alt shift PERIOD	-
+SelectVirtualTemplateElement	$default	Alt Shift O	-
+SendEOF	$default	control D	-
+ServiceView.GroupByContributor	$default	control alt T	-
+ServiceView.GroupByContributor	Visual Studio copy	-	-
+ServiceView.ShowServices	$default	control shift T	-
+ServiceView.ShowServices	Visual Studio	-	-
+ShelveChanges.UnshelveWithDialog	$default	control shift U	-
+ShelveChanges.UnshelveWithDialog	Visual Studio copy	-	-
+ShelvedChanges.Rename	$default	F2	-
+ShelvedChanges.Rename	$default	Shift F6	-
+ShelvedChanges.Rename	Visual Studio	control R	R
+ShowBookmarks	$default	shift F11	-
+ShowBookmarks	Visual Studio	control BACK_QUOTE	-
+ShowBookmarks	Visual Studio	control K	W
+ShowBookmarks	Visual Studio	control K	control W
+ShowBookmarks	Visual Studio copy	ctrl k	w
+ShowBookmarks	Visual Studio copy	ctrl k	ctrl w
+ShowContent	$default	alt DOWN	-
+ShowErrorDescription	$default	control F1	-
+ShowErrorDescription	Visual Studio	-	-
+ShowExecutionPoint	$default	alt F10	-
+ShowExecutionPoint	Visual Studio	alt MULTIPLY	-
+ShowExecutionPoint	Visual Studio copy	alt multiply	-
+ShowFilePath	$default	control alt F12	-
+ShowFilePath	Visual Studio	-	-
+ShowFilterPopup	$default	control alt F	-
+ShowIntentionActions	$default	alt ENTER	-
+ShowIntentionActions	Visual Studio	alt ENTER	-
+ShowIntentionActions	Visual Studio	control PERIOD	-
+ShowIntentionActions	Visual Studio	alt shift F10	-
+ShowNavBar	$default	alt HOME	-
+ShowNavBar	Visual Studio	control F2	-
+ShowNavBar	Visual Studio copy	-	-
+ShowPopupMenu	$default	CONTEXT_MENU	-
+ShowPopupMenu	Visual Studio	shift F10	-
+ShowPopupMenu	Visual Studio	CONTEXT_MENU	-
+ShowProjectStructureSettings	$default	control alt shift S	-
+ShowReformatFileDialog	$default	control shift alt L	-
+ShowSearchHistory	$default	alt down	-
+ShowSettings	$default	control alt S	-
+ShowSettings	Visual Studio copy	ctrl alt s	-
+ShowSettingsAndFindUsages	$default	control shift alt F7	-
+ShowSettingsAndFindUsages	Visual Studio	control shift alt F12	-
+ShowTypeBookmarks	$default	control shift F11	-
+ShowTypeBookmarks	Visual Studio	-	-
+ShowUsages	$default	control alt F7	-
+ShowUsages	Visual Studio	shift alt F12	-
+SilentCodeCleanup	Visual Studio	control E	F
+SilentCodeCleanup	Visual Studio	control E	control F
+SmartStepInto	$default	shift F7	-
+SmartTypeCompletion	$default	control shift SPACE	-
+SmartTypeCompletion	Visual Studio	control alt SPACE	-
+SplitChooser	Visual Studio	-	-
+StepInto	$default	F7	-
+StepInto	Visual Studio	F11	-
+StepInto	Visual Studio copy	f11	-
+StepInto	Visual Studio copy	ctrl m	period
+StepOut	$default	shift F8	-
+StepOut	Visual Studio	shift F11	-
+StepOver	$default	F8	-
+StepOver	Visual Studio	F10	-
+StepOver	Visual Studio copy	f10	-
+StepOver	Visual Studio copy	ctrl m	comma
+Stop	$default	control F2	-
+Stop	Visual Studio	shift F5	-
+Stop	Visual Studio copy	shift f5	-
+Stop	Visual Studio copy	ctrl m	l
+StopBackgroundProcesses	$default	control shift F2	-
+StructuralSearchPlugin.StructuralReplaceAction	$default	-	-
+StructuralSearchPlugin.StructuralSearchAction	$default	-	-
+SurroundWith	$default	control alt T	-
+SurroundWith	Visual Studio	-	-
+SurroundWithLiveTemplate	$default	control alt J	-
+SurroundWithLiveTemplate	Visual Studio	control E	U
+SurroundWithLiveTemplate	Visual Studio	control E	control U
+SurroundWithLiveTemplate	Visual Studio	control K	S
+SurroundWithLiveTemplate	Visual Studio	control K	control S
+SwitchCoverage	$default	control alt F6	-
+Switcher	$default	ctrl TAB	-
+Switcher	$default	ctrl shift TAB	-
+SwitcherIterateItems	$default	control E	-
+SwitcherRecentEditedChangedToggleCheckBox	$default	control E	-
+SwitchHeaderSource	$default	F10	-
+SwitchHeaderSource	Visual Studio	alt O	-
+SwitchHeaderSource	Visual Studio	control K	O
+SwitchHeaderSource	Visual Studio	control K	control O
+SwitchHeaderSource	Visual Studio copy	ctrl k	o
+SwitchHeaderSource	Visual Studio copy	ctrl k	ctrl o
+Synchronize	$default	control alt Y	-
+tasks.goto	Visual Studio	-	-
+tasks.switch	Visual Studio copy	ctrl alt t	-
+TextSearchAction	$default	control shift alt E	-
+TodoViewGroupByFlattenPackage	$default	control alt C	-
+TodoViewGroupByShowModules	$default	control alt M	-
+TodoViewGroupByShowPackages	$default	control alt P	-
+ToggleBookmark	$default	F11	-
+ToggleBookmark	Visual Studio	control K	K
+ToggleBookmark	Visual Studio	control K	control K
+ToggleBookmark	Visual Studio copy	ctrl f2	-
+ToggleBookmark	Visual Studio copy	ctrl k	k
+ToggleBookmark0	$default	control shift 0	-
+ToggleBookmark1	$default	control shift 1	-
+ToggleBookmark2	$default	control shift 2	-
+ToggleBookmark3	$default	control shift 3	-
+ToggleBookmark4	$default	control shift 4	-
+ToggleBookmark5	$default	control shift 5	-
+ToggleBookmark6	$default	control shift 6	-
+ToggleBookmark7	$default	control shift 7	-
+ToggleBookmark8	$default	control shift 8	-
+ToggleBookmark9	$default	control shift 9	-
+ToggleBookmarkWithMnemonic	$default	control F11	-
+ToggleBreakpointEnabled	Visual Studio	control F9	-
+ToggleBreakpointEnabled	Visual Studio copy	-	-
+ToggleFindInSelection	$default	control alt E	-
+ToggleFindInSelection	Visual Studio	-	-
+ToggleFullScreen	Visual Studio	alt shift ENTER	-
+ToggleFullScreen	Visual Studio copy	shift alt p	-
+ToggleLineBreakpoint	$default	control F8	-
+ToggleLineBreakpoint	Visual Studio	F9	-
+ToggleLineBreakpoint	Visual Studio copy	f9	-
+ToggleLineBreakpoint	Visual Studio copy	ctrl m	m
+TogglePopupHints	$default	-	-
+TogglePresentationMode	Visual Studio copy	shift alt o	-
+ToggleReadOnlyAttribute	$default	-	-
+ToggleRenderedDocPresentation	$default	control alt Q	-
+ToggleRenderedDocPresentation	Visual Studio	control K	V
+ToggleRenderedDocPresentation	Visual Studio	control K	control V
+ToggleTemporaryLineBreakpoint	$default	control shift alt F8	-
+TypeHierarchy	$default	control H	-
+TypeHierarchy	Visual Studio	control E	H
+TypeHierarchy	Visual Studio	control E	control H
+Unscramble	Visual Studio	control E	T
+Unscramble	Visual Studio	control E	control T
+UnselectPreviousOccurrence	$default	alt shift J	-
+UnselectPreviousOccurrence	Visual Studio	alt shift COMMA	-
+Unwrap	$default	control shift DELETE	-
+UpdateRunningApplication	Visual Studio copy	-	-
+UsageFiltering.Imports	$default	control I	-
+UsageFiltering.Imports	Visual Studio copy	-	-
+UsageFiltering.ReadAccess	$default	control R	-
+UsageFiltering.WriteAccess	$default	control W	-
+UsageGrouping.Directory	$default	control alt P	-
+UsageGrouping.DirectoryStructure	$default	control alt D	-
+UsageGrouping.FileStructure	$default	control alt F	-
+UsageGrouping.FlattenModules	$default	control alt O	-
+UsageGrouping.Module	$default	control alt M	-
+UsageGrouping.UsageType	$default	control alt T	-
+UsageGrouping.UsageType	Visual Studio copy	-	-
+UsageView.Include	$default	INSERT	-
+UsageView.Rerun	Visual Studio copy	-	-
+ValidateXml	$default	-	-
+Vcs.MoveChangedLinesToChangelist	$default	alt shift M	-
+Vcs.MoveChangedLinesToChangelist	Visual Studio copy	-	-
+Vcs.Push	Visual Studio copy	shift ctrl alt k	-
+Vcs.QuickListPopupAction	$default	alt BACK_QUOTE	-
+Vcs.QuickListPopupAction	Visual Studio	control alt Q	-
+Vcs.RollbackChangedLines	$default	control alt Z	-
+Vcs.ShowMessageHistory	$default	control M	-
+Vcs.ShowMessageHistory	Visual Studio	control H	-
+Vcs.ToggleAmendCommitMode	$default	alt M	-
+Vcs.ToggleAmendCommitMode	Visual Studio copy	-	-
+Vcs.UpdateProject	Visual Studio	control alt W	-
+Vcs.UpdateProject	Visual Studio copy	-	-
+VcsHistory.ShowAllAffected	$default	alt shift A	-
+VcsShowNextChangeMarker	$default	shift control alt DOWN	-
+VcsShowNextChangeMarker	Visual Studio	shift control alt N	-
+VcsShowNextChangeMarker	Visual Studio copy	-	-
+VcsShowPrevChangeMarker	$default	shift control alt UP	-
+VcsShowPrevChangeMarker	Visual Studio	shift control alt P	-
+VcsShowPrevChangeMarker	Visual Studio copy	-	-
+ViewBreakpoints	$default	control shift F8	-
+ViewBreakpoints	Visual Studio	control alt B	-
+ViewBreakpoints	Visual Studio copy	-	-
+ViewSource	$default	control ENTER	-
+XDebugger.AttachToProcess	$default	control alt F5	-
+XDebugger.AttachToProcess	Visual Studio	control alt P	-
+XDebugger.JumpToTypeSource	$default	shift F4	-
+XDebugger.MuteBreakpoints	Visual Studio	control alt shift F10	-
+XDebugger.NewWatch	$default	INSERT	-
+XDebugger.SetValue	$default	F2	-
+ZoomInIdeAction	$default	shift alt EQUALS	-
+ZoomInIdeAction	Visual Studio	-	-
+ZoomOutIdeAction	$default	shift alt MINUS	-
+ZoomOutIdeAction	Visual Studio	-	-

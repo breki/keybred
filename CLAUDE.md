@@ -28,6 +28,9 @@ libraries and implementations without choosing a stack.
 - **Current repository**: adapted rustbase scaffold. The application is
   named Keybred; its GPUI desktop terminal is in progress.
 - Keep real sessions, local machine details and credentials out of Git.
+- Use the [keyboard shortcut reference](docs/keyboard-shortcuts.md) when
+  assigning shortcuts to equivalent Keybred actions. Preserve terminal
+  keystrokes outside Keybred commands.
 
 ### Workspace crates
 

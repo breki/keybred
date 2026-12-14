@@ -24,6 +24,13 @@ and this project adheres to
 - Add the GPUI one-pane terminal prototype with an Alacritty model, native
   Bash/PowerShell PTY launch, keyboard input, paste, scrolling and resizing;
   native desktop verification remains in progress.
+- Open independent terminal tabs with Ctrl+Shift+T, switch with Ctrl+Tab or
+  Ctrl+Shift+Tab, and close with Ctrl+Shift+W.
+- Open terminal appearance settings with Ctrl+Alt+S to choose a monospace font,
+  enter a custom size, and adjust line height with live preview. New preferences
+  default to Fira Code at 20 pixels when available.
+- Restore the last window size, maximized or fullscreen mode, and position where
+  the desktop supports application placement.
 
 ### Changed
 
@@ -34,6 +41,8 @@ and this project adheres to
 - Adapt the workspace for Keybred: rename the application and CLI, consume
   published rustbase-xtask, and remove unused web, browser-test, updater and
   server-deployment scaffolding.
+- Compare idle, streaming and bulk terminal replies against WezTerm on X11 or
+  Wayland.
 
 ### Fixed
 
@@ -45,6 +54,8 @@ and this project adheres to
 - Resolve an installed monospace font, cache grouped terminal text, batch PTY
   output and add Wayland window controls; native interaction verification
   remains open.
+- Account for descenders when sizing terminal rows on graphics backends that
+  report negative descent.
 
 ### Removed
 

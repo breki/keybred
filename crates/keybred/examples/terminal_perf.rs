@@ -14,7 +14,9 @@ fn main() -> anyhow::Result<()> {
             std::io::stdout().lock(),
         )?;
     } else if mode.as_deref() == Some(OsStr::new("--compare-wezterm")) {
-        compare::run(&executable)?;
+        compare::run(&executable, compare::Backend::X11)?;
+    } else if mode.as_deref() == Some(OsStr::new("--compare-wayland")) {
+        compare::run(&executable, compare::Backend::Wayland)?;
     } else if mode.as_deref() == Some(OsStr::new("--keybred-probe")) {
         let report = args
             .next()
@@ -31,7 +33,9 @@ fn main() -> anyhow::Result<()> {
     } else if mode.is_none() {
         keybred::desktop::benchmark::run(&executable)?;
     } else {
-        anyhow::bail!("usage: terminal_perf [--compare-wezterm]");
+        anyhow::bail!(
+            "usage: terminal_perf [--compare-wezterm | --compare-wayland]"
+        );
     }
     Ok(())
 }

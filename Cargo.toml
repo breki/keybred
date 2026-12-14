@@ -25,7 +25,7 @@ module_name_repetitions = "allow"
 # native runs. Terminal parsing and keyboard policy stay covered.
 ignore = [
     'crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$',
-    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]benchmark\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\](benchmark|settings|window|window_placement)\.rs$',
 ]
 
 [profile.test]

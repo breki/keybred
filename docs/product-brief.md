@@ -72,6 +72,9 @@ and worktree/branch on each pane. Exact modes, defaults and bindings remain
 open. A command palette and a shortcut to the next attention item are
 suggestions, not selected controls.
 
+See the [workspace design notes](workspace-design-notes.md) for the
+keyboard layout brainstorm, global switcher, and Open versus History.
+
 ## Attention and notification proposals
 
 The application should help identify sessions needing input and agents that

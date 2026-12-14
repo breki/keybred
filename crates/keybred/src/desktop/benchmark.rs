@@ -8,11 +8,16 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Application, AsyncApp, KeyDownEvent, Keystroke, WindowHandle};
 
+use crate::preferences::LineHeight;
+
 use super::{
-    DesktopError, Frame, Session, TerminalView, run_session, terminal_font,
+    Appearance, DesktopError, Frame, Session, TerminalWindow, run_session,
+    terminal_font,
 };
 
 const WARMUP: usize = 8;
+const BENCHMARK_FONT_SIZE: u16 = 15;
+const BENCHMARK_EXTRA_PIXELS: u16 = 2;
 const SAMPLES: usize = 40;
 const BULK_SAMPLES: usize = 5;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -40,7 +45,7 @@ pub fn run(executable: &Path) -> Result<(), DesktopError> {
         )
     })?;
     let application = Application::new();
-    let font = terminal_font(&application.text_system())?;
+    let appearance = benchmark_appearance(&application)?;
     let directory = std::env::current_dir()
         .map_err(|error| DesktopError::Benchmark(error.to_string()))?;
     let (session, output) = Session::start(
@@ -59,14 +64,15 @@ pub fn run(executable: &Path) -> Result<(), DesktopError> {
     let result = Rc::new(RefCell::new(None));
     run_session(
         application,
-        font,
-        session,
-        output,
+        appearance,
+        (session, output),
         Some(Run {
             observer: PaintObserver(sender),
             samples,
             result: result.clone(),
         }),
+        None,
+        None,
     )?;
     let result = result.borrow_mut().take().ok_or_else(|| {
         DesktopError::Benchmark(
@@ -100,7 +106,7 @@ pub fn run_protocol_window(
         })
     };
     let application = Application::new();
-    let font = terminal_font(&application.text_system())?;
+    let appearance = benchmark_appearance(&application)?;
     let directory = std::env::current_dir()
         .map_err(|error| DesktopError::Benchmark(error.to_string()))?;
     let (session, output) = Session::start(
@@ -108,7 +114,19 @@ pub fn run_protocol_window(
         &["--probe", &utf8_path(report)?],
         &directory,
     )?;
-    run_session(application, font, session, output, None)
+    run_session(application, appearance, (session, output), None, None, None)
+}
+
+fn benchmark_appearance(
+    application: &Application,
+) -> Result<Appearance, DesktopError> {
+    let system = application.text_system();
+    Ok(Appearance::new(
+        terminal_font(&system)?,
+        BENCHMARK_FONT_SIZE,
+        LineHeight::Pixels(BENCHMARK_EXTRA_PIXELS),
+        &system,
+    ))
 }
 
 /// Run the controlled child process over a raw PTY.
@@ -148,7 +166,7 @@ impl Run {
 
     pub(super) fn start(
         self,
-        window: WindowHandle<TerminalView>,
+        window: WindowHandle<TerminalWindow>,
         cx: &mut App,
     ) {
         let executor = cx.background_executor().clone();
@@ -216,7 +234,7 @@ async fn wait_for_paint(
 }
 
 async fn key(
-    window: WindowHandle<TerminalView>,
+    window: WindowHandle<TerminalWindow>,
     cx: &mut AsyncApp,
     key: &str,
 ) -> Result<(Instant, usize), String> {
@@ -228,24 +246,38 @@ async fn key(
     };
     window
         .update(cx, |view, window, cx| {
-            let sent = Instant::now();
-            view.key(&event, window, cx);
-            (sent, view.model.borrow().scroll_offset())
+            view.active()
+                .ok_or("benchmark terminal closed")
+                .map(|terminal| {
+                    terminal.update(cx, |terminal, cx| {
+                        let sent = Instant::now();
+                        terminal.key(&event, window, cx);
+                        (sent, terminal.model.borrow().scroll_offset())
+                    })
+                })
         })
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?
+        .map_err(str::to_owned)
 }
 
 async fn measure(
-    window: WindowHandle<TerminalView>,
+    window: WindowHandle<TerminalWindow>,
     cx: &mut AsyncApp,
     samples: &flume::Receiver<PaintSample>,
 ) -> Result<(), String> {
     let wayland = window
         .update(cx, |view, window, cx| {
+            let terminal = view.active().ok_or("benchmark terminal closed")?;
             println!(
                 "backend={} font={}",
                 cx.compositor_name(),
-                view.paint_cache.borrow().font.family
+                terminal
+                    .read(cx)
+                    .paint_cache
+                    .borrow()
+                    .appearance
+                    .font
+                    .family
             );
             if let Some(gpu) = window.gpu_specs() {
                 println!(
@@ -253,9 +285,9 @@ async fn measure(
                     gpu.device_name, gpu.driver_name, gpu.is_software_emulated
                 );
             }
-            cx.compositor_name() == "Wayland"
+            Ok::<_, &str>(cx.compositor_name() == "Wayland")
         })
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())??;
     if wayland {
         wait_for_focus(window, cx).await?;
     }
@@ -324,7 +356,7 @@ async fn measure(
 }
 
 async fn wait_for_focus(
-    window: WindowHandle<TerminalView>,
+    window: WindowHandle<TerminalWindow>,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let started = Instant::now();

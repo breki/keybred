@@ -3028,6 +3028,7 @@ dependencies = [
  "portable-pty",
  "predicates",
  "thiserror 2.0.18",
+ "x11rb",
 ]
 
 [[package]]
