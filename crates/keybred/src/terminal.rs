@@ -330,6 +330,10 @@ impl TerminalModel {
         self.term.scroll_display(Scroll::Bottom);
     }
 
+    pub(crate) fn scroll_offset(&self) -> usize {
+        self.term.grid().display_offset()
+    }
+
     /// Whether arrow keys currently require application-mode sequences.
     pub fn application_cursor(&self) -> bool {
         self.term.mode().contains(TermMode::APP_CURSOR)
@@ -391,7 +395,7 @@ impl TerminalModel {
     pub(crate) fn update_frame(&self, frame: &mut Frame) {
         let columns = self.term.columns();
         let rows = self.term.screen_lines();
-        let offset = self.term.grid().display_offset();
+        let offset = self.scroll_offset();
         frame.columns = columns;
         frame.rows = rows;
         frame

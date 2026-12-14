@@ -7,6 +7,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
+pub mod benchmark;
+
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Application, AsyncApp, Bounds, Context, Decorations,
@@ -42,6 +44,9 @@ pub enum DesktopError {
         "no usable monospace font found; install DejaVu Sans Mono or Consolas"
     )]
     Font,
+    /// The performance benchmark did not complete.
+    #[error("desktop benchmark: {0}")]
+    Benchmark(String),
 }
 
 /// Open one terminal in the launching directory and run until it closes.
@@ -53,6 +58,16 @@ pub fn launch(directory: &Path) -> Result<(), DesktopError> {
     #[cfg(not(target_os = "windows"))]
     let (program, args): (&str, &[&str]) = ("bash", &["-i"]);
     let (session, output) = Session::start(program, args, directory)?;
+    run_session(application, terminal_font, session, output, None)
+}
+
+fn run_session(
+    application: Application,
+    terminal_font: Font,
+    session: Session,
+    output: flume::Receiver<Output>,
+    benchmark: Option<benchmark::Run>,
+) -> Result<(), DesktopError> {
     let error = Rc::new(RefCell::new(None));
     let window_error = error.clone();
     application.run(move |cx: &mut App| {
@@ -63,11 +78,17 @@ pub fn launch(directory: &Path) -> Result<(), DesktopError> {
         })
         .detach();
         let bounds = Bounds::centered(None, size(px(1000.), px(640.)), cx);
-        if let Err(failure) = cx.open_window(
+        let label = if benchmark.is_some() {
+            benchmark::WINDOW_TITLE
+        } else {
+            "Keybred"
+        };
+        let observer = benchmark.as_ref().map(benchmark::Run::observer);
+        match cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Keybred".into()),
+                    title: Some(label.into()),
                     ..TitlebarOptions::default()
                 }),
                 window_min_size: Some(size(px(320.), px(200.))),
@@ -88,12 +109,23 @@ pub fn launch(directory: &Path) -> Result<(), DesktopError> {
                         terminal_font,
                         window,
                         cx,
+                        observer,
                     )
                 })
             },
         ) {
-            *window_error.borrow_mut() = Some(failure.to_string());
-            cx.quit();
+            Ok(window) => {
+                if let Some(benchmark) = benchmark {
+                    let _ = window.update(cx, |_, window, _| {
+                        window.set_window_title(label);
+                    });
+                    benchmark.start(window, cx);
+                }
+            }
+            Err(failure) => {
+                *window_error.borrow_mut() = Some(failure.to_string());
+                cx.quit();
+            }
         }
         cx.activate(true);
     });
@@ -118,6 +150,7 @@ impl TerminalView {
         terminal_font: Font,
         window: &mut Window,
         cx: &mut Context<Self>,
+        observer: Option<benchmark::PaintObserver>,
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
@@ -173,6 +206,7 @@ impl TerminalView {
             focus,
             status: None,
             paint_cache: Rc::new(RefCell::new(PaintCache {
+                observer,
                 font: terminal_font,
                 frame: Frame {
                     columns: 0,
@@ -270,6 +304,11 @@ impl Render for TerminalView {
         let session = self.session.clone();
         let dimensions = self.dimensions.clone();
         let paint_cache = self.paint_cache.clone();
+        let label = if self.paint_cache.borrow().observer.is_some() {
+            benchmark::WINDOW_TITLE
+        } else {
+            "Keybred"
+        };
         let client =
             matches!(window.window_decorations(), Decorations::Client { .. });
         if client {
@@ -307,7 +346,7 @@ impl Render for TerminalView {
                     },
                 ),
             )
-            .children(client.then(titlebar))
+            .children(client.then(|| titlebar(label)))
             .child(
                 canvas(
                     move |bounds, _, _| bounds,
@@ -444,6 +483,7 @@ struct CachedRow {
 }
 
 struct PaintCache {
+    observer: Option<benchmark::PaintObserver>,
     font: Font,
     frame: Frame,
     rows: Vec<CachedRow>,
@@ -476,6 +516,7 @@ impl PaintCache {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let started = self.observer.as_ref().map(|_| std::time::Instant::now());
         model.update_frame(&mut self.frame);
         let frame = &self.frame;
         for (row, cells) in frame.cells.chunks(frame.columns).enumerate() {
@@ -560,6 +601,9 @@ impl PaintCache {
                 }
             },
         );
+        if let (Some(observer), Some(started)) = (&self.observer, started) {
+            observer.record(started, frame, model.scroll_offset());
+        }
     }
 }
 
@@ -576,7 +620,7 @@ fn native_edge(edge: WindowEdge) -> ResizeEdge {
     }
 }
 
-fn titlebar() -> impl IntoElement {
+fn titlebar(label: &'static str) -> impl IntoElement {
     div()
         .h(px(32.))
         .w_full()
@@ -598,7 +642,7 @@ fn titlebar() -> impl IntoElement {
             window.show_window_menu(event.position);
             cx.stop_propagation();
         })
-        .child(div().flex_1().pl(px(10.)).child("Keybred"))
+        .child(div().flex_1().pl(px(10.)).child(label))
         .child(chrome_button("minimize", "−", |window| {
             window.minimize_window();
         }))

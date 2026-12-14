@@ -7,8 +7,9 @@ Windows, starting in the launching directory.
 
 This is work in progress. A user screenshot confirms basic Linux shell
 rendering and command input/output. Broader native interaction and Windows
-compatibility are not yet verified. No performance result or provider
-remote-control compatibility claim has been established.
+compatibility are not yet verified. Performance numbers below cover
+Keybred's local benchmark. Provider remote-control compatibility remains
+unverified.
 
 ## Code boundaries
 
@@ -58,9 +59,65 @@ development libraries. The current development session used an extracted
 SDK in /tmp because system package installation required sudo; no machine
 paths or SDK setup are committed as project defaults.
 
-Use `cargo run --release -p keybred` for latency and throughput comparisons.
-The initial test used an unoptimized development build; optimized builds
-are needed for a meaningful comparison with packaged terminal applications.
+Use `cargo run --release -p keybred` for a manual responsiveness check
+in the normal application. Use the benchmark example for timings.
+
+Run the repeatable performance benchmark from a graphical Unix session
+with Bash and `stty` installed:
+
+```bash
+cargo run --release -p keybred --example terminal_perf
+```
+
+On Wayland, focus the window titled **Keybred performance benchmark**
+within 15 seconds. Keep the window visible and leave it alone until it
+closes. The benchmark runs the normal PTY,
+key handler and terminal renderer with a deterministic child process.
+The output includes the display backend, font and available GPU details.
+It reports five measured output bursts (after one warmup) and 40 measured
+key echoes and scrolls each (after eight warmups). Each timed output burst
+contains 8,192 lines of colored ASCII and Unicode. Tests report median and
+95th-percentile times, plus throughput for the output burst.
+
+`key_to_paint` starts at the application key handler and ends when the
+paint code finishes processing the echoed character. `page_scroll_to_paint`
+starts at the same handler for Shift+PageUp. `page_scroll_paint_cpu` measures
+viewport preparation, text shaping and draw command construction. These
+measurements end before the compositor presents the frame. The benchmark
+uses synthetic input and has no timing assertions or WezTerm baseline.
+
+An unfocused Wayland run timed out waiting for a paint after the PTY
+delivered the burst. The trace showed an outstanding frame request and no
+keyboard focus. Keep the window in the foreground to test Wayland
+performance. The benchmark completed through X11. If XWayland is
+available, run it using the X11 backend:
+
+```bash
+env -u WAYLAND_DISPLAY cargo run --release -p keybred --example terminal_perf
+```
+
+In one release build run on this X11 backend, the 516,096-byte burst
+reached paint in a median of 64.2 ms (7.7 MiB/s). Median key echo and page
+scroll times were both about 16 ms. Page scroll's CPU paint work took a
+median of 2.7 ms. Use repeated runs with the same backend, font and window
+size when comparing a change.
+
+On Linux with WezTerm, X11 or XWayland, and the `stty` and `timeout`
+utilities, run the shared throughput comparison:
+
+```bash
+cargo run --release -p keybred --example terminal_perf -- --compare-wezterm
+```
+
+The runner opens separate windows in sequence and uses a temporary
+WezTerm configuration. Leave both windows untouched during the run so
+key input and resizes do not affect the results. It checks that both
+windows report the same grid
+size, warms up twice per terminal, and reports the median and range from
+ten runs. Each run writes the same 8,192-line payload and times the reply
+to a cursor-position query. This measures output processing through the
+PTY. The native Keybred benchmark above measures through the end of
+paint preparation, so its numbers use a different endpoint.
 
 Headless tests cover colors, cursor movement, split Unicode input, wide
 cells, alternate screens, keyboard sequences, scrolling, paste and size

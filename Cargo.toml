@@ -21,9 +21,12 @@ must_use_candidate = "allow"
 module_name_repetitions = "allow"
 
 [workspace.metadata.coverage]
-# Native window/painting and PTY leaves are exercised by desktop and
-# process smoke tests. Terminal parsing and keyboard policy stay covered.
-ignore = ['crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$']
+# Native window/painting, desktop benchmark and PTY leaves are exercised by
+# native runs. Terminal parsing and keyboard policy stay covered.
+ignore = [
+    'crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]benchmark\.rs$',
+]
 
 [profile.test]
 opt-level = 1
