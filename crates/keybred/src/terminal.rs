@@ -1,6 +1,7 @@
 //! Headless terminal state and keyboard encoding.
 
 mod copy_mode;
+mod links;
 pub(crate) use copy_mode::CopyMode;
 
 use std::sync::LazyLock;
@@ -701,7 +702,8 @@ impl TerminalModel {
                 snapshot.bold = cell.flags.contains(Flags::BOLD);
                 snapshot.italic = cell.flags.contains(Flags::ITALIC);
                 snapshot.underline =
-                    cell.flags.intersects(Flags::ALL_UNDERLINES);
+                    cell.flags.intersects(Flags::ALL_UNDERLINES)
+                        || cell.hyperlink().is_some();
             }
         }
         let point = content.cursor.point;

@@ -51,6 +51,11 @@ and this project adheres to
   cross-project splits, and restore pane placement and sidebar state at startup.
 - View a live local Claude Code or Codex conversation beside its terminal, with
   Markdown, images, and keyboard navigation and copy.
+- Open terminal web links with Ctrl+click or from copy mode. Find actions with
+  Ctrl+Shift+A and see their bindings in tooltips.
+- Choose linked Git worktrees when opening a project terminal. Remove saved
+  projects, navigate and resize the Projects sidebar by keyboard, and see agent
+  session titles.
 
 ### Changed
 
@@ -68,6 +73,9 @@ and this project adheres to
   quitting.
 - Show Codex and Claude Code icons before terminal tab titles and display agent
   activity with compact status icons and hover labels.
+- Show live transcript activity in expandable rows alongside conversation
+  bubbles. Use the terminal font for command output and highlight the focused
+  pane.
 
 ### Fixed
 

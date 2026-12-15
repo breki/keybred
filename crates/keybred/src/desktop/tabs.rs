@@ -27,6 +27,10 @@ impl<T> Tabs<T> {
         &self.entries
     }
 
+    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.entries.iter_mut().map(|(_, value)| value)
+    }
+
     pub(super) fn active_index(&self) -> usize {
         self.active
     }

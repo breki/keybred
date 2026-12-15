@@ -251,7 +251,8 @@ impl AgentTracking {
         })
     }
 
-    pub(crate) fn session(&self) -> AgentSession {
+    #[cfg(test)]
+    fn session(&self) -> AgentSession {
         self.probe().read()
     }
 

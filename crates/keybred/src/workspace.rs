@@ -43,12 +43,24 @@ pub(crate) struct Workspace {
     pub(crate) recent: Vec<RecentTerminal>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct SidebarState {
     pub(crate) hidden: bool,
     pub(crate) saved_collapsed: bool,
     pub(crate) collapsed: BTreeSet<Option<PathBuf>>,
+    pub(crate) width: u16,
+}
+
+impl Default for SidebarState {
+    fn default() -> Self {
+        Self {
+            hidden: false,
+            saved_collapsed: false,
+            collapsed: BTreeSet::new(),
+            width: 242,
+        }
+    }
 }
 
 impl SidebarState {
@@ -127,6 +139,16 @@ impl RecentTerminals {
         }
     }
 
+    pub(crate) fn detach_project(&mut self, root: &Path) {
+        for entry in &mut self.0 {
+            if let RecentTerminal::Closed(location) = entry
+                && location.project.as_deref() == Some(root)
+            {
+                location.project = None;
+            }
+        }
+    }
+
     pub(crate) fn save(&self, open_ids: &[usize]) -> Vec<RecentTerminal> {
         self.0
             .iter()
@@ -198,6 +220,39 @@ pub(crate) fn workspace_path(terminal_config: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_sidebar_uses_the_default_width() {
+        let previous = r#"{"tabs":[],"active":0,"sidebar":{"hidden":true}}"#;
+        let sidebar = Workspace::decode(previous).unwrap().sidebar;
+        assert!(sidebar.hidden);
+        assert_eq!(sidebar.width, SidebarState::default().width);
+    }
+
+    #[test]
+    fn detaching_recent_terminals_preserves_their_launch_folders() {
+        let root = PathBuf::from("project");
+        let directory = root.join("worktree");
+        let mut recent =
+            RecentTerminals(vec![RecentTerminal::Closed(TabLocation {
+                directory: directory.clone(),
+                project: Some(root.clone()),
+                agent: None,
+            })]);
+        recent.detach_project(Path::new("other"));
+        assert!(
+            matches!(&recent.entries()[0], RecentTerminal::Closed(location) if location.project.is_some())
+        );
+        recent.detach_project(&root);
+        assert_eq!(
+            recent.entries(),
+            [RecentTerminal::Closed(TabLocation {
+                directory,
+                project: None,
+                agent: None,
+            })]
+        );
+    }
     use crate::session::TabProgram;
     use uuid::Uuid;
 
@@ -217,6 +272,7 @@ mod tests {
                 hidden: true,
                 saved_collapsed: true,
                 collapsed: BTreeSet::from([None]),
+                width: 320,
             },
             tabs: vec![
                 TabLocation {

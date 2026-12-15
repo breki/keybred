@@ -19,6 +19,7 @@ use crate::projects::{
 };
 use crate::terminal::TerminalTheme;
 
+use super::actions::Action;
 use super::{Appearance, TerminalEvent, TerminalView, ui_colors};
 
 pub(super) fn preferences_path(profile: &str) -> Option<PathBuf> {
@@ -578,22 +579,14 @@ impl TerminalView {
         } else {
             modifiers.control && !modifiers.platform
         };
-        if modifiers.control
-            && modifiers.alt
-            && !modifiers.platform
-            && stroke.key == "s"
+        if Action::Settings.matches(stroke)
+            || Action::ProjectSettings.matches(stroke)
         {
             let edit_project = modifiers.shift && self.project.is_some();
             if modifiers.shift && !edit_project {
                 return false;
             }
-            if self.settings.as_ref().is_some_and(|panel| {
-                panel.project_color.is_some() == edit_project
-            }) {
-                self.cancel_settings(cx);
-            } else {
-                self.open_appearance_settings(edit_project, cx);
-            }
+            self.toggle_appearance_settings(edit_project, cx);
             return true;
         }
         let Some(panel) = &mut self.settings else {
@@ -672,6 +665,22 @@ impl TerminalView {
             _ => {}
         }
         true
+    }
+
+    pub(super) fn toggle_appearance_settings(
+        &mut self,
+        edit_project: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .settings
+            .as_ref()
+            .is_some_and(|panel| panel.project_color.is_some() == edit_project)
+        {
+            self.cancel_settings(cx);
+        } else {
+            self.open_appearance_settings(edit_project, cx);
+        }
     }
 
     fn size_shortcut(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -796,7 +805,7 @@ impl TerminalView {
                 .into_iter()
                 .filter(|(group, _, _)| !project || *group == Group::Appearance)
                 .map(|(group, label, shortcut)| {
-                    button(
+                    let button = button(
                         cx,
                         label,
                         div()
@@ -812,7 +821,12 @@ impl TerminalView {
                                     .text_color(rgb(colors.muted))
                                     .child(shortcut)
                             })),
-                    )
+                    );
+                    (if project {
+                        button
+                    } else {
+                        super::shortcut_tooltip(button, label, shortcut)
+                    })
                     .bg(rgb(if panel.group == group {
                         colors.selected
                     } else {
@@ -842,10 +856,11 @@ impl TerminalView {
                 .gap(px(12.))
                 .when(has_project && panel.project_color.is_none(), |div| {
                     div.child(
-                        button(
+                        action_button(
                             cx,
                             "project-appearance",
-                            "Project appearance (Ctrl+Alt+Shift+S)",
+                            "Project appearance",
+                            super::actions::Action::ProjectSettings,
                         )
                         .on_click(cx.listener(
                             |view, _, _, cx| {
@@ -902,10 +917,17 @@ impl TerminalView {
                             .flex()
                             .gap(px(8.))
                             .child(
-                                button(cx, "cancel-settings", "Cancel (Esc)")
-                                    .on_click(cx.listener(|view, _, _, cx| {
+                                key_button(
+                                    cx,
+                                    "cancel-settings",
+                                    "Cancel",
+                                    "Esc",
+                                )
+                                .on_click(
+                                    cx.listener(|view, _, _, cx| {
                                         view.cancel_settings(cx);
-                                    })),
+                                    }),
+                                ),
                             )
                             .child(Self::save_button(cx)),
                     ),
@@ -914,10 +936,14 @@ impl TerminalView {
 
     fn save_button(cx: &Context<Self>) -> impl IntoElement {
         let colors = ui_colors(cx);
-        button_with_hover("save-settings", "Save (Enter)", colors.accent_hover)
-            .bg(rgb(colors.accent))
-            .text_color(rgb(colors.on_accent))
-            .on_click(cx.listener(|view, _, _, cx| view.save_settings(cx)))
+        super::shortcut_tooltip(
+            button_with_hover("save-settings", "Save", colors.accent_hover),
+            "Save",
+            "Enter",
+        )
+        .bg(rgb(colors.accent))
+        .text_color(rgb(colors.on_accent))
+        .on_click(cx.listener(|view, _, _, cx| view.save_settings(cx)))
     }
 
     fn appearance_fields(
@@ -1020,19 +1046,33 @@ impl TerminalView {
                     } else {
                         colors.border
                     }))
-                    .child(button(cx, "decrease-spacing", "−").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.adjust_setting(Field::Spacing, -1, cx);
-                        }),
-                    ))
+                    .child(
+                        super::shortcut_tooltip(
+                            button(cx, "decrease-spacing", "−"),
+                            "Decrease line height",
+                            "Down when selected",
+                        )
+                        .on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                view.adjust_setting(Field::Spacing, -1, cx);
+                            },
+                        )),
+                    )
                     .child(
                         div().flex_1().min_w_0().text_ellipsis().child(value),
                     )
-                    .child(button(cx, "increase-spacing", "+").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.adjust_setting(Field::Spacing, 1, cx);
-                        }),
-                    )),
+                    .child(
+                        super::shortcut_tooltip(
+                            button(cx, "increase-spacing", "+"),
+                            "Increase line height",
+                            "Up when selected",
+                        )
+                        .on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                view.adjust_setting(Field::Spacing, 1, cx);
+                            },
+                        )),
+                    ),
             )
     }
 
@@ -1051,20 +1091,30 @@ impl TerminalView {
             .gap(px(4.))
             .child(div().text_color(rgb(colors.muted)).child(label))
             .child(
-                button(cx, label, Self::option_label(panel, field, current))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_1()
-                    .border_color(rgb(if panel.field == field {
-                        colors.accent
-                    } else {
-                        colors.border
-                    }))
-                    .child(if open { "▴" } else { "▾" })
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                super::shortcut_tooltip(
+                    button(
+                        cx,
+                        label,
+                        Self::option_label(panel, field, current),
+                    ),
+                    label,
+                    "Space when selected",
+                )
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_1()
+                .border_color(rgb(if panel.field == field {
+                    colors.accent
+                } else {
+                    colors.border
+                }))
+                .child(if open { "▴" } else { "▾" })
+                .on_click(cx.listener(
+                    move |view, _, _, cx| {
                         view.toggle_menu(field, cx);
-                    })),
+                    },
+                )),
             )
             .children(
                 panel
@@ -1207,10 +1257,14 @@ impl TerminalView {
             .border_1()
             .border_color(rgb(colors.border))
             .children((0..panel.option_count(field)).map(|i| {
-                button(
-                    cx,
-                    ("settings-option", i),
-                    Self::option_label(panel, field, i),
+                super::shortcut_tooltip(
+                    button(
+                        cx,
+                        ("settings-option", i),
+                        Self::option_label(panel, field, i),
+                    ),
+                    "Choose option",
+                    "Enter when selected",
                 )
                 .w_full()
                 .h(row_height)
@@ -1234,6 +1288,28 @@ pub(super) fn button(
     label: impl IntoElement,
 ) -> gpui::Stateful<Div> {
     button_with_hover(id, label, ui_colors(cx).hover)
+}
+
+pub(super) fn action_button(
+    cx: &gpui::App,
+    id: impl Into<gpui::ElementId>,
+    label: impl IntoElement,
+    action: super::actions::Action,
+) -> gpui::Stateful<Div> {
+    super::shortcut_tooltip(
+        button(cx, id, label),
+        action.title(),
+        action.shortcut(),
+    )
+}
+
+pub(super) fn key_button(
+    cx: &gpui::App,
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    shortcut: &'static str,
+) -> gpui::Stateful<Div> {
+    super::shortcut_tooltip(button(cx, id, label), label, shortcut)
 }
 
 fn button_with_hover(

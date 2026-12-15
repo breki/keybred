@@ -7,6 +7,7 @@ use std::sync::Arc;
 mod live_view;
 mod panes;
 mod project_picker;
+mod quick_actions;
 mod quit;
 mod recent;
 mod session_picker;
@@ -21,7 +22,7 @@ use gpui::{
     px, rgb, svg,
 };
 
-use crate::agent_session::AgentSession;
+use crate::agent_session::{AgentSession, AgentSessionProbe, CodexReference};
 use crate::pane_layout::Pane;
 use crate::preferences::InterfacePreferences;
 use crate::presentation::resize_edge;
@@ -31,17 +32,19 @@ use crate::workspace::{
     RecentTerminals, SidebarState, TabLocation, Workspace, workspace_path,
 };
 
+use super::actions::Action;
 use super::icons;
 use super::tabs::Tabs;
 use super::window_placement::WindowPlacement;
 use super::{
     Appearance, Badge, InitialTabs, ProjectScope, RESIZE_BORDER, Shell,
-    TerminalEvent, TerminalView, WindowProfile, benchmark, chrome_button,
-    native_edge, settings, titlebar, ui_colors,
+    TerminalEvent, TerminalView, Tooltip, WindowProfile, benchmark,
+    chrome_button, native_edge, settings, titlebar, ui_colors,
 };
 use live_view::LiveView;
 use panes::PaneMenu;
 use project_picker::ProjectPicker;
+use quick_actions::QuickActions;
 use quit::QuitDialog;
 use recent::RecentDialog;
 use session_picker::SessionPicker;
@@ -53,17 +56,45 @@ struct Tab {
     program: TabProgram,
 }
 
-impl Tab {
-    fn agent_session(&self, cx: &gpui::App) -> Option<AgentSession> {
-        let terminal = self.view.read(cx);
-        let mut agent =
-            terminal.session.agent_session().or(self.location.agent)?;
+struct AgentLookup {
+    probe: Option<AgentSessionProbe>,
+    saved: Option<AgentSession>,
+    hint: Option<(CodexReference, bool)>,
+}
+
+impl AgentLookup {
+    fn read(self) -> Option<AgentSession> {
+        let mut agent = self
+            .probe
+            .as_ref()
+            .map(AgentSessionProbe::read)
+            .or(self.saved)?;
         if agent.program == TabProgram::Codex
-            && let Some(activity) = &terminal.activity
+            && let Some((reference, worked)) = self.hint
         {
-            agent.id = activity.codex_session_id(agent.id);
+            agent.id = reference.resolve(agent.id, worked);
         }
         Some(agent)
+    }
+}
+
+impl Tab {
+    fn agent_lookup(&self, cx: &gpui::App) -> Option<AgentLookup> {
+        let terminal = self.view.read(cx);
+        let probe = terminal.session.agent_session_probe();
+        let saved = self.location.agent;
+        (probe.is_some() || saved.is_some()).then(|| AgentLookup {
+            probe,
+            saved,
+            hint: terminal
+                .activity
+                .as_ref()
+                .and_then(crate::agent_activity::AgentActivity::codex_hint),
+        })
+    }
+
+    fn agent_session(&self, cx: &gpui::App) -> Option<AgentSession> {
+        self.agent_lookup(cx)?.read()
     }
 
     fn snapshot(&self, cx: &gpui::App) -> TabLocation {
@@ -84,9 +115,11 @@ pub(super) struct TerminalWindow {
     layout: Pane,
     live_views: BTreeMap<usize, LiveView>,
     sidebar: SidebarState,
-    sidebar_selection: Option<usize>,
+    sidebar_selection: Option<sidebar::Target>,
+    remove_project_dialog: Option<sidebar::RemoveProject>,
     sidebar_scroll: ScrollHandle,
     pane_menu: Option<PaneMenu>,
+    quick_actions: Option<QuickActions>,
     appearance: Appearance,
     interface: InterfacePreferences,
     preferences_path: Option<PathBuf>,
@@ -101,6 +134,7 @@ pub(super) struct TerminalWindow {
     recent_dialog: Option<RecentDialog>,
     session_picker: Option<SessionPicker>,
     session_scan_running: bool,
+    session_titles: BTreeMap<usize, String>,
     status_bar: Option<StatusBar>,
 }
 
@@ -160,6 +194,9 @@ impl TerminalWindow {
             Self::observe(*id, &tab.view, window, cx);
         }
         let live_views = LiveView::restore(&initial.transcripts, &tabs, cx);
+        if shell_directory.is_some() {
+            sidebar::watch_session_titles(preferences_path.as_deref(), cx);
+        }
         cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.visit_active(cx);
@@ -190,8 +227,10 @@ impl TerminalWindow {
             live_views,
             sidebar: initial.sidebar,
             sidebar_selection: None,
+            remove_project_dialog: None,
             sidebar_scroll: ScrollHandle::new(),
             pane_menu: None,
+            quick_actions: None,
             appearance,
             interface,
             preferences_path,
@@ -206,6 +245,7 @@ impl TerminalWindow {
             recent_dialog: None,
             session_picker: None,
             session_scan_running: false,
+            session_titles: BTreeMap::new(),
             status_bar: observer.is_none().then(|| StatusBar::new(cx)),
         }
     }
@@ -502,6 +542,7 @@ impl TerminalWindow {
             self.recent.close(id, tab.snapshot(cx));
         }
         if self.tabs.remove(id) {
+            self.session_titles.remove(&id);
             let layout = self.layout.without(id);
             if self.active().is_none() {
                 self.save_before_close(window, cx);
@@ -556,6 +597,15 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.handle_remove_project_key(event, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.quick_actions.is_some() {
+            self.quick_actions_key(event, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.pane_menu.is_some() {
             self.pane_menu_key(event, window, cx);
             cx.stop_propagation();
@@ -575,6 +625,13 @@ impl TerminalWindow {
             cx.stop_propagation();
             return;
         }
+        if self.shell_directory.is_some() && Action::Quit.matches(stroke) {
+            if !event.is_held {
+                self.open_quit(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.project_picker.is_some() {
             self.project_picker_key(stroke, window, cx);
             cx.stop_propagation();
@@ -587,52 +644,37 @@ impl TerminalWindow {
         {
             return;
         }
-        if self.sidebar_shortcut(event, window, cx) {
+        if modifiers.control
+            && let Some(action) = std::iter::once(Action::QuickActions)
+                .chain(Action::SEARCHABLE.iter().copied())
+                .filter(|action| {
+                    !matches!(
+                        action,
+                        Action::Settings
+                            | Action::ProjectSettings
+                            | Action::CopyMode
+                            | Action::Paste
+                            | Action::Quit
+                    )
+                })
+                .find(|action| {
+                    action.matches(stroke) && self.action_available(*action, cx)
+                })
+        {
+            if !event.is_held
+                || matches!(
+                    action,
+                    Action::NextTerminal | Action::PreviousTerminal
+                )
+            {
+                self.run_action(action, window, cx);
+            }
             cx.stop_propagation();
-            return;
-        }
-        if self.live_view_shortcut(event, window, cx) {
+        } else if self.sidebar_shortcut(event, window, cx)
+            || self.sidebar_selection.is_some()
+        {
             cx.stop_propagation();
-            return;
         }
-        match (
-            modifiers.control,
-            modifiers.alt,
-            modifiers.shift,
-            stroke.key.as_str(),
-        ) {
-            (true, false, false, "," | "comma") => {
-                if !event.is_held {
-                    self.open_recent(cx);
-                }
-            }
-            (true, false, true, "t") => {
-                if !event.is_held {
-                    self.open_project_picker(window, cx);
-                }
-            }
-            (true, true, true, "t") => {
-                if !event.is_held {
-                    self.open_session_picker(cx);
-                }
-            }
-            (true, false, true, "w") => {
-                if !event.is_held
-                    && let Some(id) = self.tabs.active_id()
-                {
-                    self.close_tab(id, window, cx);
-                }
-            }
-            (true, false, backwards, "tab") => {
-                let Some(id) = self.tabs.adjacent(!backwards) else {
-                    return;
-                };
-                self.select_tab(id, window, cx);
-            }
-            _ if self.sidebar_selection.is_some() => {}
-            _ => return,
-        }
-        cx.stop_propagation();
     }
 }
 
@@ -660,7 +702,7 @@ fn with_provider_icon(
                 || provider.to_owned(),
                 |badge| format!("{provider} · {}", badge.label),
             );
-            cx.new(|_| TabTooltip(label)).into()
+            cx.new(|_| Tooltip(label)).into()
         })
 }
 
@@ -691,27 +733,6 @@ impl From<Badge> for TabBadge {
             }
         };
         Self { label, icon, color }
-    }
-}
-
-struct TabTooltip(String);
-
-impl Render for TabTooltip {
-    fn render(
-        &mut self,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let colors = ui_colors(cx);
-        div()
-            .px(px(8.))
-            .py(px(4.))
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(colors.border))
-            .bg(rgb(colors.background))
-            .text_color(rgb(colors.foreground))
-            .child(self.0.clone())
     }
 }
 
@@ -772,16 +793,22 @@ impl Render for TerminalWindow {
                     self.title_icon.clone(),
                     interface.pixels(),
                     colors,
-                    settings::button(cx, "open-settings", "Settings").on_click(
-                        cx.listener(|view, _, _, cx| {
+                    settings::action_button(
+                        cx,
+                        "open-settings",
+                        "Settings",
+                        Action::Settings,
+                    )
+                    .on_click(cx.listener(
+                        |view, _, _, cx| {
                             view.sidebar_selection = None;
                             cx.notify();
                             if let Some(terminal) = view.active() {
                                 terminal
                                     .update(cx, TerminalView::open_settings);
                             }
-                        }),
-                    ),
+                        },
+                    )),
                     chrome_button(colors, "close", "×", move |window, cx| {
                         let _ = view.update(cx, |view, cx| {
                             view.save_before_close(window, cx);
@@ -790,7 +817,7 @@ impl Render for TerminalWindow {
                     }),
                 )
             }))
-            .child(self.render_work_area(cx))
+            .child(self.render_work_area(window, cx))
             .children(self.status_bar.as_ref().map(|bar| {
                 bar.render(self.tabs.active_id(), interface.pixels(), colors)
             }))
@@ -799,5 +826,7 @@ impl Render for TerminalWindow {
             .children(self.render_session_picker(cx))
             .children(self.render_quit_dialog(cx))
             .children(self.render_pane_menu(cx))
+            .children(self.render_quick_actions(cx))
+            .children(self.render_remove_project(cx))
     }
 }

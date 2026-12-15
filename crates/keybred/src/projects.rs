@@ -1,5 +1,7 @@
 //! Saved project roots for the new-tab picker.
 
+mod worktrees;
+
 use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -8,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::preferences::write_config;
+
+pub(crate) use worktrees::{Worktree, project_worktrees};
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize,
@@ -221,12 +225,33 @@ impl Projects {
         self.update(path, |projects| projects.insert(root))
     }
 
+    pub(crate) fn remove(
+        &mut self,
+        root: &Path,
+        path: Option<&Path>,
+    ) -> io::Result<()> {
+        self.update(path, |projects| {
+            if let Ok(index) = projects.index(root) {
+                projects.entries.remove(index);
+                true
+            } else {
+                false
+            }
+        })
+    }
+
     pub(crate) fn for_directory(
         &mut self,
         directory: &Path,
         store: Option<&Path>,
     ) -> io::Result<PathBuf> {
         let directory = project_root(directory)?;
+        let inferred =
+            if directory.ancestors().any(|path| self.index(path).is_ok()) {
+                None
+            } else {
+                worktrees::infer_root(&directory)
+            };
         let mut root = directory.clone();
         self.update(store, |projects| {
             if let Some(ancestor) = directory
@@ -236,7 +261,8 @@ impl Projects {
                 ancestor.clone_into(&mut root);
                 false
             } else {
-                projects.insert(directory)
+                root = inferred.unwrap_or(directory);
+                projects.insert(root.clone())
             }
         })?;
         Ok(root)
@@ -386,6 +412,36 @@ pub(crate) fn project_store(terminal_config: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_a_saved_project_leaves_its_folder_and_other_projects() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join("first");
+        let keep = temp.path().join("keep");
+        let worktree = first.join("worktree");
+        fs::create_dir_all(&worktree).unwrap();
+        fs::write(worktree.join("tracked.txt"), "keep this").unwrap();
+        let store = temp.path().join("projects.json");
+        let mut projects = Projects::default();
+        projects.add(first.clone(), Some(&store)).unwrap();
+        Projects::load(&store)
+            .unwrap()
+            .add(keep.clone(), Some(&store))
+            .unwrap();
+        projects.remove(&first, Some(&store)).unwrap();
+        projects.remove(&first, Some(&store)).unwrap();
+        assert_eq!(
+            Projects::load(&store)
+                .unwrap()
+                .matching("")
+                .collect::<Vec<_>>(),
+            [keep.as_path()]
+        );
+        assert_eq!(
+            fs::read_to_string(worktree.join("tracked.txt")).unwrap(),
+            "keep this"
+        );
+    }
 
     #[test]
     fn finds_closest_project_ancestor_or_creates_the_working_directory() {

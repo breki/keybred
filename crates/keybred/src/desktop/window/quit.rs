@@ -39,22 +39,12 @@ impl TerminalWindow {
             }
             return true;
         }
-        let modifiers = &stroke.modifiers;
-        if self.shell_directory.is_some()
-            && stroke.key == "q"
-            && modifiers.control
-            && modifiers.shift
-            && !modifiers.alt
-            && !modifiers.platform
-            && !modifiers.function
-        {
-            if !event.is_held {
-                self.quit_dialog = Some(QuitDialog::default());
-                cx.notify();
-            }
-            return true;
-        }
         false
+    }
+
+    pub(super) fn open_quit(&mut self, cx: &mut Context<Self>) {
+        self.quit_dialog = Some(QuitDialog::default());
+        cx.notify();
     }
 
     fn dismiss_quit(&mut self, cx: &mut Context<Self>) {
@@ -128,10 +118,10 @@ impl TerminalWindow {
                     div().flex_none().min_w_0().line_height(text_size + px(6.)).text_color(rgb(colors.error)).child(message.clone())
                 }))
                 .child(div().flex().flex_none().flex_wrap().justify_end().gap(px(8.))
-                    .child(settings::button(cx, "cancel-quit", "Cancel")
+                    .child(settings::key_button(cx, "cancel-quit", "Cancel", "Esc")
                         .bg(rgb(button_color(!dialog.quit_selected)))
                         .on_click(cx.listener(|view, _, _, cx| view.dismiss_quit(cx))))
-                    .child(settings::button(cx, "confirm-quit", quit_label)
+                    .child(settings::key_button(cx, "confirm-quit", quit_label, "Enter when selected")
                         .bg(rgb(button_color(dialog.quit_selected)))
                         .on_click(cx.listener(|view, _, window, cx| view.confirm_quit(window, cx))))),
             ))

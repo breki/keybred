@@ -241,10 +241,6 @@ impl Session {
         Ok((session, output))
     }
 
-    pub(crate) fn agent_session(&self) -> Option<AgentSession> {
-        self.agent.as_ref().map(AgentTracking::session)
-    }
-
     pub(crate) fn agent_session_probe(&self) -> Option<AgentSessionProbe> {
         self.agent.as_ref().map(AgentTracking::probe)
     }

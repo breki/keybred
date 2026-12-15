@@ -1,6 +1,6 @@
 //! Layout and placement of already running terminals.
 
-use super::super::ui_colors;
+use super::super::{UiColors, ui_colors};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -13,7 +13,28 @@ use crate::pane_layout::{Axis, Pane};
 use crate::projects::project_name;
 use crate::session::TabProgram;
 
-use super::{Tab, TerminalWindow, settings};
+use super::{Action, Tab, TerminalWindow, settings};
+
+pub(super) fn focus_stripe(colors: UiColors) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(3.))
+        .bg(rgb(colors.accent))
+}
+
+pub(super) fn focus_badge(label: &'static str, colors: UiColors) -> Div {
+    div()
+        .flex_none()
+        .rounded_sm()
+        .px_1()
+        .text_sm()
+        .bg(rgb(colors.accent))
+        .text_color(rgb(colors.on_accent))
+        .child(label)
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Placement {
@@ -204,9 +225,13 @@ impl TerminalWindow {
         cx.notify();
     }
 
-    pub(super) fn render_work_area(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn render_work_area(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let layout = if self.shell_directory.is_some() {
-            self.render_pane(&self.layout, cx)
+            self.render_pane(&self.layout, window, cx)
         } else {
             div()
                 .size_full()
@@ -224,15 +249,20 @@ impl TerminalWindow {
             .children(
                 self.shell_directory
                     .is_some()
-                    .then(|| self.render_sidebar(cx)),
+                    .then(|| self.render_sidebar(window, cx)),
             )
             .child(layout)
     }
 
-    fn render_pane(&self, layout: &Pane, cx: &Context<Self>) -> AnyElement {
+    fn render_pane(
+        &self,
+        layout: &Pane,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let colors = ui_colors(cx);
         match layout {
-            Pane::Terminal(id) => self.render_terminal_pane(*id, cx),
+            Pane::Terminal(id) => self.render_terminal_pane(*id, window, cx),
             Pane::Split {
                 axis,
                 first,
@@ -245,8 +275,8 @@ impl TerminalWindow {
                 .gap(px(2.))
                 .bg(rgb(colors.hover))
                 .when(*axis == Axis::Vertical, Styled::flex_col)
-                .child(self.render_pane(first, cx))
-                .child(self.render_pane(second, cx))
+                .child(self.render_pane(first, window, cx))
+                .child(self.render_pane(second, window, cx))
                 .into_any_element(),
         }
     }
@@ -254,6 +284,7 @@ impl TerminalWindow {
     fn render_terminal_pane(
         &self,
         id: usize,
+        window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let colors = ui_colors(cx);
@@ -261,6 +292,8 @@ impl TerminalWindow {
             return div().into_any_element();
         };
         let active = self.tabs.active_id() == Some(id);
+        let terminal_focused = self.live_views.contains_key(&id)
+            && tab.view.read(cx).focus.is_focused(window);
         div()
             .id(("terminal-pane", id))
             .relative()
@@ -290,8 +323,8 @@ impl TerminalWindow {
                     }
                 }),
             )
-            .child(self.pane_header(id, tab, cx))
-            .child(self.render_pane_content(id, tab, cx))
+            .child(self.pane_header(id, tab, terminal_focused, cx))
+            .child(self.render_pane_content(id, tab, terminal_focused, cx))
             .children(
                 cx.has_active_drag()
                     .then(|| Self::drop_zone(id, Placement::Right, cx)),
@@ -307,6 +340,7 @@ impl TerminalWindow {
         &self,
         id: usize,
         tab: &Tab,
+        terminal_focused: bool,
         cx: &Context<Self>,
     ) -> Div {
         let terminal = div()
@@ -314,7 +348,10 @@ impl TerminalWindow {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .child(tab.view.clone());
+            .child(tab.view.clone())
+            .when(terminal_focused, |div| {
+                div.relative().child(focus_stripe(ui_colors(cx)))
+            });
         let content = div().flex().flex_1().min_w_0().min_h_0().child(terminal);
         let Some(live) = self.live_views.get(&id) else {
             return content;
@@ -332,7 +369,13 @@ impl TerminalWindow {
         )
     }
 
-    fn pane_header(&self, id: usize, tab: &Tab, cx: &Context<Self>) -> Div {
+    fn pane_header(
+        &self,
+        id: usize,
+        tab: &Tab,
+        terminal_focused: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let colors = ui_colors(cx);
         let project = tab.location.project.as_deref();
         let name = tab_label(id, tab.program);
@@ -355,25 +398,41 @@ impl TerminalWindow {
                     .child(format!("{} ·", project_name(root)))
             }))
             .child(div().min_w_0().flex_1().truncate().child(name))
+            .children(
+                terminal_focused
+                    .then(|| focus_badge("Terminal focused", colors)),
+            )
             .children((tab.program != TabProgram::Shell).then(|| {
                 let label = if self.live_views.contains_key(&id) {
                     "Hide transcript"
                 } else {
                     "Live transcript"
                 };
-                settings::button(cx, ("toggle-transcript", id), label).on_click(
-                    cx.listener(move |view, _, window, cx| {
-                        view.toggle_live_view(id, window, cx);
-                    }),
+                settings::action_button(
+                    cx,
+                    ("toggle-transcript", id),
+                    label,
+                    Action::Transcript,
                 )
+                .on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        view.toggle_live_view(id, window, cx);
+                    },
+                ))
             }))
             .children((self.tabs.entries().len() > 1).then(|| {
-                settings::button(cx, ("hide-pane", id), "Hide").on_click(
-                    cx.listener(move |view, _, window, cx| {
+                settings::action_button(
+                    cx,
+                    ("hide-pane", id),
+                    "Hide",
+                    Action::HidePane,
+                )
+                .on_click(cx.listener(
+                    move |view, _, window, cx| {
                         view.hide_pane(id, window, cx);
                         cx.stop_propagation();
-                    }),
-                )
+                    },
+                ))
             }))
     }
 
@@ -442,10 +501,11 @@ impl TerminalWindow {
                         .child(title)
                         .children(items.into_iter().enumerate().map(
                             |(index, item)| {
-                                settings::button(
+                                settings::key_button(
                                     cx,
                                     ("pane-menu-item", index),
                                     item,
+                                    "Enter when selected",
                                 )
                                 .w_full()
                                 .bg(rgb(if index == menu.selected {

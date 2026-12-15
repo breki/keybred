@@ -1,5 +1,6 @@
 //! Incremental reads of the local log for one agent conversation.
 
+mod activity;
 mod markdown;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
+
+pub(crate) use activity::{ToolEvent, ToolResult};
 
 use crate::agent_session::{AgentSession, CodexReference};
 use crate::session::TabProgram;
@@ -57,10 +60,18 @@ pub(crate) struct Block {
     pub(crate) text: String,
     pub(crate) highlights: Vec<(Range<usize>, Inline)>,
     pub(crate) image: Option<Arc<gpui::Image>>,
+    pub(crate) activity: Option<Box<ToolEvent>>,
     image_target: Option<String>,
 }
 
 impl Block {
+    fn activity(event: ToolEvent) -> Self {
+        Self {
+            activity: Some(Box::new(event)),
+            ..Self::default()
+        }
+    }
+
     fn image(label: String, target: String) -> Self {
         Self {
             kind: BlockKind::Image,
@@ -297,6 +308,10 @@ impl LogReader {
                 && let Ok(record) = serde_json::from_slice(&line)
                 && let Some(message) = message(program, &record)
                 && (program != TabProgram::Codex
+                    || message
+                        .blocks
+                        .iter()
+                        .any(|block| block.activity.is_some())
                     || !next.duplicate_message(&record, &message))
             {
                 messages.push(message);
@@ -381,11 +396,19 @@ fn open_log(path: &Path) -> io::Result<File> {
     }
 }
 
-fn message(program: TabProgram, record: &Value) -> Option<Message> {
-    let kind = record["type"].as_str()?;
+fn codex_special_message(kind: &str, record: &Value) -> Option<Message> {
     let payload = &record["payload"];
     let item = &payload["item"];
-    if program == TabProgram::Codex && kind == "event_msg" {
+    if kind == "response_item"
+        && let Some(event) = ToolEvent::codex(payload)
+    {
+        return Some(Message {
+            role: Role::Assistant,
+            key: None,
+            blocks: vec![Block::activity(event)],
+        });
+    }
+    if kind == "event_msg" {
         match (payload["type"].as_str(), item["type"].as_str()) {
             (Some("image_generation_end"), _) => {
                 return generated_image(payload);
@@ -405,6 +428,18 @@ fn message(program: TabProgram, record: &Value) -> Option<Message> {
             }
             _ => {}
         }
+    }
+    None
+}
+
+fn message(program: TabProgram, record: &Value) -> Option<Message> {
+    let kind = record["type"].as_str()?;
+    let payload = &record["payload"];
+    let item = &payload["item"];
+    if program == TabProgram::Codex
+        && let Some(message) = codex_special_message(kind, record)
+    {
+        return Some(message);
     }
     let (role, content) = match program {
         TabProgram::Claude
@@ -452,7 +487,17 @@ fn message(program: TabProgram, record: &Value) -> Option<Message> {
     };
     let mut blocks = match content {
         Value::String(text) => markdown::parse(text),
-        Value::Array(items) => items.iter().flat_map(content_blocks).collect(),
+        Value::Array(items) => items
+            .iter()
+            .flat_map(|item| {
+                if program == TabProgram::Claude
+                    && let Some(event) = ToolEvent::claude(item)
+                {
+                    return vec![Block::activity(event)];
+                }
+                content_blocks(item)
+            })
+            .collect(),
         _ => Vec::new(),
     };
     if kind == "event_msg" && payload["type"] == "user_message" {

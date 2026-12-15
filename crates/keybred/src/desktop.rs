@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use alacritty_terminal::vi_mode::ViMotion;
 
+mod actions;
 pub mod benchmark;
 mod colors;
 mod icons;
@@ -21,14 +22,15 @@ mod window;
 mod window_placement;
 mod window_state;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Application, AsyncApp, Bounds, ClipboardItem, Context,
-    EventEmitter, FocusHandle, Font, FontStyle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
-    ResizeEdge, ScrollWheelEvent, ShapedLine, StatefulInteractiveElement,
-    Styled, Task, TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window,
-    WindowBounds, WindowDecorations, WindowOptions, canvas, div, fill, img,
-    point, px, rgb, size,
+    Div, EventEmitter, FocusHandle, Font, FontStyle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement,
+    Pixels, Render, ResizeEdge, ScrollWheelEvent, ShapedLine,
+    StatefulInteractiveElement, Styled, Task, TextRun, TitlebarOptions,
+    UnderlineStyle, WeakEntity, Window, WindowBounds, WindowDecorations,
+    WindowOptions, canvas, div, fill, img, point, px, rgb, size,
 };
 
 use self::colors::{UiColors, ui_colors};
@@ -455,6 +457,7 @@ struct TerminalView {
     project: Option<ProjectScope>,
     preferences_path: Option<PathBuf>,
     paint_cache: Rc<RefCell<PaintCache>>,
+    link_hover: bool,
     _reader: Task<()>,
 }
 
@@ -569,8 +572,10 @@ impl TerminalView {
                 },
                 rows: Vec::new(),
                 metrics: None,
+                bounds: None,
             })),
             _reader: reader,
+            link_hover: false,
         }
     }
 
@@ -620,6 +625,62 @@ impl TerminalView {
             .map(|error| error.to_string());
     }
 
+    fn open_terminal_link(
+        &mut self,
+        event: &gpui::MouseDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(url) = self.terminal_link(event.position, event.modifiers) {
+            cx.open_url(&url);
+            cx.stop_propagation();
+        }
+    }
+
+    fn update_link_hover(
+        &mut self,
+        position: gpui::Point<Pixels>,
+        mods: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let hovered = self.terminal_link(position, mods).is_some();
+        if self.link_hover != hovered {
+            self.link_hover = hovered;
+            cx.notify();
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn terminal_link(
+        &self,
+        position: gpui::Point<Pixels>,
+        mods: gpui::Modifiers,
+    ) -> Option<String> {
+        if !mods.control
+            || mods.alt
+            || mods.shift
+            || mods.platform
+            || self.settings.is_some()
+            || self.model.borrow().copy_mode().is_some()
+        {
+            return None;
+        }
+        let cache = self.paint_cache.borrow();
+        let bounds = cache.bounds?;
+        let (width, height) = cache.metrics?;
+        if !bounds.contains(&position) {
+            return None;
+        }
+        let cell = |position: Pixels, size: Pixels| {
+            (position >= px(0.) && size > px(0.))
+                .then(|| (position / size).floor() as usize)
+        };
+        let offset = position - bounds.origin - point(px(8.), px(8.));
+        self.model
+            .borrow()
+            .link_at(cell(offset.x, width)?, cell(offset.y, height)?)
+    }
+
     fn key(
         &mut self,
         event: &KeyDownEvent,
@@ -628,7 +689,9 @@ impl TerminalView {
     ) {
         let stroke = &event.keystroke;
         if self.model.borrow().copy_mode().is_some() {
-            self.copy_key(stroke, cx);
+            if !event.is_held || stroke.key != "enter" {
+                self.copy_key(stroke, cx);
+            }
             cx.stop_propagation();
             cx.notify();
             return;
@@ -638,15 +701,9 @@ impl TerminalView {
             return;
         }
         let modifiers = &stroke.modifiers;
-        if modifiers.control
-            && modifiers.shift
-            && !modifiers.alt
-            && !modifiers.platform
-            && !modifiers.function
-            && stroke.key == "x"
-        {
+        if actions::Action::CopyMode.matches(stroke) {
             if !event.is_held {
-                self.model.borrow_mut().start_copy_mode();
+                self.start_copy_action(cx);
             }
             cx.stop_propagation();
             cx.notify();
@@ -663,15 +720,7 @@ impl TerminalView {
         let action =
             input_action(&key, &self.model.borrow(), self.dimensions.get().1);
         match action {
-            InputAction::Paste => {
-                if let Some(text) =
-                    cx.read_from_clipboard().and_then(|item| item.text())
-                {
-                    let bytes = self.model.borrow().paste(&text);
-                    self.model.borrow_mut().scroll_to_bottom();
-                    self.send(&bytes);
-                }
-            }
+            InputAction::Paste => self.paste_clipboard(cx),
             InputAction::Scroll(lines) => self.model.borrow_mut().scroll(lines),
             InputAction::Bottom => self.model.borrow_mut().scroll_to_bottom(),
             InputAction::Send(bytes) => {
@@ -682,6 +731,22 @@ impl TerminalView {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    fn start_copy_action(&mut self, cx: &mut Context<Self>) {
+        self.model.borrow_mut().start_copy_mode();
+        cx.notify();
+    }
+
+    fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) =
+            cx.read_from_clipboard().and_then(|item| item.text())
+        {
+            let bytes = self.model.borrow().paste(&text);
+            self.model.borrow_mut().scroll_to_bottom();
+            self.send(&bytes);
+            cx.notify();
+        }
     }
 
     fn copy_key(&self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) {
@@ -707,6 +772,12 @@ impl TerminalView {
             "home" => ViMotion::First,
             "end" => ViMotion::Last,
             "escape" => return model.stop_copy_mode(),
+            "enter" if !modifiers.shift => {
+                if let Some(url) = model.copy_cursor_link() {
+                    cx.open_url(&url);
+                }
+                return;
+            }
             "v" => {
                 return model.set_copy_mode(if modifiers.shift {
                     CopyMode::Line
@@ -774,7 +845,26 @@ impl Render for TerminalView {
             .overflow_hidden()
             .bg(rgb(self.model.borrow().theme.background))
             .track_focus(&self.focus)
+            .when(self.link_hover, Styled::cursor_pointer)
             .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(Self::open_terminal_link),
+            )
+            .on_mouse_move(cx.listener(
+                |view, event: &gpui::MouseMoveEvent, _, cx| {
+                    view.update_link_hover(event.position, event.modifiers, cx);
+                },
+            ))
+            .on_modifiers_changed(cx.listener(
+                |view, event: &gpui::ModifiersChangedEvent, window, cx| {
+                    view.update_link_hover(
+                        window.mouse_position(),
+                        event.modifiers,
+                        cx,
+                    );
+                },
+            ))
             .on_scroll_wheel(cx.listener(Self::scroll))
             .child(
                 canvas(
@@ -851,7 +941,40 @@ fn copy_mode_hint(mode: CopyMode, colors: UiColors) -> impl IntoElement {
         .bg(rgb(colors.raised))
         .text_color(rgb(colors.foreground))
         .text_sm()
-        .child(format!("{mode} · V / Shift+V · Ctrl+Shift+C · Esc"))
+        .child(format!(
+            "{mode} · V / Shift+V · Ctrl+Shift+C · Enter opens link · Esc"
+        ))
+}
+
+fn shortcut_tooltip(
+    button: gpui::Stateful<Div>,
+    name: &'static str,
+    shortcut: &'static str,
+) -> gpui::Stateful<Div> {
+    button.tooltip(move |_, cx| {
+        cx.new(|_| Tooltip(format!("{name} · {shortcut}"))).into()
+    })
+}
+
+struct Tooltip(String);
+
+impl Render for Tooltip {
+    fn render(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let colors = ui_colors(cx);
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(colors.border))
+            .bg(rgb(colors.background))
+            .text_color(rgb(colors.foreground))
+            .child(self.0.clone())
+    }
 }
 
 fn text_run(
@@ -962,6 +1085,7 @@ struct PaintCache {
     frame: Frame,
     rows: Vec<CachedRow>,
     metrics: Option<(Pixels, Pixels)>,
+    bounds: Option<Bounds<Pixels>>,
 }
 
 impl PaintCache {
@@ -996,6 +1120,7 @@ impl PaintCache {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.bounds = Some(bounds);
         let started = self.observer.as_ref().map(|_| std::time::Instant::now());
         model.update_frame(&mut self.frame);
         let frame = &self.frame;

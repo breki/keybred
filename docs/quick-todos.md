@@ -17,7 +17,36 @@
   navigation and copying. See [live transcripts](desktop.md#live-transcripts).
   [Remote SSH support](https://github.com/breki/keybred/issues/4) is tracked
   separately.
-- [ ] Make URLs in terminal output clickable and open them in the default
+- [x] Make URLs in terminal output clickable and open them in the default
   browser. Support both plain-text URLs and links emitted by CLI tools.
-- [ ] Open a JetBrains-style Quick Actions menu with Ctrl+Shift+A. Search
+- [x] Open a JetBrains-style Quick Actions menu with Ctrl+Shift+A. Search
   for Keybred actions by name and run the selected action with Enter.
+- [x] Show the current keyboard shortcut in the tooltip for each visible
+  action that has a shortcut.
+- [ ] Cache each live transcript so closing and reopening it reuses the
+  prepared content and picks up entries added since it was closed.
+- [ ] Initially render only the most recent blocks in a transcript. Offer
+  a keyboard-accessible way to load older blocks in batches and keep
+  the current reading position.
+- [ ] Show the recorded timestamp on each transcript block.
+- [ ] Format **Run tools** output for reading by highlighting results and
+  errors and making raw JSON available on demand. Show the recorded wall
+  time as a property of the activity block.
+- [x] Let users remove a saved project from Keybred while preserving its
+  files and Git worktrees.
+- [x] Make every Projects sidebar control reachable and operable by
+  keyboard. Include sidebar buttons, project headers, saved projects,
+  terminal rows, and their action menus. Show visible keyboard focus
+  and provide a shortcut to return focus to the terminal.
+- [ ] Add consistent icons to Settings and similar app actions. Keep
+  their text labels and shortcut tooltips.
+- [ ] Make the configured app font size consistent across the interface,
+  including the title bar, status bar, and transcript labels such as
+  **Result received** and **Input**. Use weight and color for emphasis.
+- [x] Make the Projects sidebar resizable from the keyboard and by
+  dragging its edge with the mouse. Save the chosen width.
+- [x] Show session titles in the Projects sidebar when available. Keep
+  the provider icon to identify Codex or Claude Code, and use a
+  descriptive fallback for untitled sessions and shell terminals.
+- [ ] Let users select terminal text by dragging with the mouse and copy
+  the selection with Ctrl+Shift+C.

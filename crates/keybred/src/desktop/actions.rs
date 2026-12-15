@@ -1,0 +1,154 @@
+//! Shared names and shortcuts for discoverable desktop actions.
+
+use gpui::Keystroke;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Action {
+    QuickActions,
+    NewTerminal,
+    RecentTerminals,
+    RecentSessions,
+    NextTerminal,
+    PreviousTerminal,
+    CloseTerminal,
+    Settings,
+    ProjectSettings,
+    ToggleSidebar,
+    FocusSidebar,
+    Layout,
+    HidePane,
+    Transcript,
+    FocusTranscript,
+    CopyMode,
+    Paste,
+    Quit,
+}
+
+impl Action {
+    pub(super) const SEARCHABLE: &[Self] = &[
+        Self::NewTerminal,
+        Self::RecentTerminals,
+        Self::RecentSessions,
+        Self::NextTerminal,
+        Self::PreviousTerminal,
+        Self::CloseTerminal,
+        Self::Settings,
+        Self::ProjectSettings,
+        Self::ToggleSidebar,
+        Self::FocusSidebar,
+        Self::Layout,
+        Self::HidePane,
+        Self::Transcript,
+        Self::FocusTranscript,
+        Self::CopyMode,
+        Self::Paste,
+        Self::Quit,
+    ];
+
+    fn details(self) -> (&'static str, &'static str) {
+        match self {
+            Self::QuickActions => ("Quick Actions", "Ctrl+Shift+A"),
+            Self::NewTerminal => ("New terminal tab", "Ctrl+Shift+T"),
+            Self::RecentTerminals => ("Recent terminals", "Ctrl+,"),
+            Self::RecentSessions => {
+                ("Recent agent sessions", "Ctrl+Alt+Shift+T")
+            }
+            Self::NextTerminal => ("Next terminal tab", "Ctrl+Tab"),
+            Self::PreviousTerminal => {
+                ("Previous terminal tab", "Ctrl+Shift+Tab")
+            }
+            Self::CloseTerminal => ("End active terminal", "Ctrl+Shift+W"),
+            Self::Settings => ("Terminal settings", "Ctrl+Alt+S"),
+            Self::ProjectSettings => {
+                ("Project appearance settings", "Ctrl+Alt+Shift+S")
+            }
+            Self::ToggleSidebar => {
+                ("Show or hide Projects sidebar", "Ctrl+Alt+B")
+            }
+            Self::FocusSidebar => ("Focus Projects sidebar", "Ctrl+Alt+P"),
+            Self::Layout => ("Choose pane layout", "Ctrl+Alt+L"),
+            Self::HidePane => ("Hide active pane", "Ctrl+Alt+W"),
+            Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+V"),
+            Self::FocusTranscript => {
+                ("Switch focus between terminal and transcript", "Ctrl+Alt+F")
+            }
+            Self::CopyMode => ("Enter terminal copy mode", "Ctrl+Shift+X"),
+            Self::Paste => ("Paste into terminal", "Ctrl+Shift+V"),
+            Self::Quit => ("Quit Keybred", "Ctrl+Shift+Q"),
+        }
+    }
+
+    pub(super) fn title(self) -> &'static str {
+        self.details().0
+    }
+
+    pub(super) fn shortcut(self) -> &'static str {
+        self.details().1
+    }
+
+    #[cfg(test)]
+    fn keystroke(self) -> Keystroke {
+        let binding = self.shortcut().replace('+', "-").to_ascii_lowercase();
+        Keystroke::parse(&binding).expect("valid action shortcut")
+    }
+
+    pub(super) fn matches_query(self, query: &str) -> bool {
+        let label = self.title().to_ascii_lowercase();
+        let binding = self.shortcut().to_ascii_lowercase();
+        query
+            .to_ascii_lowercase()
+            .split_whitespace()
+            .all(|word| label.contains(word) || binding.contains(word))
+    }
+
+    pub(super) fn matches(self, stroke: &Keystroke) -> bool {
+        let binding = self.shortcut();
+        let key = binding.rsplit('+').next().unwrap_or(binding);
+        let mods = &stroke.modifiers;
+        mods.control
+            && !mods.platform
+            && !mods.function
+            && mods.alt == binding.contains("+Alt+")
+            && mods.shift == binding.contains("+Shift+")
+            && (stroke.key.eq_ignore_ascii_case(key)
+                || key == "," && stroke.key == "comma")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_bindings_match_exactly_one_action() {
+        let actions = std::iter::once(Action::QuickActions)
+            .chain(Action::SEARCHABLE.iter().copied())
+            .collect::<Vec<_>>();
+        for action in &actions {
+            let key = action.keystroke();
+            assert!(action.matches(&key), "{}", action.shortcut());
+            assert_eq!(
+                actions.iter().filter(|other| other.matches(&key)).count(),
+                1
+            );
+        }
+        assert!(
+            Action::RecentTerminals
+                .matches(&Keystroke::parse("ctrl-comma").unwrap())
+        );
+        assert!(
+            !Action::QuickActions
+                .matches(&Keystroke::parse("ctrl-alt-shift-a").unwrap())
+        );
+    }
+
+    #[test]
+    fn searches_names_and_shortcuts_case_insensitively() {
+        assert!(Action::NewTerminal.matches_query("TAB new"));
+        assert!(Action::RecentSessions.matches_query("agent Ctrl+Alt+Shift+T"));
+        assert!(
+            !Action::RecentTerminals.matches_query("agent Ctrl+Alt+Shift+T")
+        );
+        assert!(Action::Layout.matches_query(" "));
+    }
+}

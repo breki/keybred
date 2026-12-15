@@ -244,12 +244,12 @@ impl TerminalWindow {
             .child(
                 div().flex().gap(px(5.)).children(
                     [
-                        (RecentView::Open, "Open"),
-                        (RecentView::History, "History"),
+                        (RecentView::Open, "Open", "Left"),
+                        (RecentView::History, "History", "Right"),
                     ]
                     .into_iter()
-                    .map(|(view, label)| {
-                        settings::button(cx, label, label)
+                    .map(|(view, label, key)| {
+                        settings::key_button(cx, label, label, key)
                             .bg(rgb(if dialog.view == view {
                                 colors.selected
                             } else {
@@ -320,7 +320,10 @@ impl TerminalWindow {
                             }
                         };
                         let entry = entry.clone();
-                        Some(settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, text_size - px(2.), colors))
+                        Some(super::super::shortcut_tooltip(
+                            settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, text_size - px(2.), colors)),
+                            "Open terminal", "Enter when selected",
+                        )
                             .w_full()
                             .bg(rgb(if row == dialog.selected { colors.selected } else { colors.panel }))
                             .on_click(cx.listener(move |view, _, window, cx| {

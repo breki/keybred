@@ -431,24 +431,148 @@ fn markdown_keeps_images_tasks_and_line_breaks_as_readable_blocks() {
 }
 
 #[test]
-fn claude_ignores_tool_events_and_reads_embedded_images() {
+fn claude_reads_tool_results_and_embedded_images_in_order() {
     let sidechain = json!({
         "type":"user","isSidechain":true,"message":{"content":"Child prompt"}
     });
     assert!(message(TabProgram::Claude, &sidechain).is_none());
     let record = json!({
         "type":"user","message":{"id":"fixture","content":[
-            {"type":"tool_result","content":"Tool output"},
+            {"type":"tool_result","tool_use_id":"tool_1","is_error":true,
+             "content":[{"type":"text","text":"Tool output"},
+                        {"type":"image","source":{"data":"AA=="}}]},
             {"type":"image","source":{"media_type":"image/png","data":"AA=="}},
             {"type":"image","source":{"url":"https://example.test/a.png"}}
         ]}
     });
     let result = message(TabProgram::Claude, &record).unwrap();
     assert_eq!(result.key.as_deref(), Some("fixture"));
-    assert_eq!(result.blocks.len(), 2);
+    assert_eq!(result.blocks.len(), 3);
+    assert!(matches!(
+        &result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { id, result })
+            if id == "tool_1" && result.failed
+                && result.output == "Tool output\n[Image]"
+    ));
     assert_eq!(
-        result.blocks[0].image_target.as_deref(),
+        result.blocks[1].image_target.as_deref(),
         Some("data:image/png;base64,AA==")
     );
-    assert_eq!(result.blocks[1].kind, BlockKind::Image);
+    assert_eq!(result.blocks[2].kind, BlockKind::Image);
+}
+
+#[test]
+fn codex_reads_subagent_calls_and_results() {
+    let call = json!({"type":"response_item","payload":{
+        "type":"function_call","name":"spawn_agent","call_id":"call_1",
+        "arguments":"{\"message\":\"Review the tests\"}"
+    }});
+    let result = json!({"type":"response_item","payload":{
+        "type":"function_call_output","call_id":"call_1",
+        "output":"{\"agent_id\":\"reviewer\"}"
+    }});
+    let call = message(TabProgram::Codex, &call).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { id, title, input, .. })
+            if id == "call_1" && title == "Launch subagent"
+                && input.contains("Review the tests")
+    ));
+    let result = message(TabProgram::Codex, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { id, result })
+            if id == "call_1" && !result.failed
+                && result.output.contains("reviewer")
+    ));
+}
+
+#[test]
+fn claude_follows_text_and_trackable_calls_in_content_order() {
+    let record = json!({"type":"assistant","message":{"content":[
+        {"type":"text","text":"Checking"},
+        {"type":"tool_use","id":"agent_1","name":"Agent",
+         "input":{"prompt":"Review the diff"}},
+        {"type":"text","text":"Continuing"}
+    ]}});
+    let message = message(TabProgram::Claude, &record).unwrap();
+    assert_eq!(message.blocks[0].text, "Checking");
+    assert!(matches!(
+        message.blocks[1].activity.as_deref(),
+        Some(ToolEvent::Call { id, title, input, .. })
+            if id == "agent_1" && title == "Launch subagent"
+                && input.contains("Review the diff")
+    ));
+    assert_eq!(message.blocks[2].text, "Continuing");
+}
+
+#[test]
+fn codex_custom_tools_keep_bounded_plain_text_previews() {
+    let record = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call","call_id":"patch_1","name":"apply_patch",
+        "input":format!("\u{001b}{}", "é".repeat(8192))
+    }});
+    let call = message(TabProgram::Codex, &record).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { title, input, .. }) if title == "apply_patch"
+            && input.starts_with('é') && input.ends_with("(truncated)")
+            && input.len() < 8300
+    ));
+
+    let record = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","call_id":"patch_1",
+        "output":{"exit_code":1,"message":"Failed"}
+    }});
+    let result = message(TabProgram::Codex, &record).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.failed && result.output.contains("Failed")
+    ));
+}
+
+#[test]
+fn codex_tool_output_keeps_text_without_embedding_image_data() {
+    let result = json!({"type":"response_item","payload":{
+        "type":"function_call_output","call_id":"call_2","output":[
+            {"type":"input_text","text":"Command output"},
+            {"type":"input_image","image_url":"data:image/png;base64,AA=="}
+        ]
+    }});
+    let result = message(TabProgram::Codex, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.output == "Command output\n[Image]"
+    ));
+}
+
+#[test]
+fn codex_exec_formats_command_and_unwraps_shell_output() {
+    let call = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call","call_id":"shell_1","name":"exec",
+        "input":r#"text(await tools.exec_command({cmd:"cargo check"}))"#
+    }});
+    let call = message(TabProgram::Codex, &call).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { title, command, .. })
+            if title == "Run command" && command.as_deref() == Some("cargo check")
+    ));
+
+    let shell = json!({"chunk_id":"test","wall_time_seconds":0.2,
+        "exit_code":2,"output":"check failed\n"});
+    let result = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","call_id":"shell_1",
+        "output":[{"type":"input_text",
+            "text":format!("Script completed\nWall time: 0.3 seconds\nOutput:\n\n{shell}")}]
+    }});
+    let result = message(TabProgram::Codex, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.failed && result.output == "check failed\n"
+                && result.status.as_deref() == Some("Exit 2 · 0.2s")
+    ));
 }

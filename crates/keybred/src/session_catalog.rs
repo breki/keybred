@@ -1,7 +1,7 @@
 //! Metadata discovery, transcript parsing and per-file caching adapted from
 //! Sessionary (813d1ad, MIT, copyright 2026 Igor Brejc).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use crate::agent_session::{AgentSession, codex_home};
 use crate::session::TabProgram;
 
 const MAX_RECORD: u64 = 8 * 1024 * 1024;
-const MAX_RESULTS: usize = 200;
+pub(crate) const MAX_RESULTS: usize = 200;
 const CACHE_PARSER_VERSION: u8 = 1;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -56,12 +56,50 @@ struct Cached {
 
 type Cache = BTreeMap<PathBuf, Cached>;
 
+impl SessionSummary {
+    pub(crate) fn named_title(&self) -> Option<&str> {
+        (self.title_rank > 0).then_some(self.title.as_str())
+    }
+}
+
 pub(crate) fn scan(cache_path: Option<&Path>) -> Vec<SessionSummary> {
-    scan_roots(
+    let mut results = scan_roots(
         codex_home().as_deref(),
         claude_home().as_deref(),
         cache_path,
+    );
+    results.truncate(MAX_RESULTS);
+    results
+}
+
+pub(crate) fn titles(
+    wanted: &BTreeSet<(TabProgram, Uuid)>,
+    cache_path: Option<&Path>,
+) -> BTreeMap<(TabProgram, Uuid), String> {
+    scan_filtered(
+        codex_home().as_deref(),
+        claude_home().as_deref(),
+        cache_path,
+        Some(wanted),
     )
+    .into_iter()
+    .filter_map(|summary| {
+        Some((
+            (summary.program, summary.id),
+            summary.named_title()?.to_owned(),
+        ))
+    })
+    .collect()
+}
+
+fn filename_id(program: TabProgram, path: &Path) -> Option<Uuid> {
+    let name = path.file_stem()?.to_str()?;
+    let id = if program == TabProgram::Codex {
+        name.get(name.len().checked_sub(36)?..)?
+    } else {
+        name
+    };
+    Uuid::parse_str(id).ok()
 }
 
 fn claude_home() -> Option<PathBuf> {
@@ -110,6 +148,15 @@ fn scan_roots(
     claude: Option<&Path>,
     cache_path: Option<&Path>,
 ) -> Vec<SessionSummary> {
+    scan_filtered(codex, claude, cache_path, None)
+}
+
+fn scan_filtered(
+    codex: Option<&Path>,
+    claude: Option<&Path>,
+    cache_path: Option<&Path>,
+    wanted: Option<&BTreeSet<(TabProgram, Uuid)>>,
+) -> Vec<SessionSummary> {
     let mut previous: Cache = cache_path
         .and_then(|path| fs::read(path).ok())
         .and_then(|contents| serde_json::from_slice(&contents).ok())
@@ -119,6 +166,11 @@ fn scan_roots(
     let mut indices = Vec::new();
     for (program, home, folder) in [
         (TabProgram::Codex, codex, "sessions"),
+        (
+            TabProgram::Codex,
+            codex.filter(|_| wanted.is_some()),
+            "archived_sessions",
+        ),
         (TabProgram::Claude, claude, "projects"),
     ] {
         let Some(home) = home else { continue };
@@ -132,18 +184,22 @@ fn scan_roots(
             } else if path
                 .extension()
                 .is_some_and(|extension| extension == "jsonl")
+                && wanted.is_none_or(|wanted| {
+                    filename_id(program, &path)
+                        .is_some_and(|id| wanted.contains(&(program, id)))
+                })
                 && let Some(summary) =
                     cached_summary(program, &path, &mut previous, &mut cache)
             {
                 merge(&mut sessions, summary);
             }
         }
-        if program == TabProgram::Codex {
-            visit_lines(&home.join("session_index.jsonl"), |value| {
-                enrich(&mut sessions, program, value);
-                true
-            });
-        }
+    }
+    if let Some(home) = codex {
+        visit_lines(&home.join("session_index.jsonl"), |value| {
+            enrich(&mut sessions, TabProgram::Codex, value);
+            true
+        });
     }
     for path in indices {
         if let Some(value) = read_index(&path)
@@ -162,14 +218,14 @@ fn scan_roots(
     let mut results: Vec<_> = sessions
         .into_values()
         .filter(|session| {
-            session
-                .directory
-                .as_ref()
-                .is_some_and(|path| path.is_absolute())
+            wanted.is_some()
+                || session
+                    .directory
+                    .as_ref()
+                    .is_some_and(|path| path.is_absolute())
         })
         .collect();
     results.sort_by_key(|session| std::cmp::Reverse(session.activity));
-    results.truncate(MAX_RESULTS);
     results
 }
 
@@ -434,6 +490,61 @@ mod tests {
         for value in values {
             writeln!(file, "{value}").unwrap();
         }
+    }
+
+    #[test]
+    fn title_lookup_reads_requested_sessions_with_or_without_a_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let codex = root.path().join("codex");
+        let claude = root.path().join("claude");
+        let codex_id = Uuid::from_u128(1);
+        let claude_id = Uuid::from_u128(2);
+        let untitled_id = Uuid::from_u128(3);
+        write_records(
+            &codex.join(format!("archived_sessions/rollout-{codex_id}.jsonl")),
+            &[json!({"type":"session_meta","payload":{"id":codex_id}})],
+        );
+        write_records(
+            &codex.join("session_index.jsonl"),
+            &[json!({"id":codex_id,"thread_name":"Archived title"})],
+        );
+        write_records(
+            &claude.join(format!("projects/example/{claude_id}.jsonl")),
+            &[
+                json!({"type":"custom-title","sessionId":claude_id,"customTitle":"Claude title"}),
+            ],
+        );
+        write_records(
+            &claude.join(format!("projects/example/{untitled_id}.jsonl")),
+            &[json!({"type":"user","sessionId":untitled_id})],
+        );
+        let wanted = BTreeSet::from([
+            (TabProgram::Codex, codex_id),
+            (TabProgram::Claude, untitled_id),
+        ]);
+        let results =
+            scan_filtered(Some(&codex), Some(&claude), None, Some(&wanted));
+        assert_eq!(results.len(), 2);
+        assert_eq!(
+            results
+                .iter()
+                .find(|summary| summary.id == codex_id)
+                .unwrap()
+                .named_title(),
+            Some("Archived title")
+        );
+        assert_eq!(
+            results
+                .iter()
+                .find(|summary| summary.id == untitled_id)
+                .unwrap()
+                .named_title(),
+            None
+        );
+        assert_eq!(
+            filename_id(TabProgram::Claude, Path::new("unexpected.jsonl")),
+            None
+        );
     }
 
     #[test]

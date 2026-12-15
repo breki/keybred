@@ -8,12 +8,12 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FocusHandle, InteractiveElement, Keystroke, MouseButton,
     ParentElement, PathPromptOptions, ScrollHandle, StatefulInteractiveElement,
-    Styled, Window, div, px, rgb, rgba,
+    Styled, Task, Window, div, px, rgb, rgba,
 };
 
 use crate::projects::{
-    Projects, launch_directory as project_launch_directory, project_name,
-    project_root, project_store,
+    Projects, Worktree, launch_directory as project_launch_directory,
+    project_name, project_root, project_store, project_worktrees,
 };
 use crate::session::TabProgram;
 use crate::workspace::TabLocation;
@@ -23,6 +23,11 @@ use super::{TerminalWindow, settings};
 pub(super) struct ProjectPicker {
     focus: FocusHandle,
     scroll: ScrollHandle,
+    worktree_scroll: ScrollHandle,
+    worktrees: Vec<Worktree>,
+    selected_worktree: Option<usize>,
+    worktree_scan: Option<Task<()>>,
+    finding_worktrees: bool,
     input: String,
     selected: usize,
     select_all: bool,
@@ -62,6 +67,7 @@ impl ProjectPicker {
     }
 
     fn edit(&mut self, text: Option<&str>) {
+        self.selected_worktree = None;
         if std::mem::take(&mut self.select_all) {
             self.input.clear();
         } else if text.is_none() {
@@ -84,6 +90,47 @@ impl ProjectPicker {
         self.selected = 0;
         self.select_all = false;
         self.error = None;
+        self.worktrees.clear();
+        self.selected_worktree = None;
+        self.worktree_scan = None;
+        self.finding_worktrees = false;
+    }
+
+    fn worktree_folder(&self, tree: &Worktree) -> String {
+        let Form::Launch(root) = &self.form else {
+            return String::new();
+        };
+        tree.path
+            .strip_prefix(root)
+            .unwrap_or(&tree.path)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn select_worktree(&mut self, index: usize) {
+        if let Some(tree) = self.worktrees.get(index) {
+            self.input = self.worktree_folder(tree);
+            self.selected_worktree = Some(index);
+            self.select_all = true;
+            self.error = None;
+            self.worktree_scroll.scroll_to_item(index);
+        }
+    }
+
+    fn step_worktree(&mut self, forward: bool) {
+        let current = self.selected_worktree.or_else(|| {
+            self.worktrees
+                .iter()
+                .position(|tree| self.worktree_folder(tree) == self.input)
+        });
+        let index = current.map_or(0, |index| {
+            if forward {
+                (index + 1).min(self.worktrees.len() - 1)
+            } else {
+                index.saturating_sub(1)
+            }
+        });
+        self.select_worktree(index);
     }
 }
 
@@ -95,9 +142,7 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         self.open_project_picker(window, cx);
-        if let Some(picker) = &mut self.project_picker {
-            picker.switch_form(Form::Launch(root));
-        }
+        self.show_project_launcher(root, cx);
     }
 
     pub(super) fn open_project_picker(
@@ -125,6 +170,11 @@ impl TerminalWindow {
         self.project_picker = Some(ProjectPicker {
             focus,
             scroll: ScrollHandle::new(),
+            worktree_scroll: ScrollHandle::new(),
+            worktrees: Vec::new(),
+            selected_worktree: None,
+            worktree_scan: None,
+            finding_worktrees: false,
             input: String::new(),
             selected: 0,
             select_all: false,
@@ -137,6 +187,31 @@ impl TerminalWindow {
 
     fn project_store(&self) -> Option<PathBuf> {
         self.preferences_path.as_deref().map(project_store)
+    }
+
+    fn show_project_launcher(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        let Some(picker) = &mut self.project_picker else {
+            return;
+        };
+        picker.switch_form(Form::Launch(root.clone()));
+        picker.finding_worktrees = true;
+        let executor = cx.background_executor().clone();
+        picker.worktree_scan = Some(cx.spawn(async move |view, cx| {
+            let worktrees = executor
+                .spawn(async move { project_worktrees(&root) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if let Some(picker) = &mut view.project_picker {
+                    picker.finding_worktrees = false;
+                    picker.worktrees = worktrees;
+                    if picker.input.is_empty() {
+                        picker.select_worktree(0);
+                    }
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
     }
 
     fn cancel_project_picker(
@@ -217,6 +292,9 @@ impl TerminalWindow {
                     }
                     picker.scroll.scroll_to_item(picker.selected);
                 }
+                "left" | "right" if matches!(picker.form, Form::Launch(_)) => {
+                    picker.step_worktree(key == "right");
+                }
                 "backspace" => picker.edit(None),
                 _ => {
                     if let Some(text) = stroke.key_char.as_deref() {
@@ -246,8 +324,8 @@ impl TerminalWindow {
                 cx.notify();
             }
             Some(Choice::Project(root)) => {
-                picker.switch_form(Form::Launch((*root).to_owned()));
-                cx.notify();
+                let root = (*root).to_owned();
+                self.show_project_launcher(root, cx);
             }
             Some(Choice::LaunchDirectory(path)) => {
                 let location = TabLocation {
@@ -286,7 +364,17 @@ impl TerminalWindow {
         let Form::Launch(root) = &picker.form else {
             return;
         };
-        match project_launch_directory(root, Path::new(&picker.input)) {
+        if picker.finding_worktrees && picker.input.is_empty() {
+            return;
+        }
+        let folder = picker
+            .selected_worktree
+            .and_then(|index| picker.worktrees.get(index))
+            .map_or_else(
+                || Path::new(&picker.input),
+                |tree| tree.path.as_path(),
+            );
+        match project_launch_directory(root, folder) {
             Ok(directory) => {
                 let location = TabLocation {
                     directory,
@@ -336,10 +424,7 @@ impl TerminalWindow {
             self.project_error(format!("Could not save project: {error}"), cx);
             return;
         }
-        if let Some(picker) = &mut self.project_picker {
-            picker.switch_form(Form::Launch(root));
-            cx.notify();
-        }
+        self.show_project_launcher(root, cx);
     }
 
     fn project_error(&mut self, error: String, cx: &mut Context<Self>) {
@@ -411,6 +496,7 @@ impl TerminalWindow {
             Form::Launch(root) => match project_launch_directory(root, path) {
                 Ok(directory) => {
                     picker.input = directory.to_string_lossy().into_owned();
+                    picker.selected_worktree = None;
                     picker.select_all = true;
                     picker.error = None;
                 }
@@ -437,7 +523,11 @@ impl TerminalWindow {
             Form::Select => ("Open project".into(), "Search projects"),
             Form::Launch(root) => (
                 format!("Open tab · {}", project_name(root)),
-                "Project subfolder (optional)",
+                if picker.finding_worktrees {
+                    "Finding worktrees…"
+                } else {
+                    "Project subfolder (optional)"
+                },
             ),
         };
         let input = if picker.input.is_empty() {
@@ -519,16 +609,24 @@ impl TerminalWindow {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        settings::button(cx, "project-browse", "Browse…")
-                            .on_click(cx.listener(|view, _, window, cx| {
+                        settings::key_button(
+                            cx,
+                            "project-browse",
+                            "Browse…",
+                            "Ctrl+O",
+                        )
+                        .on_click(cx.listener(
+                            |view, _, window, cx| {
                                 view.browse_for_project(window, cx);
-                            })),
+                            },
+                        )),
                     )
                     .child(
-                        settings::button(
+                        settings::key_button(
                             cx,
                             "project-add-open",
                             "Save and continue",
+                            "Enter",
                         )
                         .on_click(cx.listener(
                             |view, _, _, cx| {
@@ -537,11 +635,10 @@ impl TerminalWindow {
                         )),
                     )
                     .child(
-                        settings::button(cx, "project-back", "Back").on_click(
-                            cx.listener(|view, _, window, cx| {
+                        settings::key_button(cx, "project-back", "Back", "Esc")
+                            .on_click(cx.listener(|view, _, window, cx| {
                                 view.cancel_project_picker(window, cx);
-                            }),
-                        ),
+                            })),
                     ),
             )
             .child(
@@ -562,14 +659,17 @@ impl TerminalWindow {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .children((!picker.worktrees.is_empty()).then(|| {
+                Self::worktree_choices(picker, cx)
+            }))
             .child(div().flex().flex_wrap().gap(px(6.)).children(
                 TabProgram::ALL.into_iter().enumerate().map(
                     |(index, program)| {
-                        settings::button(
+                        super::super::shortcut_tooltip(settings::button(
                             cx,
                             ("tab-program", index),
                             program.label(),
-                        )
+                        ), program.label(), "Up / Down to select")
                         .when(picker.selected == index, |button| {
                             button.bg(rgb(colors.hover))
                         })
@@ -591,20 +691,20 @@ impl TerminalWindow {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        settings::button(cx, "launch-browse", "Browse…").on_click(
+                        settings::key_button(cx, "launch-browse", "Browse…", "Ctrl+O").on_click(
                             cx.listener(|view, _, window, cx| {
                                 view.browse_for_project(window, cx);
                             }),
                         ),
                     )
                     .child(
-                        settings::button(cx, "launch-open", "Open tab").on_click(
+                        settings::key_button(cx, "launch-open", "Open tab", "Enter").on_click(
                             cx.listener(|view, _, window, cx| {
                                 view.launch_project(window, cx);
                             }),
                         ),
                     )
-                    .child(settings::button(cx, "launch-back", "Back").on_click(
+                    .child(settings::key_button(cx, "launch-back", "Back", "Esc").on_click(
                         cx.listener(|view, _, window, cx| {
                             view.cancel_project_picker(window, cx);
                         }),
@@ -613,6 +713,70 @@ impl TerminalWindow {
             .child(div().text_size(text_size - px(2.)).text_color(rgb(colors.muted)).child(
                 "↑ ↓ to choose a program · Enter to open · Ctrl+O to browse",
             ))
+    }
+
+    fn worktree_choices(picker: &ProjectPicker, cx: &Context<Self>) -> Div {
+        let colors = ui_colors(cx);
+        div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap_1()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(colors.muted))
+                    .child("Worktrees · ← → to choose"),
+            )
+            .child(
+                div()
+                    .id("worktree-choices")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_h(px(144.))
+                    .overflow_y_scroll()
+                    .track_scroll(&picker.worktree_scroll)
+                    .children(picker.worktrees.iter().enumerate().map(
+                        |(index, tree)| {
+                            let folder = picker.worktree_folder(tree);
+                            let selected = picker.selected_worktree
+                                == Some(index)
+                                || (picker.selected_worktree.is_none()
+                                    && picker.input == folder);
+                            let name = if folder.is_empty() {
+                                "Project root".to_owned()
+                            } else {
+                                folder
+                            };
+                            settings::button(
+                                cx,
+                                ("project-worktree", index),
+                                name,
+                            )
+                            .when(selected, |button| {
+                                button.bg(rgb(colors.raised))
+                            })
+                            .children(tree.branch.as_ref().map(|branch| {
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(rgb(colors.muted))
+                                    .child(branch.clone())
+                            }))
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    if let Some(picker) =
+                                        &mut view.project_picker
+                                    {
+                                        picker.select_worktree(index);
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                        },
+                    )),
+            )
     }
 
     fn project_choices(
@@ -659,20 +823,24 @@ impl TerminalWindow {
                                         ("Add project…".into(), None, None)
                                     }
                                 };
-                                settings::button(
-                                    cx,
-                                    ("project-choice", index),
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .children(color.map(|color| {
-                                            div()
-                                                .size(px(9.))
-                                                .rounded_full()
-                                                .bg(rgb(color.rgb()))
-                                        }))
-                                        .child(name.into_owned()),
+                                super::super::shortcut_tooltip(
+                                    settings::button(
+                                        cx,
+                                        ("project-choice", index),
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .children(color.map(|color| {
+                                                div()
+                                                    .size(px(9.))
+                                                    .rounded_full()
+                                                    .bg(rgb(color.rgb()))
+                                            }))
+                                            .child(name.into_owned()),
+                                    ),
+                                    "Open project choice",
+                                    "Enter when selected",
                                 )
                                 .when(picker.selected == index, |div| {
                                     div.bg(rgb(colors.raised))

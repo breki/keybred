@@ -61,7 +61,8 @@ impl AgentActivity {
         }
     }
 
-    pub(crate) fn codex_session_id(
+    #[cfg(test)]
+    fn codex_session_id(
         &self,
         saved: Option<uuid::Uuid>,
     ) -> Option<uuid::Uuid> {

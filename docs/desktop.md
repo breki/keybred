@@ -60,6 +60,8 @@ processes. Input messages may be up to one MiB.
 | Shift+End | Return to live output |
 | Ctrl+Shift+X | Enter terminal copy mode |
 | Ctrl+Shift+V | Paste from the clipboard |
+| Ctrl+click | Open a terminal web link in the default browser |
+| Ctrl+Shift+A | Search and run a Keybred action |
 | Ctrl+Alt+V | Toggle the active agent terminal’s live transcript |
 | Ctrl+Alt+F | Switch focus between the terminal and its open transcript |
 | Ctrl+Alt+S | Open terminal settings |
@@ -83,7 +85,13 @@ In copy mode, use the arrows to move and Shift+arrows to extend the
 selection. Press Shift+V to select whole lines or V to select characters.
 Whole-line selection follows soft wraps and preserves line breaks from
 the terminal output. Ctrl+Shift+C copies to the system clipboard. Press
-Escape to return control to the terminal program.
+Enter to open the web link under the copy cursor, or Escape to return
+control to the terminal program. Links can be visible URLs or labeled
+links emitted by CLI tools.
+
+In **Quick Actions**, search by action name or shortcut, use Up and Down
+to select a result, and press Enter to run it. Hover over an action button
+to see its keyboard shortcut.
 
 Open Settings with Ctrl+Alt+S, then select **Interface** with Alt+2.
 Open the Theme dropdown with Space, then choose **Light**, **Dark**, or
@@ -110,6 +118,14 @@ selected blocks. Ctrl+Shift+M copies whole messages that intersect the
 selection, including speaker names. Both copy plain text with labels for
 images. Escape or Tab returns to the terminal.
 
+Tool calls and subagent invocations appear as collapsed activity rows.
+Select one and press Enter, or click it, to see the recorded input and
+output. Copy includes the details while the row is expanded. Long details
+are shown as previews. The activity comes from the current session's log.
+Agent messages and activity appear in left-aligned bubbles. Your messages
+appear in right-aligned bubbles. Command rows show the command and recorded
+exit code when available.
+
 The view shows messages as the agent writes them to disk. It renders
 Markdown and embedded PNG, JPEG, and WebP images. On Unix, relative image
 paths can also resolve inside the terminal's launch folder. External
@@ -120,9 +136,22 @@ images stay as labels.
 The **Projects** sidebar lists projects with open terminals first, then
 saved projects with no open terminals. Collapse a project to hide its
 terminal rows. The project still shows when an agent needs input. Select a
-saved project to open a terminal there. From **Ctrl+Alt+P**, use Up and
-Down to navigate, Enter to activate a row, Tab for placement options on a
-terminal, and Escape to return to the focused pane.
+saved project to open a terminal there. Agent terminals show the session
+title when available, with their provider icon. Other rows show the
+folder and terminal number.
+
+Press **Ctrl+Alt+P** to navigate Projects. Use Up and Down to move between
+rows, and Tab or Shift+Tab to reach every control, including toolbar
+buttons, terminal actions, project removal, and the resize handle.
+Press Enter or Space to activate the outlined control, or Escape to
+return to the terminal. Use Left and Right on the resize handle, or drag
+the sidebar's right edge. Keybred remembers the width when it reopens.
+
+The **−** control beside a project opens a removal confirmation.
+Cancel is selected first. Press Tab or Right to select **Remove**, then
+Enter to confirm. Escape cancels the dialog.
+Removing a project preserves its files and Git worktrees. Its running
+terminals move to **Ungrouped**.
 
 **Recent terminals** opens on **Open**, even for terminals hidden in the
 workspace layout. Type to filter by project, directory, provider, or
@@ -142,17 +171,24 @@ outlined pane receives keyboard input.
 lists up to 200 sessions, newest activity first. Use the arrow keys and
 Enter to resume the selected conversation or switch to its existing tab.
 Keybred uses the closest saved project folder above the session’s working
-directory, including the directory itself. If there is no match, Keybred
+directory, including the directory itself. It can also recognize a shared
+project folder from linked Git worktrees. If neither applies, Keybred
 creates a project at the working directory. The profile’s session catalog
 cache stores file metadata, session IDs, titles, folders and activity
 times. Keybred refreshes it when you open the picker.
 
 Type in the project picker to search saved folders by name or path. Use
 Up and Down to select a result, then press Enter. Choose **Shell**,
-**Codex**, or **Claude Code** with the arrow keys. Leave the folder
-field empty to use the project root, enter a relative subfolder, or
-use **Browse…** (Ctrl+O) to pick a folder within the project. Press
+**Codex**, or **Claude Code** with Up and Down. Type a relative subfolder
+or use **Browse…** (Ctrl+O) to pick a folder within the project. Press
 Enter to start the selected program in the tab.
+
+For a project folder containing linked Git worktrees, Keybred lists their
+folders and branch names automatically. Use Left and Right or click a
+worktree to choose the starting folder. Keybred waits for discovery
+before opening the default folder. It selects the primary checkout when
+it is inside the project and uses the project root when no worktrees are
+found. You can type or browse to any subfolder while discovery runs.
 
 **Add project…** accepts a typed or pasted folder path. You can also use
 **Browse…** (Ctrl+O) to select the root. Saving the project opens the

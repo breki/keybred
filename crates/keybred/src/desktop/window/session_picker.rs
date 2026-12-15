@@ -32,6 +32,10 @@ impl TerminalWindow {
             error: None,
         });
         cx.notify();
+        self.refresh_session_catalog(cx);
+    }
+
+    fn refresh_session_catalog(&mut self, cx: &mut Context<Self>) {
         if self.session_scan_running {
             return;
         }
@@ -49,8 +53,8 @@ impl TerminalWindow {
                 view.session_scan_running = false;
                 if let Some(picker) = &mut view.session_picker {
                     picker.sessions = Some(sessions);
-                    cx.notify();
                 }
+                cx.notify();
             });
         })
         .detach();
@@ -118,9 +122,13 @@ impl TerminalWindow {
             program: summary.program,
             id: Some(summary.id),
         };
+        let title = summary.named_title().map(str::to_owned);
         if let Some((id, _)) = self.tabs.entries().iter().find(|(_, tab)| {
             tab.program == agent.program && tab.agent_session(cx) == Some(agent)
         }) {
+            if let Some(title) = title {
+                self.session_titles.insert(*id, title);
+            }
             self.session_picker = None;
             self.select_tab(*id, window, cx);
             return;
@@ -155,6 +163,11 @@ impl TerminalWindow {
             Ok((shell, location)) => {
                 self.session_picker = None;
                 self.attach_tab(shell, location, window, cx);
+                if let Some(title) = title
+                    && let Some(id) = self.tabs.active_id()
+                {
+                    self.session_titles.insert(id, title);
+                }
             }
             Err(error) => {
                 if let Some(picker) = &mut self.session_picker {
@@ -187,10 +200,18 @@ impl TerminalWindow {
                 .track_scroll(&picker.scroll)
                 .children(sessions.iter().enumerate().map(
                     |(index, summary)| {
-                        settings::button(
-                            cx,
-                            ("agent-session", index),
-                            session_row(summary, text_size - px(2.), colors),
+                        super::super::shortcut_tooltip(
+                            settings::button(
+                                cx,
+                                ("agent-session", index),
+                                session_row(
+                                    summary,
+                                    text_size - px(2.),
+                                    colors,
+                                ),
+                            ),
+                            "Resume agent session",
+                            "Enter when selected",
                         )
                         .w_full()
                         .bg(rgb(if picker.selected == index {
