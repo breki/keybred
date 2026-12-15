@@ -1,5 +1,7 @@
 //! Picker for existing local agent conversations.
 
+use super::super::ui_colors;
+
 use crate::agent_session::AgentSession;
 use crate::projects::project_store;
 use crate::session::{Session, TabLaunch};
@@ -167,6 +169,7 @@ impl TerminalWindow {
         &self,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        let colors = ui_colors(cx);
         let picker = self.session_picker.as_ref()?;
         let text_size = self.interface_style(cx).pixels();
         let content = match picker.sessions.as_deref() {
@@ -185,14 +188,15 @@ impl TerminalWindow {
                 .children(sessions.iter().enumerate().map(
                     |(index, summary)| {
                         settings::button(
+                            cx,
                             ("agent-session", index),
-                            session_row(summary, text_size - px(2.)),
+                            session_row(summary, text_size - px(2.), colors),
                         )
                         .w_full()
                         .bg(rgb(if picker.selected == index {
-                            0x45_56_78
+                            colors.selected
                         } else {
-                            0x24_25_37
+                            colors.panel
                         }))
                         .on_click(cx.listener(
                             move |view, _, window, cx| {
@@ -226,8 +230,8 @@ impl TerminalWindow {
                         .gap(px(12.))
                         .p(px(16.))
                         .rounded_lg()
-                        .bg(rgb(0x24_25_37))
-                        .text_color(rgb(0xcd_d6_f4))
+                        .bg(rgb(colors.panel))
+                        .text_color(rgb(colors.foreground))
                         .child(
                             div()
                                 .text_size(text_size + px(4.))
@@ -236,13 +240,13 @@ impl TerminalWindow {
                         .child(content)
                         .children(picker.error.as_ref().map(|error| {
                             div()
-                                .text_color(rgb(0xf3_8b_a8))
+                                .text_color(rgb(colors.error))
                                 .child(error.clone())
                         }))
                         .child(
                             div()
                                 .text_size(text_size - px(2.))
-                                .text_color(rgb(0xa6_ad_c8))
+                                .text_color(rgb(colors.muted))
                                 .child("↑ ↓ Select · Enter Open · Esc Close"),
                         ),
                 ),
@@ -250,7 +254,11 @@ impl TerminalWindow {
     }
 }
 
-fn session_row(summary: &SessionSummary, secondary_size: gpui::Pixels) -> Div {
+fn session_row(
+    summary: &SessionSummary,
+    secondary_size: gpui::Pixels,
+    colors: super::super::UiColors,
+) -> Div {
     let activity = summary
         .activity
         .and_then(|milliseconds| {
@@ -270,7 +278,7 @@ fn session_row(summary: &SessionSummary, secondary_size: gpui::Pixels) -> Div {
                     div()
                         .truncate()
                         .text_size(secondary_size)
-                        .text_color(rgb(0xa6_ad_c8))
+                        .text_color(rgb(colors.muted))
                         .child(path.display().to_string())
                 })),
         )
@@ -278,7 +286,7 @@ fn session_row(summary: &SessionSummary, secondary_size: gpui::Pixels) -> Div {
             div()
                 .flex_none()
                 .text_size(secondary_size)
-                .text_color(rgb(0xa6_ad_c8))
+                .text_color(rgb(colors.muted))
                 .child(summary.program.label())
                 .children(activity.map(|stamp| div().child(stamp))),
         )

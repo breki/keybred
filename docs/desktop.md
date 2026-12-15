@@ -77,6 +77,13 @@ Whole-line selection follows soft wraps and preserves line breaks from
 the terminal output. Ctrl+Shift+C copies to the system clipboard. Press
 Escape to return control to the terminal program.
 
+Open Settings with Ctrl+Alt+S, then select **Interface** with Alt+2.
+Open the Theme dropdown with Space, then choose **Light**, **Dark**, or
+**Follow System** with Enter. The preview updates the interface and
+terminal palettes, including any project tint. Once the dropdown closes,
+press Enter to save or Escape to restore the saved theme.
+Follow System is the default and updates when the desktop theme changes.
+
 **Recent terminals** lists your open tabs and up to 50 closed terminals
 in order of last use. Select an entry with the arrow keys and press
 Enter. Open entries switch to the running terminal. Closed entries open

@@ -18,59 +18,78 @@ pub const BACKGROUND: u32 = 0x1e_1e_2e;
 const FOREGROUND: u32 = 0xcd_d6_f4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColorScheme {
+    Dark,
+    Light,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TerminalTheme {
     pub(crate) background: u32,
-    foreground: u32,
+    pub(crate) foreground: u32,
     cursor: u32,
-    project: bool,
+    scheme: ColorScheme,
 }
 
 impl Default for TerminalTheme {
     fn default() -> Self {
-        Self {
-            background: BACKGROUND,
-            foreground: FOREGROUND,
-            cursor: FOREGROUND,
-            project: false,
-        }
+        Self::new(ColorScheme::Dark, None)
     }
 }
 
 impl TerminalTheme {
-    pub(crate) fn for_project(accent: u32) -> Self {
+    pub(crate) const LIGHT_BACKGROUND: u32 = 0xf6_f8_fc;
+
+    pub(crate) fn new(scheme: ColorScheme, accent: Option<u32>) -> Self {
+        let (mut background, mut foreground) = match scheme {
+            ColorScheme::Dark => (BACKGROUND, FOREGROUND),
+            ColorScheme::Light => (Self::LIGHT_BACKGROUND, 0x20_2b_40),
+        };
+        let mut cursor = foreground;
+        if let Some(accent) = accent {
+            let tint = if scheme == ColorScheme::Light { 12 } else { 18 };
+            background = mix_color(background, accent, tint);
+            foreground =
+                readable_text(mix_color(foreground, accent, 16), background);
+            cursor = readable_text(accent, background);
+        }
         Self {
-            background: mix_color(BACKGROUND, accent, 18),
-            foreground: mix_color(FOREGROUND, accent, 16),
-            cursor: accent,
-            project: true,
+            background,
+            foreground,
+            cursor,
+            scheme,
         }
     }
 
     pub(crate) fn readable_text(self, foreground: u32, background: u32) -> u32 {
-        if !self.project
-            || background != self.background
+        if background != self.background
             || foreground == background
             || foreground == self.foreground
         {
             return foreground;
         }
-        let background = luminance(background);
-        if contrast_ratio(luminance(foreground), background) >= 4.5 {
-            return foreground;
-        }
-        let mut low = 1;
-        let mut high = 100;
-        while low < high {
-            let weight = u32::midpoint(low, high);
-            let brighter = mix_color(foreground, 0xff_ff_ff, weight);
-            if contrast_ratio(luminance(brighter), background) >= 4.5 {
-                high = weight;
-            } else {
-                low = weight + 1;
-            }
-        }
-        mix_color(foreground, 0xff_ff_ff, low)
+        readable_text(foreground, background)
     }
+}
+
+pub(crate) fn readable_text(foreground: u32, background: u32) -> u32 {
+    let background = luminance(background);
+    if contrast_ratio(luminance(foreground), background) >= 4.5 {
+        return foreground;
+    }
+    let target = if background > 0.179 { 0 } else { 0xff_ff_ff };
+    let mut low = 1;
+    let mut high = 100;
+    while low < high {
+        let weight = u32::midpoint(low, high);
+        let adjusted = mix_color(foreground, target, weight);
+        if contrast_ratio(luminance(adjusted), background) >= 4.5 {
+            high = weight;
+        } else {
+            low = weight + 1;
+        }
+    }
+    mix_color(foreground, target, low)
 }
 
 pub(crate) fn mix_color(from: u32, to: u32, percent: u32) -> u32 {
@@ -88,10 +107,58 @@ mod theme_tests {
     use crate::projects::ProjectColor;
 
     #[test]
+    fn light_ansi_black_and_white_pairs_keep_their_contrast() {
+        let mut model = TerminalModel::new(8, 2);
+        model.theme = TerminalTheme::new(ColorScheme::Light, None);
+        model.feed(b"\x1b[30;47mA\x1b[37;40mB\x1b[30;107mC\x1b[97;40mD");
+        let frame = model.frame();
+        for cell in &frame.cells[..4] {
+            let foreground =
+                model.theme.readable_text(cell.foreground, cell.background);
+            assert!(
+                contrast_ratio(
+                    luminance(foreground),
+                    luminance(cell.background)
+                ) >= 4.5,
+                "low contrast for {:?}",
+                cell.text
+            );
+        }
+    }
+
+    #[test]
+    fn light_terminal_colors_are_readable_for_every_project() {
+        let mut model = TerminalModel::new(8, 2);
+        for accent in std::iter::once(None)
+            .chain(ProjectColor::ALL.into_iter().map(|color| Some(color.rgb())))
+        {
+            model.theme = TerminalTheme::new(ColorScheme::Light, accent);
+            let theme = model.theme;
+            for index in 0..256 {
+                let resolved = model.palette(index);
+                let text = theme.readable_text(resolved, theme.background);
+                assert!(
+                    contrast_ratio(
+                        luminance(text),
+                        luminance(theme.background)
+                    ) >= 4.5
+                );
+            }
+            assert!(
+                contrast_ratio(
+                    luminance(theme.cursor),
+                    luminance(theme.background)
+                ) >= 4.5
+            );
+        }
+    }
+
+    #[test]
     fn project_palette_preserves_readable_colors_and_lifts_dark_text() {
         let model = TerminalModel::new(8, 2);
         for color in ProjectColor::ALL {
-            let theme = TerminalTheme::for_project(color.rgb());
+            let theme =
+                TerminalTheme::new(ColorScheme::Dark, Some(color.rgb()));
             for foreground in (0..256)
                 .map(|index| model.palette(index))
                 .chain([0x04_11_22, FOREGROUND, theme.foreground])
@@ -121,7 +188,10 @@ mod theme_tests {
     #[test]
     fn row_shaping_lifts_dark_text_without_painting_default_background_cells() {
         let mut model = TerminalModel::new(8, 2);
-        model.theme = TerminalTheme::for_project(ProjectColor::Blue.rgb());
+        model.theme = TerminalTheme::new(
+            ColorScheme::Dark,
+            Some(ProjectColor::Blue.rgb()),
+        );
         model.feed(b"\x1b[38;2;4;17;34mdark");
         let frame = model.frame();
         let plan = crate::presentation::RowPlan::with_theme(
@@ -142,7 +212,10 @@ mod theme_tests {
     #[test]
     fn palette_queries_follow_project_defaults_and_terminal_overrides() {
         let mut model = TerminalModel::new(8, 2);
-        model.theme = TerminalTheme::for_project(ProjectColor::Peach.rgb());
+        model.theme = TerminalTheme::new(
+            ColorScheme::Dark,
+            Some(ProjectColor::Peach.rgb()),
+        );
         model.feed(b"\x1b[31mred\x1b[0m\x1b]11;?\x07");
         let frame = model.frame();
         assert_eq!(frame.cells[0].foreground, 0xf3_8b_a8);
@@ -484,7 +557,8 @@ impl TerminalModel {
         self.parser.advance(&mut self.term, bytes);
         if self.copy_mode().is_some()
             && (alternate != self.alternate_screen()
-                || self.term.vi_mode_cursor.point.line < self.term.topmost_line())
+                || self.term.vi_mode_cursor.point.line
+                    < self.term.topmost_line())
         {
             self.term.scroll_display(Scroll::Delta(0));
         }
@@ -653,17 +727,26 @@ impl TerminalModel {
     }
 
     fn palette(&self, index: usize) -> u32 {
-        const BASE: [u32; 16] = [
+        const DARK: [u32; 16] = [
             0x18_18_25, 0xf3_8b_a8, 0xa6_e3_a1, 0xf9_e2_af, 0x89_b4_fa,
             0xcb_a6_f7, 0x94_e2_d5, 0xba_c2_de, 0x58_5b_70, 0xf3_8b_a8,
             0xa6_e3_a1, 0xf9_e2_af, 0x89_b4_fa, 0xcb_a6_f7, 0x94_e2_d5,
             0xcd_d6_f4,
         ];
+        const LIGHT: [u32; 16] = [
+            0x24_2e_40, 0xa5_28_49, 0x23_66_4a, 0x79_52_15, 0x21_51_a5,
+            0x78_3e_89, 0x11_65_72, 0xe2_e6_f0, 0x55_61_76, 0xb7_24_4a,
+            0x1b_6d_48, 0x83_51_10, 0x20_56_b2, 0x88_3d_98, 0x00_68_78,
+            0xfb_fc_ff,
+        ];
         if let Some(Rgb { r, g, b }) = self.term.colors()[index] {
             return u32::from_be_bytes([0, r, g, b]);
         }
         match index {
-            0..=15 => BASE[index],
+            0..=15 => match self.theme.scheme {
+                ColorScheme::Dark => DARK[index],
+                ColorScheme::Light => LIGHT[index],
+            },
             16..=231 => {
                 let n = u32::try_from(index - 16).unwrap_or(0);
                 let channel = |x| if x == 0 { 0 } else { 55 + 40 * x };

@@ -11,6 +11,7 @@ use std::time::Duration;
 use alacritty_terminal::vi_mode::ViMotion;
 
 pub mod benchmark;
+mod colors;
 mod icons;
 mod settings;
 mod status_data;
@@ -29,6 +30,7 @@ use gpui::{
     point, px, rgb, size,
 };
 
+use self::colors::{UiColors, ui_colors};
 use self::window::TerminalWindow;
 use self::window_placement::WindowPlacement;
 use self::window_state::MIN_WINDOW_SIZE;
@@ -41,8 +43,8 @@ use crate::presentation::{RowPlan, TextSpan, WindowEdge};
 use crate::projects::{ProjectAppearance, ProjectColor, ProjectFont};
 use crate::session::{Output, Session, SessionError, TabLaunch, TabProgram};
 use crate::terminal::{
-    CellSnapshot, CopyMode, Frame, InputAction, Key, TerminalModel,
-    TerminalTheme, encode_key, grid_dimensions, input_action,
+    CellSnapshot, ColorScheme, CopyMode, Frame, InputAction, Key,
+    TerminalModel, TerminalTheme, encode_key, grid_dimensions, input_action,
 };
 use crate::workspace::{
     RecentTerminals, TabLocation, Workspace, workspace_path,
@@ -546,15 +548,22 @@ impl TerminalView {
                         .with_project_font(font, cx.text_system())
                 },
             );
-        self.preview_project_color(project.map(|project| project.color));
+        self.apply_theme(ui_colors(cx).scheme);
         self.paint_cache.borrow_mut().set_appearance(appearance);
         cx.notify();
     }
 
-    fn preview_project_color(&mut self, color: Option<ProjectColor>) {
-        let theme = color.map_or_else(TerminalTheme::default, |color| {
-            TerminalTheme::for_project(color.rgb())
-        });
+    fn apply_theme(&self, scheme: ColorScheme) {
+        let color = self
+            .settings
+            .as_ref()
+            .and_then(settings::Panel::project_color)
+            .or_else(|| {
+                self.project
+                    .as_ref()
+                    .map(|project| project.appearance.color)
+            });
+        let theme = TerminalTheme::new(scheme, color.map(ProjectColor::rgb));
         let mut model = self.model.borrow_mut();
         if model.theme != theme {
             model.theme = theme;
@@ -713,6 +722,7 @@ impl Render for TerminalView {
         let dimensions = self.dimensions.clone();
         let paint_cache = self.paint_cache.clone();
         let panel = self.render_settings(cx);
+        let colors = ui_colors(cx);
         div()
             .relative()
             .flex_1()
@@ -773,14 +783,19 @@ impl Render for TerminalView {
                 .min_h_0(),
             )
             .children(self.status.as_ref().map(|status| {
-                div().text_color(rgb(0xf3_8b_a8)).child(status.clone())
+                div().text_color(rgb(colors.error)).child(status.clone())
             }))
-            .children(self.model.borrow().copy_mode().map(copy_mode_hint))
+            .children(
+                self.model
+                    .borrow()
+                    .copy_mode()
+                    .map(|mode| copy_mode_hint(mode, colors)),
+            )
             .children(panel)
     }
 }
 
-fn copy_mode_hint(mode: CopyMode) -> impl IntoElement {
+fn copy_mode_hint(mode: CopyMode, colors: UiColors) -> impl IntoElement {
     let mode = match mode {
         CopyMode::Character => "Copy mode · Characters",
         CopyMode::Line => "Copy mode · Whole lines",
@@ -792,8 +807,8 @@ fn copy_mode_hint(mode: CopyMode) -> impl IntoElement {
         .px_2()
         .py_1()
         .rounded_md()
-        .bg(rgb(0x31_38_50))
-        .text_color(rgb(0xf0_f3_ff))
+        .bg(rgb(colors.raised))
+        .text_color(rgb(colors.foreground))
         .text_sm()
         .child(format!("{mode} · V / Shift+V · Ctrl+Shift+C · Esc"))
 }
@@ -1032,6 +1047,7 @@ fn titlebar(
     label: &'static str,
     icon: Option<Arc<gpui::RenderImage>>,
     text_size: Pixels,
+    colors: UiColors,
     settings_button: impl IntoElement,
     close_button: impl IntoElement,
 ) -> impl IntoElement {
@@ -1041,8 +1057,8 @@ fn titlebar(
         .flex()
         .flex_row()
         .items_center()
-        .bg(rgb(0x31_32_44))
-        .text_color(rgb(0xcd_d6_f4))
+        .bg(rgb(colors.raised))
+        .text_color(rgb(colors.foreground))
         .text_size(text_size)
         .on_mouse_down(MouseButton::Left, |event, window, cx| {
             if event.click_count == 2 {
@@ -1067,16 +1083,17 @@ fn titlebar(
                 .child(label),
         )
         .child(settings_button)
-        .child(chrome_button("minimize", "−", |window, _| {
+        .child(chrome_button(colors, "minimize", "−", |window, _| {
             window.minimize_window();
         }))
-        .child(chrome_button("maximize", "□", |window, _| {
+        .child(chrome_button(colors, "maximize", "□", |window, _| {
             window.zoom_window();
         }))
         .child(close_button)
 }
 
 fn chrome_button(
+    colors: UiColors,
     id: &'static str,
     label: &'static str,
     action: impl Fn(&mut Window, &mut App) + 'static,
@@ -1088,7 +1105,7 @@ fn chrome_button(
         .flex()
         .items_center()
         .justify_center()
-        .hover(|style| style.bg(rgb(0x45_47_5a)))
+        .hover(|style| style.bg(rgb(colors.hover)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |_, window, cx| {
             action(window, cx);

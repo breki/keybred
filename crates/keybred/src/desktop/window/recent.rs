@@ -1,5 +1,7 @@
 //! Recent terminal navigation and reopening.
 
+use super::super::ui_colors;
+
 use gpui::{
     Context, Div, InteractiveElement, KeyDownEvent, MouseButton, ParentElement,
     ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rgb,
@@ -128,6 +130,7 @@ impl TerminalWindow {
 
     pub(super) fn render_recent(&self, cx: &Context<Self>) -> Option<Div> {
         let dialog = self.recent_dialog.as_ref()?;
+        let colors = ui_colors(cx);
         let text_size = self.interface_style(cx).pixels();
         Some(div()
             .absolute()
@@ -148,8 +151,8 @@ impl TerminalWindow {
                 .gap(px(12.))
                 .p(px(16.))
                 .rounded_lg()
-                .bg(rgb(0x24_25_37))
-                .text_color(rgb(0xcd_d6_f4))
+                .bg(rgb(colors.panel))
+                .text_color(rgb(colors.foreground))
                 .child(div().text_size(text_size + px(4.)).child("Recent terminals"))
                 .child(div()
                     .id("recent-terminals")
@@ -168,17 +171,17 @@ impl TerminalWindow {
                                 (location, program, false)
                             }
                         };
-                        Some(settings::button(("recent-terminal", index), recent_row(location, program, open, text_size - px(2.)))
+                        Some(settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, text_size - px(2.), colors))
                             .w_full()
-                            .bg(rgb(if index == dialog.selected { 0x45_56_78 } else { 0x24_25_37 }))
+                            .bg(rgb(if index == dialog.selected { colors.selected } else { colors.panel }))
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.activate_recent(index, window, cx);
                             })))
                     })))
                 .children(dialog.error.as_ref().map(|message| {
-                    div().text_color(rgb(0xf3_8b_a8)).child(message.clone())
+                    div().text_color(rgb(colors.error)).child(message.clone())
                 }))
-                .child(div().text_color(rgb(0xa6_ad_c8)).text_size(text_size - px(2.))
+                .child(div().text_color(rgb(colors.muted)).text_size(text_size - px(2.))
                     .child("↑ ↓ Select · Enter Switch or reopen · Esc Close"))
             ))
     }
@@ -189,14 +192,15 @@ fn recent_row(
     program: TabProgram,
     open: bool,
     secondary_size: gpui::Pixels,
+    colors: super::super::UiColors,
 ) -> Div {
     let name = project_name(
         location.project.as_deref().unwrap_or(&location.directory),
     );
     let (state, color) = if open {
-        ("Open", 0xa6_e3_a1)
+        ("Open", colors.success)
     } else {
-        ("Closed", 0xa6_ad_c8)
+        ("Closed", colors.muted)
     };
     div()
         .flex()
@@ -215,7 +219,7 @@ fn recent_row(
                     div()
                         .truncate()
                         .text_size(secondary_size)
-                        .text_color(rgb(0xa6_ad_c8))
+                        .text_color(rgb(colors.muted))
                         .child(location.directory.display().to_string()),
                 ),
         )

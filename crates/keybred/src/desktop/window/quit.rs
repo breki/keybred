@@ -1,5 +1,7 @@
 //! Quit confirmation for the application shortcut.
 
+use super::super::ui_colors;
+
 use gpui::{
     Context, Div, InteractiveElement, KeyDownEvent, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, Window, div, px, rgb, rgba,
@@ -79,6 +81,7 @@ impl TerminalWindow {
     }
 
     pub(super) fn render_quit_dialog(&self, cx: &Context<Self>) -> Option<Div> {
+        let colors = ui_colors(cx);
         let dialog = self.quit_dialog.as_ref()?;
         let text_size = self.interface_style(cx).pixels();
         let quit_label = if dialog.error.is_some() {
@@ -86,8 +89,13 @@ impl TerminalWindow {
         } else {
             "Quit"
         };
-        let button_color =
-            |selected| if selected { 0x45_47_5a } else { 0x31_32_44 };
+        let button_color = |selected| {
+            if selected {
+                colors.hover
+            } else {
+                colors.raised
+            }
+        };
         Some(div()
             .absolute()
             .inset_0()
@@ -108,8 +116,8 @@ impl TerminalWindow {
                 .gap(px(12.))
                 .p(px(16.))
                 .rounded_lg()
-                .bg(rgb(0x24_25_37))
-                .text_color(rgb(0xcd_d6_f4))
+                .bg(rgb(colors.panel))
+                .text_color(rgb(colors.foreground))
                 .child(div().text_size(text_size + px(4.)).child("Quit Keybred?"))
                 .child(
                     div().flex_none().min_w_0().line_height(text_size + px(6.)).child(
@@ -117,13 +125,13 @@ impl TerminalWindow {
                     ),
                 )
                 .children(dialog.error.as_ref().map(|message| {
-                    div().flex_none().min_w_0().line_height(text_size + px(6.)).text_color(rgb(0xf3_8b_a8)).child(message.clone())
+                    div().flex_none().min_w_0().line_height(text_size + px(6.)).text_color(rgb(colors.error)).child(message.clone())
                 }))
                 .child(div().flex().flex_none().flex_wrap().justify_end().gap(px(8.))
-                    .child(settings::button("cancel-quit", "Cancel")
+                    .child(settings::button(cx, "cancel-quit", "Cancel")
                         .bg(rgb(button_color(!dialog.quit_selected)))
                         .on_click(cx.listener(|view, _, _, cx| view.dismiss_quit(cx))))
-                    .child(settings::button("confirm-quit", quit_label)
+                    .child(settings::button(cx, "confirm-quit", quit_label)
                         .bg(rgb(button_color(dialog.quit_selected)))
                         .on_click(cx.listener(|view, _, window, cx| view.confirm_quit(window, cx))))),
             ))

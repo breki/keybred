@@ -22,7 +22,7 @@ use crate::preferences::InterfacePreferences;
 use crate::presentation::resize_edge;
 use crate::projects::{Projects, project_name, project_store};
 use crate::session::{Session, TabLaunch, TabProgram};
-use crate::terminal::{BACKGROUND, mix_color};
+use crate::terminal::{mix_color, readable_text};
 use crate::workspace::{
     RecentTerminals, TabLocation, Workspace, workspace_path,
 };
@@ -33,7 +33,7 @@ use super::window_placement::WindowPlacement;
 use super::{
     Appearance, Badge, InitialTabs, ProjectScope, RESIZE_BORDER, Shell,
     TerminalEvent, TerminalView, WindowProfile, benchmark, chrome_button,
-    native_edge, settings, titlebar,
+    native_edge, settings, titlebar, ui_colors,
 };
 use project_picker::ProjectPicker;
 use quit::QuitDialog;
@@ -109,6 +109,16 @@ impl TerminalWindow {
             interface,
             ..
         } = profile;
+        cx.set_global(super::UiColors::resolve(
+            interface.theme,
+            window.appearance(),
+        ));
+        let view = cx.weak_entity();
+        window
+            .observe_window_appearance(move |window, cx| {
+                let _ = view.update(cx, |view, cx| view.sync_theme(window, cx));
+            })
+            .detach();
         let projects = preferences_path
             .as_deref()
             .map(project_store)
@@ -265,6 +275,24 @@ impl TerminalWindow {
         })
     }
 
+    fn sync_theme(&self, window: &Window, cx: &mut Context<Self>) {
+        let colors = super::UiColors::resolve(
+            self.interface_style(cx).theme,
+            window.appearance(),
+        );
+        if colors.scheme == super::ui_colors(cx).scheme {
+            return;
+        }
+        cx.set_global(colors);
+        for (_, tab) in self.tabs.entries() {
+            tab.view.update(cx, |terminal, cx| {
+                terminal.apply_theme(colors.scheme);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     fn observe(
         id: usize,
         terminal: &Entity<TerminalView>,
@@ -292,9 +320,13 @@ impl TerminalWindow {
                             terminal.reload_appearance(cx);
                         });
                     }
+                    view.sync_theme(window, cx);
                     cx.notify();
                 }
-                TerminalEvent::InterfacePreviewChanged => cx.notify(),
+                TerminalEvent::InterfacePreviewChanged => {
+                    view.sync_theme(window, cx);
+                    cx.notify();
+                }
                 TerminalEvent::ProjectAppearanceSaved(root, appearance) => {
                     view.projects
                         .set_appearance(root.clone(), appearance.clone());
@@ -376,8 +408,8 @@ impl TerminalWindow {
                     root: root.clone(),
                     appearance: projects.appearance(root),
                 });
-                view.reload_appearance(cx);
             }
+            view.reload_appearance(cx);
             if program == TabProgram::Shell
                 && let Some(agent) = location.agent
             {
@@ -442,6 +474,7 @@ impl TerminalWindow {
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.visit_active(cx);
+        self.sync_theme(window, cx);
         if let Some(terminal) = self.active() {
             terminal.read(cx).focus.focus(window);
             self.tab_scroll.scroll_to_item(self.tabs.active_index());
@@ -535,9 +568,8 @@ impl TerminalWindow {
     }
 
     fn tab_bar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let active = self.tabs.active_id();
+        let colors = ui_colors(cx);
         let text_size = self.interface_style(cx).pixels();
-        let icon_size = text_size.max(px(12.)).min(px(22.));
         div()
             .w_full()
             .flex()
@@ -546,8 +578,8 @@ impl TerminalWindow {
             .gap(px(4.))
             .px(px(6.))
             .py(px(3.))
-            .bg(rgb(0x24_25_37))
-            .text_color(rgb(0xcd_d6_f4))
+            .bg(rgb(colors.panel))
+            .text_color(rgb(colors.foreground))
             .text_size(text_size - px(1.))
             .child(
                 div()
@@ -559,82 +591,97 @@ impl TerminalWindow {
                     .overflow_x_scroll()
                     .track_scroll(&self.tab_scroll)
                     .children(self.tabs.entries().iter().map(|(id, tab)| {
-                        let id = *id;
-                        let selected = active == Some(id);
-                        let label =
-                            tab.location.project.as_deref().map_or_else(
-                                || format!("Terminal {id}"),
-                                |directory| {
-                                    project_name(directory).into_owned()
-                                },
-                            );
-                        let terminal = tab.view.read(cx);
-                        let badge = terminal.agent_badge().map(TabBadge::from);
-                        let accent = terminal
-                            .project
-                            .as_ref()
-                            .map(|project| project.appearance.color.rgb());
-                        let base =
-                            if selected { 0x43_48_60 } else { 0x24_25_37 };
-                        let tab_color = accent
-                            .map_or(base, |color| mix_color(base, color, 14));
-                        div()
-                            .id(("terminal-tab", id))
-                            .relative()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(6.))
-                            .h(text_size + px(15.))
-                            .pl(px(10.))
-                            .pr(px(2.))
-                            .rounded_md()
-                            .cursor_pointer()
-                            .bg(rgb(tab_color))
-                            .border_2()
-                            .border_color(if selected {
-                                rgb(0xcb_d5_ff).into()
-                            } else {
-                                transparent_black()
-                            })
-                            .when(selected, |div| {
-                                div.text_color(rgb(0xf5_f7_ff))
-                            })
-                            .hover(|style| {
-                                style.bg(rgb(mix_color(
-                                    tab_color, 0xcd_d6_f4, 8,
-                                )))
-                            })
-                            .on_click(cx.listener(
-                                move |view, _, window, cx| {
-                                    view.select_tab(id, window, cx);
-                                },
-                            ))
-                            .map(|tab_element| {
-                                with_provider_icon(
-                                    tab_element,
-                                    tab.program,
-                                    badge,
-                                    icon_size,
-                                )
-                            })
-                            .child(
-                                div().max_w(px(180.)).truncate().child(label),
-                            )
-                            .children(accent.map(project_tab_stripe))
-                            .children(badge.map(|badge| {
-                                tab_icon(badge.icon, badge.color, icon_size)
-                            }))
-                            .child(Self::close_tab_button(id, cx))
+                        self.tab_item(*id, tab, text_size, cx)
                     })),
             )
-            .child(settings::button("new-terminal", "+").on_click(cx.listener(
-                |view, _, window, cx| view.open_project_picker(window, cx),
-            )))
+            .child(settings::button(cx, "new-terminal", "+").on_click(
+                cx.listener(|view, _, window, cx| {
+                    view.open_project_picker(window, cx);
+                }),
+            ))
+    }
+
+    fn tab_item(
+        &self,
+        id: usize,
+        tab: &Tab,
+        text_size: Pixels,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let colors = ui_colors(cx);
+        let selected = self.tabs.active_id() == Some(id);
+        let icon_size = text_size.max(px(12.)).min(px(22.));
+        let label = tab.location.project.as_deref().map_or_else(
+            || format!("Terminal {id}"),
+            |directory| project_name(directory).into_owned(),
+        );
+        let terminal = tab.view.read(cx);
+        let badge = terminal.agent_badge().map(TabBadge::from);
+        let accent = terminal
+            .project
+            .as_ref()
+            .map(|project| project.appearance.color.rgb());
+        let base = if selected {
+            colors.subtle
+        } else {
+            colors.panel
+        };
+        let tab_color = accent.map_or(base, |color| mix_color(base, color, 14));
+        div()
+            .id(("terminal-tab", id))
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(text_size + px(15.))
+            .pl(px(10.))
+            .pr(px(2.))
+            .rounded_md()
+            .cursor_pointer()
+            .bg(rgb(tab_color))
+            .border_2()
+            .border_color(if selected {
+                rgb(colors.accent).into()
+            } else {
+                transparent_black()
+            })
+            .hover(|style| {
+                style.bg(rgb(mix_color(tab_color, colors.foreground, 8)))
+            })
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.select_tab(id, window, cx);
+            }))
+            .map(|tab_element| {
+                with_provider_icon(
+                    tab_element,
+                    tab.program,
+                    badge,
+                    icon_size,
+                    colors,
+                )
+            })
+            .child(div().max_w(px(180.)).truncate().child(label))
+            .children(accent.map(|accent| {
+                project_tab_stripe(colors.project_border(accent))
+            }))
+            .children(badge.map(|badge| {
+                let accent = if badge.icon == icons::NEEDS_INPUT {
+                    colors.attention
+                } else {
+                    badge.color
+                };
+                tab_icon(
+                    badge.icon,
+                    readable_text(accent, tab_color),
+                    icon_size,
+                )
+            }))
+            .child(Self::close_tab_button(id, cx))
     }
 
     fn close_tab_button(id: usize, cx: &Context<Self>) -> impl IntoElement {
-        settings::button(("close-terminal", id), "×").on_click(cx.listener(
+        settings::button(cx, ("close-terminal", id), "×").on_click(cx.listener(
             move |view, _, window, cx| {
                 view.close_tab(id, window, cx);
                 cx.stop_propagation();
@@ -659,6 +706,7 @@ fn with_provider_icon(
     program: TabProgram,
     badge: Option<TabBadge>,
     size: Pixels,
+    colors: super::UiColors,
 ) -> Stateful<Div> {
     let (path, color) = match program {
         TabProgram::Shell => return element,
@@ -667,7 +715,11 @@ fn with_provider_icon(
     };
     let provider = program.label();
     element
-        .child(tab_icon(path, color, size))
+        .child(tab_icon(
+            path,
+            crate::terminal::readable_text(color, colors.selected),
+            size,
+        ))
         .tooltip(move |_, cx| {
             let label = badge.map_or_else(
                 || provider.to_owned(),
@@ -713,16 +765,17 @@ impl Render for TabTooltip {
     fn render(
         &mut self,
         _: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let colors = ui_colors(cx);
         div()
             .px(px(8.))
             .py(px(4.))
             .rounded_md()
             .border_1()
-            .border_color(rgb(0x54_59_70))
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(0xcd_d6_f4))
+            .border_color(rgb(colors.border))
+            .bg(rgb(colors.background))
+            .text_color(rgb(colors.foreground))
             .child(self.0.clone())
     }
 }
@@ -733,6 +786,7 @@ impl Render for TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let colors = ui_colors(cx);
         let client =
             matches!(window.window_decorations(), Decorations::Client { .. });
         if client {
@@ -745,7 +799,7 @@ impl Render for TerminalWindow {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(BACKGROUND))
+            .bg(rgb(colors.background))
             .text_size(interface.pixels())
             .when_some(interface.family.clone(), |div, family| {
                 div.font_family(family)
@@ -782,7 +836,8 @@ impl Render for TerminalWindow {
                     self.label,
                     self.title_icon.clone(),
                     interface.pixels(),
-                    settings::button("open-settings", "Settings").on_click(
+                    colors,
+                    settings::button(cx, "open-settings", "Settings").on_click(
                         cx.listener(|view, _, _, cx| {
                             if let Some(terminal) = view.active() {
                                 terminal
@@ -790,7 +845,7 @@ impl Render for TerminalWindow {
                             }
                         }),
                     ),
-                    chrome_button("close", "×", move |window, cx| {
+                    chrome_button(colors, "close", "×", move |window, cx| {
                         let _ = view.update(cx, |view, cx| {
                             view.save_before_close(window, cx);
                         });
@@ -801,7 +856,7 @@ impl Render for TerminalWindow {
             .children(self.shell_directory.is_some().then(|| self.tab_bar(cx)))
             .children(self.active().cloned())
             .children(self.status_bar.as_ref().map(|bar| {
-                bar.render(self.tabs.active_id(), interface.pixels())
+                bar.render(self.tabs.active_id(), interface.pixels(), colors)
             }))
             .children(self.render_project_picker(cx))
             .children(self.render_recent(cx))

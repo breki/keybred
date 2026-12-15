@@ -17,6 +17,34 @@ pub(crate) enum LineHeight {
     Pixels(u16),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePreference {
+    pub(crate) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::System => "Follow System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    fn config_value(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TerminalPreferences {
     pub(crate) family: Option<String>,
@@ -29,6 +57,7 @@ pub(crate) struct TerminalPreferences {
 pub(crate) struct InterfacePreferences {
     pub(crate) family: Option<String>,
     pub(crate) size: u16,
+    pub(crate) theme: ThemePreference,
 }
 
 impl Default for InterfacePreferences {
@@ -36,6 +65,7 @@ impl Default for InterfacePreferences {
         Self {
             family: None,
             size: DEFAULT_INTERFACE_SIZE,
+            theme: ThemePreference::default(),
         }
     }
 }
@@ -180,6 +210,13 @@ impl TerminalPreferences {
             {
                 preferences.interface.size = adjust_size(size, 0);
             }
+            if let Some(value) = line.strip_prefix("theme=")
+                && let Some(theme) = ThemePreference::ALL
+                    .into_iter()
+                    .find(|theme| theme.config_value() == value)
+            {
+                preferences.interface.theme = theme;
+            }
             if let Some(value) = line.strip_prefix("line-height-percent=")
                 && let Ok(value) = value.parse()
             {
@@ -206,11 +243,12 @@ impl TerminalPreferences {
             LineHeight::Pixels(extra) => format!("line-spacing={extra}"),
         };
         format!(
-            "font={}\nfont-size={}\n{line_height}\napp-font={}\napp-font-size={}\n",
+            "font={}\nfont-size={}\n{line_height}\napp-font={}\napp-font-size={}\ntheme={}\n",
             self.family.as_deref().unwrap_or_default(),
             self.size,
             self.interface.family.as_deref().unwrap_or_default(),
             self.interface.size,
+            self.interface.theme.config_value(),
         )
     }
 }
@@ -335,6 +373,24 @@ mod tests {
     }
 
     #[test]
+    fn theme_preferences_round_trip_and_default_to_system() {
+        assert_eq!(
+            TerminalPreferences::decode("app-font-size=18")
+                .interface
+                .theme,
+            ThemePreference::System
+        );
+        for theme in ThemePreference::ALL {
+            let mut preferences = TerminalPreferences::default();
+            preferences.interface.theme = theme;
+            assert_eq!(
+                TerminalPreferences::decode(&preferences.encode()),
+                preferences
+            );
+        }
+    }
+
+    #[test]
     fn terminal_preferences_reload_the_chosen_family_and_size() {
         let preferences = TerminalPreferences {
             family: Some("Liberation Mono".into()),
@@ -343,6 +399,7 @@ mod tests {
             interface: InterfacePreferences {
                 family: Some("DejaVu Sans".into()),
                 size: 18,
+                theme: ThemePreference::Dark,
             },
         };
         let root = std::env::temp_dir()

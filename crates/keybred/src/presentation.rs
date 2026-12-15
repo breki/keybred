@@ -62,6 +62,7 @@ impl RowPlan {
             backgrounds: Vec::new(),
             text: Vec::new(),
         };
+        let mut previous_colors = None;
         for (column, cell) in cells.iter().enumerate() {
             if cell.background != theme.background {
                 if let Some(last) = plan.backgrounds.last_mut()
@@ -80,8 +81,15 @@ impl RowPlan {
             if cell.text.is_empty() {
                 continue;
             }
-            let foreground =
-                theme.readable_text(cell.foreground, cell.background);
+            let colors = (cell.foreground, cell.background);
+            let foreground = match previous_colors {
+                Some((previous, adjusted)) if previous == colors => adjusted,
+                _ => {
+                    let adjusted = theme.readable_text(colors.0, colors.1);
+                    previous_colors = Some((colors, adjusted));
+                    adjusted
+                }
+            };
             let ascii = cell.text.len() == 1 && cell.text.is_ascii();
             if ascii
                 && let Some(last) = plan.text.last_mut()

@@ -71,6 +71,7 @@ impl StatusBar {
         &self,
         active_tab: Option<usize>,
         text_size: Pixels,
+        colors: super::super::UiColors,
     ) -> Div {
         let git = (self.tab == active_tab)
             .then_some(self.data.git.as_deref())
@@ -84,10 +85,10 @@ impl StatusBar {
             .px(px(8.))
             .h(text_size + px(10.))
             .text_size(text_size - px(2.))
-            .text_color(rgb(0xcd_d6_f4))
-            .bg(rgb(0x24_25_37))
+            .text_color(rgb(colors.foreground))
+            .bg(rgb(colors.panel))
             .border_t_1()
-            .border_color(rgb(0x45_47_5a))
+            .border_color(rgb(colors.border))
             .child(
                 div()
                     .min_w_0()

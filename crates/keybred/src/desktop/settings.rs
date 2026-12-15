@@ -12,14 +12,14 @@ use gpui::{
 
 use crate::preferences::{
     DEFAULT_SIZE, InterfacePreferences, LineHeight, SizeEntry,
-    TerminalPreferences, adjust_line_height, adjust_size,
+    TerminalPreferences, ThemePreference, adjust_line_height, adjust_size,
 };
 use crate::projects::{
     ProjectAppearance, ProjectColor, Projects, project_name, project_store,
 };
 use crate::terminal::TerminalTheme;
 
-use super::{Appearance, TerminalEvent, TerminalView};
+use super::{Appearance, TerminalEvent, TerminalView, ui_colors};
 
 pub(super) fn preferences_path(profile: &str) -> Option<PathBuf> {
     let variable = |name| {
@@ -65,6 +65,7 @@ pub(super) fn fixed_width_font(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Field {
+    Theme,
     Color,
     FontSource,
     Family,
@@ -113,6 +114,10 @@ pub(super) struct Panel {
 }
 
 impl Panel {
+    pub(super) fn project_color(&self) -> Option<ProjectColor> {
+        self.project_color
+    }
+
     fn edits_font(&self) -> bool {
         self.project_color.is_none() || self.override_font
     }
@@ -120,7 +125,7 @@ impl Panel {
     fn tab(&mut self, backwards: bool) {
         use Field::{Color, Family, FontSource, Size, Spacing};
         let fields: &[Field] = if self.group == Group::Interface {
-            &[Family, Size]
+            &[Field::Theme, Family, Size]
         } else {
             match (self.project_color, self.override_font) {
                 (None, _) => &[Family, Size, Spacing],
@@ -171,6 +176,7 @@ impl Panel {
 
     fn option_count(&self, field: Field) -> usize {
         match field {
+            Field::Theme => ThemePreference::ALL.len(),
             Field::Color => ProjectColor::ALL.len(),
             Field::FontSource => 2,
             Field::Family if self.group == Group::Interface => {
@@ -184,6 +190,10 @@ impl Panel {
 
     fn selected_option(&self, field: Field, size: u16) -> usize {
         match field {
+            Field::Theme => ThemePreference::ALL
+                .iter()
+                .position(|theme| *theme == self.interface.theme)
+                .unwrap_or_default(),
             Field::Color => ProjectColor::ALL
                 .iter()
                 .position(|color| Some(*color) == self.project_color)
@@ -329,8 +339,8 @@ impl TerminalView {
             return;
         }
         let mut appearance = self.paint_cache.borrow().appearance.clone();
-        let mut preview_color = None;
         match field {
+            Field::Theme => return,
             Field::Color => {
                 panel.project_color = panel.project_color.map(|color| {
                     choice.map_or_else(
@@ -338,7 +348,6 @@ impl TerminalView {
                         |index| ProjectColor::ALL[index],
                     )
                 });
-                preview_color = panel.project_color;
             }
             Field::FontSource => {
                 panel.override_font =
@@ -371,9 +380,7 @@ impl TerminalView {
                     adjust_line_height(appearance.line_height, delta);
             }
         }
-        if let Some(color) = preview_color {
-            self.preview_project_color(Some(color));
-        }
+        self.apply_theme(ui_colors(cx).scheme);
         self.paint_cache.borrow_mut().set_appearance(appearance);
         cx.notify();
     }
@@ -385,6 +392,14 @@ impl TerminalView {
         choice: Option<usize>,
     ) {
         match field {
+            Field::Theme => {
+                let len = panel.option_count(field);
+                let current = panel.selected_option(field, 0);
+                let index = choice.unwrap_or(
+                    (current + if delta < 0 { len - 1 } else { 1 }) % len,
+                );
+                panel.interface.theme = ThemePreference::ALL[index];
+            }
             Field::Family => {
                 let len = panel.option_count(field);
                 let current = panel.selected_option(field, 0);
@@ -409,7 +424,11 @@ impl TerminalView {
             && panel.project_color.is_none()
         {
             panel.group = group;
-            panel.field = Field::Family;
+            panel.field = if group == Group::Interface {
+                Field::Theme
+            } else {
+                Field::Family
+            };
             panel.menu = None;
             cx.notify();
         }
@@ -423,11 +442,7 @@ impl TerminalView {
 
     pub(super) fn cancel_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(panel) = self.settings.take() {
-            let color = self
-                .project
-                .as_ref()
-                .map(|project| project.appearance.color);
-            self.preview_project_color(color);
+            self.apply_theme(ui_colors(cx).scheme);
             self.paint_cache.borrow_mut().set_appearance(panel.original);
             cx.emit(TerminalEvent::InterfacePreviewChanged);
             cx.notify();
@@ -713,6 +728,7 @@ impl TerminalView {
     }
 
     pub(super) fn render_settings(&self, cx: &Context<Self>) -> Option<Div> {
+        let colors = ui_colors(cx);
         let panel = self.settings.as_ref()?;
         let project_name = self
             .project
@@ -727,12 +743,12 @@ impl TerminalView {
             .w_full()
             .max_w(px(660.))
             .max_h_full()
-            .bg(rgb(0x24_25_37))
+            .bg(rgb(colors.panel))
             .rounded_lg()
             .border_1()
-            .border_color(rgb(0x45_47_5a))
+            .border_color(rgb(colors.border))
             .flex()
-            .text_color(rgb(0xcd_d6_f4))
+            .text_color(rgb(colors.foreground))
             .child(Self::settings_sidebar(panel, cx))
             .child(self.settings_page(
                 panel,
@@ -759,6 +775,7 @@ impl TerminalView {
     }
 
     fn settings_sidebar(panel: &Panel, cx: &Context<Self>) -> Div {
+        let colors = ui_colors(cx);
         let project = panel.project_color.is_some();
         let text_size = panel.interface.pixels();
         div()
@@ -770,7 +787,7 @@ impl TerminalView {
             .gap(px(4.))
             .p(px(12.))
             .border_r_1()
-            .border_color(rgb(0x45_47_5a))
+            .border_color(rgb(colors.border))
             .children(
                 [
                     (Group::Appearance, "Appearance", "Alt+1"),
@@ -780,6 +797,7 @@ impl TerminalView {
                 .filter(|(group, _, _)| !project || *group == Group::Appearance)
                 .map(|(group, label, shortcut)| {
                     button(
+                        cx,
                         label,
                         div()
                             .min_w_0()
@@ -791,14 +809,14 @@ impl TerminalView {
                                     .text_size(
                                         panel.interface.pixels() - px(3.),
                                     )
-                                    .text_color(rgb(0xa6_ad_c8))
+                                    .text_color(rgb(colors.muted))
                                     .child(shortcut)
                             })),
                     )
                     .bg(rgb(if panel.group == group {
-                        0x45_56_78
+                        colors.selected
                     } else {
-                        0x24_25_37
+                        colors.panel
                     }))
                     .on_click(cx.listener(
                         move |view, _, _, cx| view.select_group(group, cx),
@@ -814,6 +832,7 @@ impl TerminalView {
         has_project: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let colors = ui_colors(cx);
         let appearance = self.paint_cache.borrow().appearance.clone();
         let text_size = panel.interface.pixels();
         let page = if panel.group == Group::Appearance {
@@ -824,6 +843,7 @@ impl TerminalView {
                 .when(has_project && panel.project_color.is_none(), |div| {
                     div.child(
                         button(
+                            cx,
                             "project-appearance",
                             "Project appearance (Ctrl+Alt+Shift+S)",
                         )
@@ -845,6 +865,7 @@ impl TerminalView {
                 .flex()
                 .flex_col()
                 .gap(px(12.))
+                .child(Self::dropdown(panel, Field::Theme, "Theme", cx))
                 .child(Self::dropdown(panel, Field::Family, "App font", cx))
                 .child(Self::size_control(panel, "App font size", cx))
         };
@@ -861,7 +882,7 @@ impl TerminalView {
             .child(div().text_size(text_size + px(4.)).child(title.to_owned()))
             .child(page)
             .children(panel.error.as_ref().map(|error| {
-                div().text_color(rgb(0xf3_8b_a8)).child(error.clone())
+                div().text_color(rgb(colors.error)).child(error.clone())
             }))
             .child(
                 div()
@@ -873,7 +894,7 @@ impl TerminalView {
                     .child(
                         div()
                             .text_size(text_size - px(2.))
-                            .text_color(rgb(0xa6_ad_c8))
+                            .text_color(rgb(colors.muted))
                             .child("Tab to switch · Space opens dropdowns"),
                     )
                     .child(
@@ -881,7 +902,7 @@ impl TerminalView {
                             .flex()
                             .gap(px(8.))
                             .child(
-                                button("cancel-settings", "Cancel (Esc)")
+                                button(cx, "cancel-settings", "Cancel (Esc)")
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         view.cancel_settings(cx);
                                     })),
@@ -892,9 +913,10 @@ impl TerminalView {
     }
 
     fn save_button(cx: &Context<Self>) -> impl IntoElement {
-        button_with_hover("save-settings", "Save (Enter)", 0xb4_be_fe)
-            .bg(rgb(0x89_b4_fa))
-            .text_color(rgb(0x18_18_25))
+        let colors = ui_colors(cx);
+        button_with_hover("save-settings", "Save (Enter)", colors.accent_hover)
+            .bg(rgb(colors.accent))
+            .text_color(rgb(colors.on_accent))
             .on_click(cx.listener(|view, _, _, cx| view.save_settings(cx)))
     }
 
@@ -944,6 +966,7 @@ impl TerminalView {
     ) -> Div {
         div()
             .bg(rgb(theme.background))
+            .text_color(rgb(theme.foreground))
             .rounded_md()
             .p(px(8.))
             .font_family(appearance.font.family.clone())
@@ -977,11 +1000,12 @@ impl TerminalView {
         value: String,
         cx: &Context<Self>,
     ) -> Div {
+        let colors = ui_colors(cx);
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_color(rgb(0xa6_ad_c8)).child(label))
+            .child(div().text_color(rgb(colors.muted)).child(label))
             .child(
                 div()
                     .flex()
@@ -992,11 +1016,11 @@ impl TerminalView {
                     .rounded_md()
                     .p(px(2.))
                     .border_color(rgb(if selected == Field::Spacing {
-                        0x89_b4_fa
+                        colors.accent
                     } else {
-                        0x45_47_5a
+                        colors.border
                     }))
-                    .child(button("decrease-spacing", "−").on_click(
+                    .child(button(cx, "decrease-spacing", "−").on_click(
                         cx.listener(move |view, _, _, cx| {
                             view.adjust_setting(Field::Spacing, -1, cx);
                         }),
@@ -1004,7 +1028,7 @@ impl TerminalView {
                     .child(
                         div().flex_1().min_w_0().text_ellipsis().child(value),
                     )
-                    .child(button("increase-spacing", "+").on_click(
+                    .child(button(cx, "increase-spacing", "+").on_click(
                         cx.listener(move |view, _, _, cx| {
                             view.adjust_setting(Field::Spacing, 1, cx);
                         }),
@@ -1018,23 +1042,24 @@ impl TerminalView {
         label: &'static str,
         cx: &Context<Self>,
     ) -> Div {
+        let colors = ui_colors(cx);
         let open = panel.field == field && panel.menu.is_some();
         let current = panel.selected_option(field, 0);
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_color(rgb(0xa6_ad_c8)).child(label))
+            .child(div().text_color(rgb(colors.muted)).child(label))
             .child(
-                button(label, Self::option_label(panel, field, current))
+                button(cx, label, Self::option_label(panel, field, current))
                     .flex()
                     .items_center()
                     .justify_between()
                     .border_1()
                     .border_color(rgb(if panel.field == field {
-                        0x89_b4_fa
+                        colors.accent
                     } else {
-                        0x45_47_5a
+                        colors.border
                     }))
                     .child(if open { "▴" } else { "▾" })
                     .on_click(cx.listener(move |view, _, _, cx| {
@@ -1052,6 +1077,7 @@ impl TerminalView {
     fn option_label(panel: &Panel, field: Field, index: usize) -> Div {
         let mut label = div().min_w_0().flex().gap(px(8.)).items_center();
         let text = match field {
+            Field::Theme => ThemePreference::ALL[index].label().into(),
             Field::Color => {
                 let color = ProjectColor::ALL[index];
                 label = label.child(
@@ -1085,16 +1111,18 @@ impl TerminalView {
         label: &'static str,
         cx: &Context<Self>,
     ) -> Div {
+        let colors = ui_colors(cx);
         let selected = panel.field == Field::Size;
         let entry = panel.size_entry();
         let value = entry.text.clone();
         let editor = button(
+            cx,
             "size-entry",
             div().child(value).bg(rgb(
                 if selected && entry.all_selected && panel.menu.is_none() {
-                    0x45_56_78
+                    colors.selected
                 } else {
-                    0x24_25_37
+                    colors.panel
                 },
             )),
         )
@@ -1109,6 +1137,7 @@ impl TerminalView {
             }
         }));
         let trigger = button(
+            cx,
             "size-dropdown",
             if selected && panel.menu.is_some() {
                 "▴"
@@ -1123,7 +1152,7 @@ impl TerminalView {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_color(rgb(0xa6_ad_c8)).child(label))
+            .child(div().text_color(rgb(colors.muted)).child(label))
             .child(
                 div()
                     .flex()
@@ -1133,12 +1162,12 @@ impl TerminalView {
                     .rounded_md()
                     .p(px(2.))
                     .border_color(rgb(if selected {
-                        0x89_b4_fa
+                        colors.accent
                     } else {
-                        0x45_47_5a
+                        colors.border
                     }))
                     .child(editor)
-                    .child(div().text_color(rgb(0xa6_ad_c8)).child("px"))
+                    .child(div().text_color(rgb(colors.muted)).child("px"))
                     .child(trigger),
             )
             .children(
@@ -1150,7 +1179,7 @@ impl TerminalView {
             .children(entry.value().is_none().then(|| {
                 div()
                     .text_size(panel.interface.pixels() - px(2.))
-                    .text_color(rgb(0xf3_8b_a8))
+                    .text_color(rgb(colors.error))
                     .child("Enter a whole number from 8 to 36.")
             }))
     }
@@ -1161,6 +1190,7 @@ impl TerminalView {
         index: usize,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let colors = ui_colors(cx);
         let row_height = panel.interface.pixels() + px(10.);
         div()
             .id("settings-options")
@@ -1172,18 +1202,23 @@ impl TerminalView {
             .flex_shrink_0()
             .overflow_y_scroll()
             .track_scroll(&panel.menu_scroll)
-            .bg(rgb(0x1e_1e_2e))
+            .bg(rgb(colors.background))
             .rounded_md()
             .border_1()
-            .border_color(rgb(0x45_47_5a))
+            .border_color(rgb(colors.border))
             .children((0..panel.option_count(field)).map(|i| {
                 button(
+                    cx,
                     ("settings-option", i),
                     Self::option_label(panel, field, i),
                 )
                 .w_full()
                 .h(row_height)
-                .bg(rgb(if i == index { 0x45_56_78 } else { 0x1e_1e_2e }))
+                .bg(rgb(if i == index {
+                    colors.selected
+                } else {
+                    colors.background
+                }))
                 .on_click(cx.listener(
                     move |view, _, _, cx| {
                         view.choose_option(field, i, cx);
@@ -1194,10 +1229,11 @@ impl TerminalView {
 }
 
 pub(super) fn button(
+    cx: &gpui::App,
     id: impl Into<gpui::ElementId>,
     label: impl IntoElement,
 ) -> gpui::Stateful<Div> {
-    button_with_hover(id, label, 0x45_47_5a)
+    button_with_hover(id, label, ui_colors(cx).hover)
 }
 
 fn button_with_hover(

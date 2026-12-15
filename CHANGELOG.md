@@ -45,6 +45,8 @@ and this project adheres to
   desktop entry, and the Windows executable.
 - Select characters or whole lines in terminal copy mode with Ctrl+Shift+X and
   copy them with Ctrl+Shift+C.
+- Choose Light, Dark or Follow System in Settings. Themes apply to the interface
+  and terminal palettes, including project colors.
 
 ### Changed
 
