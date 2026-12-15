@@ -95,6 +95,9 @@ impl TerminalWindow {
                 .is_some_and(|id| self.open_transcript(id).is_some()),
             Action::NextTerminal => self.tabs.adjacent(true).is_some(),
             Action::PreviousTerminal => self.tabs.adjacent(false).is_some(),
+            Action::PreviousOpenTerminal => {
+                self.previous_open_terminal().is_some()
+            }
             Action::HidePane => self.tabs.entries().len() > 1,
             Action::CopySelection => active.is_some_and(|tab| {
                 tab.view.read(cx).copy_selection_available()
@@ -109,6 +112,10 @@ impl TerminalWindow {
             Action::CloseTerminal => active.is_some(),
             _ => true,
         }
+    }
+
+    fn previous_open_terminal(&self) -> Option<usize> {
+        self.recent.previous_open(self.tabs.active_id()?)
     }
 
     fn matching_actions(
@@ -153,6 +160,11 @@ impl TerminalWindow {
                 if let Some(id) =
                     self.tabs.adjacent(action == Action::NextTerminal)
                 {
+                    self.select_tab(id, window, cx);
+                }
+            }
+            Action::PreviousOpenTerminal => {
+                if let Some(id) = self.previous_open_terminal() {
                     self.select_tab(id, window, cx);
                 }
             }

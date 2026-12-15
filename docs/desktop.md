@@ -70,6 +70,7 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
 | Ctrl+, | Find open terminals or reopen one from History |
+| Ctrl+Alt+, | Toggle between the two most recently focused open terminals |
 | Ctrl+Alt+P | Navigate the project sidebar with the keyboard |
 | Ctrl+Alt+B | Show or hide the project sidebar |
 | Ctrl+Alt+L | Choose a pane layout |
@@ -137,10 +138,17 @@ shows readable results with the exit status and wall time when available.
 the result of sending it input. Wall time is the duration recorded for
 the tool, such as a wait for terminal output.
 
-For recorded JSON output, press R on the selected activity or click
-**Raw JSON** to see the result metadata and tool input. Press R again or
-click **Readable output** to switch back. Copy includes the displayed
-details while the row is expanded. Long details are shown as previews.
+Claude Code Edit cards show the project-relative path when available and
+a diff. Bash cards show the command description when recorded and the
+command itself.
+
+Press R on the selected activity to inspect the recorded tool input and
+result. When expanded, supported rows show a **Raw details** button for
+Claude Code Edit and Bash or **Raw JSON** for decoded JSON output. Press
+R again or select **Readable output** to switch back. Copy includes the
+displayed details while the row is expanded. Long details are shown as
+previews.
+
 The activity comes from the current session's log.
 Agent messages and activity appear in left-aligned bubbles. Your messages
 appear in right-aligned bubbles. Command rows show the command and recorded
@@ -179,6 +187,9 @@ terminal label. Use Up and Down to select, Enter to switch, or Tab to
 place the selected terminal. Left and Right switch between Open and
 **History**. History keeps up to 50 closed terminals and can reopen their
 folders or resume saved conversations.
+
+Press Ctrl+Alt+Comma to switch directly to the previously focused open
+terminal. It brings a hidden terminal into view and skips closed entries.
 
 Use the sidebar’s **⋯** menu to show a running terminal to the right of or
 below the focused pane, or to replace that pane. You can also drag a live

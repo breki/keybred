@@ -64,6 +64,8 @@ and this project adheres to
   and deleted counts, added and removed lines, and separate push and pull
   counts. Show total open terminals and separate counts for Claude Code and
   Codex.
+- Switch between the two most recently focused open terminals with
+  Ctrl+Alt+Comma or Quick Actions.
 
 ### Changed
 
@@ -96,6 +98,9 @@ and this project adheres to
 - Show live transcript timestamps in local time. Present terminal tool output as
   readable text with status and recorded wall time, and make the tool input and
   raw JSON available on demand.
+- Show Claude Code Edit cards with file paths and compact diffs, and Bash cards
+  with descriptions, commands, and readable output. Keep raw tool details
+  available on demand and right-align transcript timestamps.
 
 ### Fixed
 

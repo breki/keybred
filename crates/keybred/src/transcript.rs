@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
-pub(crate) use activity::{ToolEvent, ToolResult};
+pub(crate) use activity::{ClaudeCall, ToolEvent, ToolResult};
 
 use crate::agent_session::{AgentSession, CodexReference};
 use crate::session::TabProgram;
@@ -502,17 +502,7 @@ fn decode_message(program: TabProgram, record: &Value) -> Option<Message> {
     };
     let mut blocks = match content {
         Value::String(text) => markdown::parse(text),
-        Value::Array(items) => items
-            .iter()
-            .flat_map(|item| {
-                if program == TabProgram::Claude
-                    && let Some(event) = ToolEvent::claude(item)
-                {
-                    return vec![Block::activity(event)];
-                }
-                content_blocks(item)
-            })
-            .collect(),
+        Value::Array(items) => structured_content(program, items, record),
         _ => Vec::new(),
     };
     if kind == "event_msg" && payload["type"] == "user_message" {
@@ -542,6 +532,36 @@ fn decode_message(program: TabProgram, record: &Value) -> Option<Message> {
         blocks,
         timestamp: None,
     })
+}
+
+fn structured_content(
+    program: TabProgram,
+    items: &[Value],
+    record: &Value,
+) -> Vec<Block> {
+    // Claude records this metadata at the message level, without a tool ID.
+    let metadata = if program == TabProgram::Claude
+        && items
+            .iter()
+            .filter(|item| item["type"] == "tool_result")
+            .count()
+            == 1
+    {
+        &record["toolUseResult"]
+    } else {
+        &Value::Null
+    };
+    items
+        .iter()
+        .flat_map(|item| {
+            if program == TabProgram::Claude
+                && let Some(event) = ToolEvent::claude(item, metadata)
+            {
+                return vec![Block::activity(event)];
+            }
+            content_blocks(item)
+        })
+        .collect()
 }
 
 fn generated_image(item: &Value) -> Option<Message> {

@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+mod edit;
 mod execution;
 
 const PREVIEW_BYTES: usize = 8 * 1024;
@@ -13,11 +14,17 @@ pub(crate) enum ToolEvent {
         title: String,
         input: String,
         command: Option<String>,
+        claude: Option<ClaudeCall>,
     },
     Result {
         id: String,
         result: ToolResult,
     },
+}
+
+pub(crate) enum ClaudeCall {
+    Bash,
+    Edit { file: String, changes: String },
 }
 
 pub(crate) struct ToolResult {
@@ -26,18 +33,46 @@ pub(crate) struct ToolResult {
     pub(crate) status: Option<String>,
     pub(crate) wall_time: Option<f64>,
     pub(crate) raw_json: Option<String>,
+    pub(crate) edit_patch: Option<String>,
 }
 
 impl ToolEvent {
-    pub(super) fn claude(item: &Value) -> Option<Self> {
+    pub(super) fn claude(item: &Value, metadata: &Value) -> Option<Self> {
         match item["type"].as_str()? {
-            "tool_use" => call(&item["id"], &item["name"], &item["input"]),
-            "tool_result" => result(
-                &item["tool_use_id"],
-                &item["content"],
-                item["is_error"] == true,
-                false,
-            ),
+            "tool_use" => {
+                let input = &item["input"];
+                let claude = match item["name"].as_str()? {
+                    "Bash" if input["command"].is_string() => {
+                        Some(ClaudeCall::Bash)
+                    }
+                    "Edit" => edit::call(input),
+                    _ => None,
+                };
+                call(&item["id"], &item["name"], input, claude)
+            }
+            "tool_result" => {
+                let value = &item["content"];
+                let interrupted = metadata["interrupted"] == true;
+                let id = item["tool_use_id"].as_str()?.to_owned();
+                let mut result = result(
+                    value,
+                    item["is_error"] == true || interrupted,
+                    false,
+                );
+                result.wall_time = metadata["durationMs"]
+                    .as_f64()
+                    .filter(|ms| *ms >= 0. && ms.is_finite())
+                    .map(|ms| ms / 1_000.);
+                result.edit_patch = edit::recorded_patch(metadata);
+                if value.is_array() {
+                    result.raw_json =
+                        Some(preview(&value_text(value), PREVIEW_BYTES));
+                }
+                if interrupted {
+                    result.status = Some("Interrupted".into());
+                }
+                Some(Self::Result { id, result })
+            }
             _ => None,
         }
     }
@@ -45,10 +80,10 @@ impl ToolEvent {
     pub(super) fn codex(item: &Value) -> Option<Self> {
         match item["type"].as_str()? {
             "function_call" => {
-                call(&item["call_id"], &item["name"], &item["arguments"])
+                call(&item["call_id"], &item["name"], &item["arguments"], None)
             }
             "custom_tool_call" => {
-                call(&item["call_id"], &item["name"], &item["input"])
+                call(&item["call_id"], &item["name"], &item["input"], None)
             }
             "function_call_output" | "custom_tool_call_output" => {
                 let output = &item["output"];
@@ -57,19 +92,26 @@ impl ToolEvent {
                     || output["exit_code"]
                         .as_i64()
                         .is_some_and(|code| code != 0);
-                result(
-                    &item["call_id"],
-                    output,
-                    failed,
-                    item["type"] == "custom_tool_call_output",
-                )
+                Some(Self::Result {
+                    id: item["call_id"].as_str()?.to_owned(),
+                    result: result(
+                        output,
+                        failed,
+                        item["type"] == "custom_tool_call_output",
+                    ),
+                })
             }
             _ => None,
         }
     }
 }
 
-fn call(id: &Value, name: &Value, input: &Value) -> Option<ToolEvent> {
+fn call(
+    id: &Value,
+    name: &Value,
+    input: &Value,
+    claude: Option<ClaudeCall>,
+) -> Option<ToolEvent> {
     let name = name.as_str()?;
     let command = execution::command(name, input)
         .filter(|command| !command.trim().is_empty())
@@ -87,20 +129,24 @@ fn call(id: &Value, name: &Value, input: &Value) -> Option<ToolEvent> {
         "resume_agent" => "Resume subagent",
         name => name,
     };
+    let title = match (&claude, input["description"].as_str()) {
+        (Some(ClaudeCall::Bash), Some(description))
+            if !description.trim().is_empty() =>
+        {
+            format!("{title} · {}", description.trim())
+        }
+        _ => title.to_owned(),
+    };
     Some(ToolEvent::Call {
         id: id.as_str()?.to_owned(),
-        title: preview(title.lines().next().unwrap_or(title), 120),
+        title: preview(title.lines().next().unwrap_or(&title), 120),
         input: preview(&value_text(input), PREVIEW_BYTES),
         command,
+        claude,
     })
 }
 
-fn result(
-    id: &Value,
-    value: &Value,
-    failed: bool,
-    decode_execution: bool,
-) -> Option<ToolEvent> {
+fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
     let text = if let Some(items) = value.as_array() {
         items
             .iter()
@@ -127,16 +173,14 @@ fn result(
                 execution.raw_json,
             )
         });
-    Some(ToolEvent::Result {
-        id: id.as_str()?.to_owned(),
-        result: ToolResult {
-            output: preview(&text, PREVIEW_BYTES),
-            failed,
-            status,
-            wall_time,
-            raw_json: raw_json.map(|json| preview(&json, PREVIEW_BYTES)),
-        },
-    })
+    ToolResult {
+        output: preview(&text, PREVIEW_BYTES),
+        failed,
+        status,
+        wall_time,
+        raw_json: raw_json.map(|json| preview(&json, PREVIEW_BYTES)),
+        edit_patch: None,
+    }
 }
 
 fn result_block(item: &Value) -> String {

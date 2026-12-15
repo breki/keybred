@@ -66,3 +66,7 @@
 - [x] Show the total number of open terminals in the status bar, with
   separate counts for Claude Code and Codex terminals. Include terminals
   that are open but hidden from the current pane layout.
+- [x] Right-align each live transcript timestamp within its block.
+- [x] Add an action and keyboard shortcut to switch to the previously
+  focused open terminal. Repeating the shortcut toggles between the two
+  most recently used terminals.

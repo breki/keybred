@@ -488,6 +488,57 @@ fn codex_reads_subagent_calls_and_results() {
 }
 
 #[test]
+fn claude_bash_uses_its_description_and_recorded_duration() {
+    let call = json!({"type":"assistant","message":{"content":[{
+        "type":"tool_use","id":"bash_1","name":"Bash","input":{
+            "command":"printf done","description":"Run quick checks",
+            "timeout":600_000
+        }
+    }]}});
+    let result = json!({"type":"user","toolUseResult":{"durationMs":125},
+        "message":{"content":[{
+            "type":"tool_result","tool_use_id":"bash_1","content":"done"
+        }]}
+    });
+    let call = message(TabProgram::Claude, &call).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { title, command, .. })
+            if title == "Run command · Run quick checks"
+                && command.as_deref() == Some("printf done")
+    ));
+    let result = message(TabProgram::Claude, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.wall_time == Some(0.125) && result.output == "done"
+    ));
+}
+
+#[test]
+fn claude_edit_keeps_recorded_hunks() {
+    let result = json!({
+        "type":"user",
+        "toolUseResult":{"structuredPatch":[
+            {"lines":[" context","-old","+new"]},
+            {"lines":["+added elsewhere"]}
+        ]},
+        "message":{"content":[{
+            "type":"tool_result","tool_use_id":"edit_1",
+            "content":[{"type":"text","text":"File updated."}]
+        }]}
+    });
+    let result = message(TabProgram::Claude, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.edit_patch.as_deref()
+                == Some(" context\n-old\n+new\n…\n+added elsewhere")
+                && result.raw_json.as_deref().is_some_and(|raw| raw.starts_with("[{"))
+    ));
+}
+
+#[test]
 fn claude_follows_text_and_trackable_calls_in_content_order() {
     let record = json!({"type":"assistant","message":{"content":[
         {"type":"text","text":"Checking"},

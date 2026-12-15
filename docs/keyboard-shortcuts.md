@@ -13,10 +13,12 @@ actions and does not reserve unrelated terminal keys.
 | Open the new-tab project picker | Ctrl+Shift+T | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
+| Switch to previous open terminal | Ctrl+Alt+, | |
 | Close terminal tab | Ctrl+Shift+W | CloseActiveTab |
 | Confirm quitting Keybred | Ctrl+Shift+Q | |
 
-Keybred uses its own bindings for these tab actions.
+Keybred uses its own bindings for these tab actions. Ctrl+Alt+, pairs
+with Ctrl+, for Recent terminals.
 
 The [PyCharm keymap snapshot](reference/pycharm-keymap.tsv) records the
 active Linux scheme, **Visual Studio copy**, and the two layers it

@@ -114,6 +114,13 @@ impl RecentTerminals {
         &self.0
     }
 
+    pub(crate) fn previous_open(&self, active: usize) -> Option<usize> {
+        self.0.iter().find_map(|entry| match entry {
+            RecentTerminal::Open(id) if *id != active => Some(*id),
+            _ => None,
+        })
+    }
+
     pub(crate) fn visit(&mut self, id: usize) {
         self.0.retain(|entry| *entry != RecentTerminal::Open(id));
         self.0.insert(0, RecentTerminal::Open(id));
@@ -391,6 +398,20 @@ mod tests {
             recent.save(&[20, 50]),
             vec![Open(1), Closed(folder), Open(0)]
         );
+    }
+
+    #[test]
+    fn previous_open_terminal_tracks_focus_and_skips_closed_history() {
+        let mut recent = RecentTerminals::default();
+        recent.visit(1);
+        assert_eq!(recent.previous_open(1), None);
+        recent.visit(3);
+        recent.visit(2);
+        assert_eq!(recent.previous_open(2), Some(3));
+        recent.visit(3);
+        assert_eq!(recent.previous_open(3), Some(2));
+        recent.close(2, TabLocation::default());
+        assert_eq!(recent.previous_open(3), Some(1));
     }
 
     #[test]

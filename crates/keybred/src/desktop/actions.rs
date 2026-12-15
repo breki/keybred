@@ -12,6 +12,7 @@ pub(super) enum Action {
     RecentSessions,
     NextTerminal,
     PreviousTerminal,
+    PreviousOpenTerminal,
     CloseTerminal,
     Settings,
     ProjectSettings,
@@ -34,6 +35,7 @@ impl Action {
         Self::RecentSessions,
         Self::NextTerminal,
         Self::PreviousTerminal,
+        Self::PreviousOpenTerminal,
         Self::CloseTerminal,
         Self::Settings,
         Self::ProjectSettings,
@@ -60,6 +62,9 @@ impl Action {
             Self::NextTerminal => ("Next terminal tab", "Ctrl+Tab"),
             Self::PreviousTerminal => {
                 ("Previous terminal tab", "Ctrl+Shift+Tab")
+            }
+            Self::PreviousOpenTerminal => {
+                ("Switch to previous open terminal", "Ctrl+Alt+,")
             }
             Self::CloseTerminal => ("End active terminal", "Ctrl+Shift+W"),
             Self::Settings => ("Terminal settings", "Ctrl+Alt+S"),
@@ -97,7 +102,9 @@ impl Action {
             Self::Layout => Some(icons::LAYOUT),
             Self::Transcript | Self::FocusTranscript => Some(icons::TRANSCRIPT),
             Self::HidePane => Some(icons::HIDE_PANE),
-            Self::RecentTerminals | Self::RecentSessions => Some(icons::RECENT),
+            Self::RecentTerminals
+            | Self::RecentSessions
+            | Self::PreviousOpenTerminal => Some(icons::RECENT),
             _ => None,
         }
     }
@@ -156,6 +163,15 @@ mod tests {
             !Action::QuickActions
                 .matches(&Keystroke::parse("ctrl-alt-shift-a").unwrap())
         );
+    }
+
+    #[test]
+    fn previous_open_terminal_shortcut_is_searchable() {
+        let key = Keystroke::parse("ctrl-alt-comma").unwrap();
+        assert!(Action::SEARCHABLE.iter().any(|action| {
+            action.matches(&key)
+                && action.matches_query("previous open terminal")
+        }));
     }
 
     #[test]
