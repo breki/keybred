@@ -60,6 +60,8 @@ processes. Input messages may be up to one MiB.
 | Shift+End | Return to live output |
 | Ctrl+Shift+X | Enter terminal copy mode |
 | Ctrl+Shift+V | Paste from the clipboard |
+| Ctrl+Alt+V | Toggle the active agent terminal’s live transcript |
+| Ctrl+Alt+F | Switch focus between the terminal and its open transcript |
 | Ctrl+Alt+S | Open terminal settings |
 | Ctrl+Alt+Shift+S | Open the active project's appearance settings |
 | Ctrl+Shift+T / + button | Open the project picker for a new tab |
@@ -89,6 +91,31 @@ Open the Theme dropdown with Space, then choose **Light**, **Dark**, or
 terminal palettes, including any project tint. Once the dropdown closes,
 press Enter to save or Escape to restore the saved theme.
 Follow System is the default and updates when the desktop theme changes.
+
+### Live transcripts
+
+Open **Live transcript** in a Claude Code or Codex pane header, or press
+Ctrl+Alt+V. The read-only view follows messages written to that terminal's
+local session log. Use **Switch split** or O while the transcript is
+focused to place it to the right of or below the terminal. The workspace
+remembers which transcripts were open and their split directions.
+
+The transcript scrolls to new messages by default. Scroll or select a
+block to pause automatic scrolling while messages keep arriving. With the
+transcript focused, press F or click **Follow** to resume and clear the
+selection.
+Use Up and Down to select a block, Shift+Up or Shift+Down to extend,
+and Ctrl+A to select the whole transcript. Ctrl+Shift+C copies the
+selected blocks. Ctrl+Shift+M copies whole messages that intersect the
+selection, including speaker names. Both copy plain text with labels for
+images. Escape or Tab returns to the terminal.
+
+The view shows messages as the agent writes them to disk. It renders
+Markdown and embedded PNG, JPEG, and WebP images. On Unix, relative image
+paths can also resolve inside the terminal's launch folder. External
+images stay as labels.
+
+### Navigating the workspace
 
 The **Projects** sidebar lists projects with open terminals first, then
 saved projects with no open terminals. Collapse a project to hide its

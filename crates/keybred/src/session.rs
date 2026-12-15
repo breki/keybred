@@ -8,7 +8,7 @@ use std::thread;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 
-use crate::agent_session::{AgentSession, AgentTracking};
+use crate::agent_session::{AgentSession, AgentSessionProbe, AgentTracking};
 use crate::terminal::MIN_PTY_COLUMNS;
 
 /// Output delivered from a PTY reader to the application.
@@ -243,6 +243,10 @@ impl Session {
 
     pub(crate) fn agent_session(&self) -> Option<AgentSession> {
         self.agent.as_ref().map(AgentTracking::session)
+    }
+
+    pub(crate) fn agent_session_probe(&self) -> Option<AgentSessionProbe> {
+        self.agent.as_ref().map(AgentTracking::probe)
     }
 
     pub(crate) fn agent_program(&self) -> Option<TabProgram> {

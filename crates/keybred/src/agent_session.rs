@@ -180,6 +180,23 @@ pub(crate) struct AgentTracking {
     launch: AgentSession,
 }
 
+pub(crate) struct AgentSessionProbe {
+    path: PathBuf,
+    launch: AgentSession,
+}
+
+impl AgentSessionProbe {
+    pub(crate) fn read(&self) -> AgentSession {
+        let recorded = fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|contents| Uuid::parse_str(&contents).ok());
+        AgentSession {
+            id: recorded.or(self.launch.id),
+            ..self.launch
+        }
+    }
+}
+
 impl AgentTracking {
     pub(crate) fn new(
         program: TabProgram,
@@ -235,13 +252,13 @@ impl AgentTracking {
     }
 
     pub(crate) fn session(&self) -> AgentSession {
-        let recorded =
-            fs::read_to_string(self.directory.path().join(SESSION_FILE))
-                .ok()
-                .and_then(|contents| Uuid::parse_str(&contents).ok());
-        AgentSession {
-            id: recorded.or(self.launch.id),
-            ..self.launch
+        self.probe().read()
+    }
+
+    pub(crate) fn probe(&self) -> AgentSessionProbe {
+        AgentSessionProbe {
+            path: self.directory.path().join(SESSION_FILE),
+            launch: self.launch,
         }
     }
 

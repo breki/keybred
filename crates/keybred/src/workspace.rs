@@ -1,6 +1,6 @@
 //! The tabs, folders and recent terminals saved with the workspace.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::agent_session::AgentSession;
-use crate::pane_layout::Pane;
+use crate::pane_layout::{Axis, Pane};
 use crate::preferences::write_config;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -37,6 +37,8 @@ pub(crate) struct Workspace {
     pub(crate) layout: Option<Pane>,
     #[serde(default, skip_serializing_if = "SidebarState::is_default")]
     pub(crate) sidebar: SidebarState,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) transcripts: BTreeMap<usize, Axis>, // Saved tab indices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) recent: Vec<RecentTerminal>,
 }
@@ -204,6 +206,7 @@ mod tests {
         let current = std::env::current_dir().unwrap();
         let workspace = Workspace {
             active: 1,
+            transcripts: BTreeMap::from([(1, Axis::Vertical)]),
             recent: Vec::new(),
             layout: Some(Pane::split(
                 crate::pane_layout::Axis::Horizontal,
@@ -279,6 +282,7 @@ mod tests {
         let workspace = Workspace {
             tabs,
             active: 2,
+            transcripts: BTreeMap::new(),
             recent: Vec::new(),
             layout: None,
             sidebar: SidebarState::default(),

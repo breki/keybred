@@ -8,6 +8,7 @@ mod projects;
 pub mod session;
 mod session_catalog;
 pub mod terminal;
+mod transcript;
 mod workspace;
 
 #[doc(hidden)]

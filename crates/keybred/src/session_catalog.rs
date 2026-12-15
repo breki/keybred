@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::agent_session::codex_home;
+use crate::agent_session::{AgentSession, codex_home};
 use crate::session::TabProgram;
 
 const MAX_RECORD: u64 = 8 * 1024 * 1024;
@@ -57,13 +57,52 @@ struct Cached {
 type Cache = BTreeMap<PathBuf, Cached>;
 
 pub(crate) fn scan(cache_path: Option<&Path>) -> Vec<SessionSummary> {
-    let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
+    scan_roots(
+        codex_home().as_deref(),
+        claude_home().as_deref(),
+        cache_path,
+    )
+}
+
+fn claude_home() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
             Some(PathBuf::from(std::env::var_os(home)?).join(".claude"))
-        });
-    scan_roots(codex_home().as_deref(), claude.as_deref(), cache_path)
+        })
+}
+
+pub(crate) fn transcript_path(agent: AgentSession) -> Option<PathBuf> {
+    let id = agent.id?;
+    let (home, roots) = match agent.program {
+        TabProgram::Codex => {
+            (codex_home()?, &["sessions", "archived_sessions"][..])
+        }
+        TabProgram::Claude => (claude_home()?, &["projects"][..]),
+        TabProgram::Shell => return None,
+    };
+    let claude_name = format!("{id}.jsonl");
+    let codex_suffix = format!("-{claude_name}");
+    for root in roots {
+        if let Some(path) =
+            files(&home.join(root)).into_iter().rev().find(|path| {
+                path.file_name().and_then(|name| name.to_str()).is_some_and(
+                    |name| {
+                        if agent.program == TabProgram::Claude {
+                            name == claude_name
+                        } else {
+                            name.starts_with("rollout-")
+                                && name.ends_with(&codex_suffix)
+                        }
+                    },
+                )
+            })
+        {
+            return Some(path);
+        }
+    }
+    None
 }
 
 fn scan_roots(

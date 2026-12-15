@@ -291,7 +291,7 @@ impl TerminalWindow {
                 }),
             )
             .child(self.pane_header(id, tab, cx))
-            .child(tab.view.clone())
+            .child(self.render_pane_content(id, tab, cx))
             .children(
                 cx.has_active_drag()
                     .then(|| Self::drop_zone(id, Placement::Right, cx)),
@@ -301,6 +301,35 @@ impl TerminalWindow {
                     .then(|| Self::drop_zone(id, Placement::Below, cx)),
             )
             .into_any_element()
+    }
+
+    fn render_pane_content(
+        &self,
+        id: usize,
+        tab: &Tab,
+        cx: &Context<Self>,
+    ) -> Div {
+        let terminal = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(tab.view.clone());
+        let content = div().flex().flex_1().min_w_0().min_h_0().child(terminal);
+        let Some(live) = self.live_views.get(&id) else {
+            return content;
+        };
+        let vertical = live.axis == Axis::Vertical;
+        content.when(vertical, Styled::flex_col).child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .when_else(vertical, Styled::border_t_1, Styled::border_l_1)
+                .border_color(rgb(ui_colors(cx).border))
+                .child(live.render()),
+        )
     }
 
     fn pane_header(&self, id: usize, tab: &Tab, cx: &Context<Self>) -> Div {
@@ -326,6 +355,18 @@ impl TerminalWindow {
                     .child(format!("{} ·", project_name(root)))
             }))
             .child(div().min_w_0().flex_1().truncate().child(name))
+            .children((tab.program != TabProgram::Shell).then(|| {
+                let label = if self.live_views.contains_key(&id) {
+                    "Hide transcript"
+                } else {
+                    "Live transcript"
+                };
+                settings::button(cx, ("toggle-transcript", id), label).on_click(
+                    cx.listener(move |view, _, window, cx| {
+                        view.toggle_live_view(id, window, cx);
+                    }),
+                )
+            }))
             .children((self.tabs.entries().len() > 1).then(|| {
                 settings::button(cx, ("hide-pane", id), "Hide").on_click(
                     cx.listener(move |view, _, window, cx| {

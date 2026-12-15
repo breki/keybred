@@ -1,0 +1,454 @@
+use super::*;
+use serde_json::json;
+use std::fmt::Write as _;
+use std::io::Write;
+
+#[test]
+fn follows_complete_records_and_resets_after_truncation() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    let first = json!({
+        "type":"user",
+        "message":{"role":"user","content":"First paragraph\n\nSecond paragraph"}
+    });
+    write!(file, "{first}").unwrap();
+    let update = reader.read(file.path(), TabProgram::Claude).unwrap();
+    assert!(update.messages.is_empty());
+    writeln!(file).unwrap();
+    let update = reader.read(file.path(), TabProgram::Claude).unwrap();
+    assert_eq!(update.messages[0].blocks.len(), 2);
+    assert!(
+        reader
+            .read(file.path(), TabProgram::Claude)
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+
+    file.as_file_mut().set_len(0).unwrap();
+    let update = reader.read(file.path(), TabProgram::Claude).unwrap();
+    assert!(update.reset);
+    assert!(update.messages.is_empty());
+}
+
+#[test]
+fn log_rewrites_at_or_above_the_old_length_restart_from_the_beginning() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    for (index, text) in ["First reply", "Other reply", "A longer replacement"]
+        .into_iter()
+        .enumerate()
+    {
+        let record = json!({"type":"assistant","message":{"content":text}});
+        std::fs::write(file.path(), format!("{record}\n")).unwrap();
+        let update = reader.read(file.path(), TabProgram::Claude).unwrap();
+        assert_eq!(update.reset, index > 0);
+        assert_eq!(update.messages[0].blocks[0].text, text);
+    }
+}
+
+#[test]
+fn codex_skips_injected_context_and_duplicate_assistant_events() {
+    let prompt = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"UserMessage","content":[{"type":"text","text":"Hello"}]
+        }}
+    });
+    let context = json!({
+        "type":"response_item","payload":{"type":"message",
+            "role":"user","content":[{"type":"input_text","text":"Injected context"}]
+        }
+    });
+    let response = json!({
+        "type":"response_item","payload":{"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"**Answer**"}]
+        }
+    });
+    assert_eq!(
+        message(TabProgram::Codex, &prompt).unwrap().role,
+        Role::User
+    );
+    assert!(message(TabProgram::Codex, &context).is_none());
+    let duplicate = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"AgentMessage","content":[{"type":"Text","text":"Answer"}]
+        }}
+    });
+    let mut reader = LogReader::default();
+    assert!(!reader.duplicate_message(
+        &response,
+        &message(TabProgram::Codex, &response).unwrap(),
+    ));
+    assert!(reader.duplicate_message(
+        &duplicate,
+        &message(TabProgram::Codex, &duplicate).unwrap(),
+    ));
+    let response = message(TabProgram::Codex, &response).unwrap();
+    assert_eq!(response.role, Role::Assistant);
+    assert_eq!(response.blocks[0].text, "Answer");
+    assert_eq!(response.blocks[0].highlights.len(), 1);
+}
+
+#[test]
+fn markdown_preserves_block_boundaries_and_inline_style() {
+    let blocks =
+        markdown::parse("# Heading\n\n> A *quote*\n\n```rust\nlet x = 1;\n```");
+    assert_eq!(blocks[0].kind, BlockKind::Heading);
+    assert_eq!(blocks[1].kind, BlockKind::Quote);
+    assert_eq!(blocks[1].text, "A quote");
+    assert!(blocks[1].highlights[0].1.italic);
+    assert_eq!(blocks[2].kind, BlockKind::Code);
+    assert_eq!(blocks[2].text, "let x = 1;\n");
+}
+
+#[test]
+fn images_load_from_embedded_data_and_the_working_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let bytes = include_bytes!("../../assets/keybred.png");
+    std::fs::write(directory.path().join("example.png"), bytes).unwrap();
+    let embedded = format!("data:image/png;base64,{}", STANDARD.encode(bytes));
+    assert!(
+        load_image(
+            &embedded,
+            directory.path(),
+            MAX_TRANSCRIPT_IMAGE_PIXELS,
+            MAX_TRANSCRIPT_IMAGE_BYTES
+        )
+        .is_some()
+    );
+    #[cfg(unix)]
+    assert!(
+        load_image(
+            "example.png",
+            directory.path(),
+            MAX_TRANSCRIPT_IMAGE_PIXELS,
+            MAX_TRANSCRIPT_IMAGE_BYTES,
+        )
+        .is_some()
+    );
+    assert!(
+        load_image(
+            "example.png",
+            directory.path(),
+            1,
+            MAX_TRANSCRIPT_IMAGE_BYTES
+        )
+        .is_none()
+    );
+    assert!(
+        load_image(
+            "example.png",
+            directory.path(),
+            MAX_TRANSCRIPT_IMAGE_PIXELS,
+            1
+        )
+        .is_none()
+    );
+    assert!(
+        load_image(
+            "https://example.test/a.png",
+            directory.path(),
+            MAX_TRANSCRIPT_IMAGE_PIXELS,
+            MAX_TRANSCRIPT_IMAGE_BYTES,
+        )
+        .is_none()
+    );
+    let elsewhere = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(elsewhere.path(), bytes).unwrap();
+    assert!(
+        load_image(
+            elsewhere.path().to_str().unwrap(),
+            directory.path(),
+            MAX_TRANSCRIPT_IMAGE_PIXELS,
+            MAX_TRANSCRIPT_IMAGE_BYTES,
+        )
+        .is_none()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn local_images_refuse_symlinks_and_parent_components() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("example.png");
+    std::fs::write(&file, include_bytes!("../../assets/keybred.png")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("alias"))
+        .unwrap();
+    std::os::unix::fs::symlink(&file, root.path().join("image.png")).unwrap();
+    std::fs::create_dir(root.path().join("nested")).unwrap();
+    std::fs::copy(&file, root.path().join("nested/example.png")).unwrap();
+    assert!(open_local_image(root.path(), "./nested/example.png").is_some());
+    assert!(
+        open_local_image(root.path(), "nested/../nested/example.png").is_none()
+    );
+    assert!(open_local_image(root.path(), "alias/example.png").is_none());
+    assert!(open_local_image(root.path(), "image.png").is_none());
+    assert!(open_local_image(root.path(), "nested").is_none());
+}
+
+#[test]
+fn codex_reads_legacy_assistant_replies_and_generated_images() {
+    let legacy = json!({
+        "type":"event_msg","payload":{"type":"agent_message","message":"Old reply"}
+    });
+    let reply = message(TabProgram::Codex, &legacy).unwrap();
+    assert_eq!(reply.role, Role::Assistant);
+    assert_eq!(reply.blocks[0].text, "Old reply");
+
+    let encoded = STANDARD.encode(include_bytes!("../../assets/keybred.png"));
+    let legacy = json!({
+        "type":"event_msg","payload":{"type":"image_generation_end","call_id":"image",
+            "status":"completed","result":encoded}
+    });
+    let current = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"Extension","kind":"image_gen.generation","id":"image",
+            "status":"completed","result":encoded
+        }}
+    });
+    let mut reader = LogReader::default();
+    for (record, duplicate) in [(&legacy, false), (&current, true)] {
+        let reply = message(TabProgram::Codex, record).unwrap();
+        assert_eq!(reply.key.as_deref(), Some("image"));
+        assert_eq!(reply.role, Role::Assistant);
+        assert_eq!(reader.duplicate_message(record, &reply), duplicate);
+        assert!(
+            load_image(
+                reply.blocks[0].image_target.as_deref().unwrap(),
+                Path::new("."),
+                MAX_TRANSCRIPT_IMAGE_PIXELS,
+                MAX_TRANSCRIPT_IMAGE_BYTES,
+            )
+            .is_some()
+        );
+    }
+    let saved = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"Extension","kind":"image_gen.generation","id":"saved",
+            "status":"completed","savedPath":"result.png"
+        }}
+    });
+    let saved = message(TabProgram::Codex, &saved).unwrap();
+    assert_eq!(saved.blocks[0].image_target.as_deref(), Some("result.png"));
+}
+
+#[test]
+fn codex_keeps_identical_messages_with_different_stable_ids() {
+    let raw = json!({"type":"response_item","payload":{
+        "type":"message","role":"assistant","id":"first",
+        "content":[{"type":"output_text","text":"Done"}]
+    }});
+    let complete = json!({"type":"event_msg","payload":{
+        "type":"item_completed","item":{"type":"AgentMessage","id":"second","content":[
+            {"type":"Text","text":"Done"}
+        ]}
+    }});
+    let mut reader = LogReader::default();
+    for record in [raw, complete] {
+        let reply = message(TabProgram::Codex, &record).unwrap();
+        assert!(!reader.duplicate_message(&record, &reply));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_log_resets_even_when_sampled_edges_are_unchanged() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("transcript.jsonl");
+    let replacement = root.path().join("replacement.jsonl");
+    let records = |text| {
+        let mut lines = String::new();
+        for body in ["First repeated prefix", text, "Last repeated suffix"] {
+            writeln!(
+                lines,
+                "{}",
+                json!({"type":"user","message":{"content":body}})
+            )
+            .unwrap();
+        }
+        lines
+    };
+    std::fs::write(&path, records("First middle")).unwrap();
+    let mut reader = LogReader::default();
+    let initial = reader.read(&path, TabProgram::Claude).unwrap();
+    assert_eq!(initial.messages[1].blocks[0].text, "First middle");
+    std::fs::write(&replacement, records("Other middle")).unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    let update = reader.read(&path, TabProgram::Claude).unwrap();
+    assert!(update.reset);
+    assert_eq!(update.messages[1].blocks[0].text, "Other middle");
+}
+
+#[test]
+fn codex_keeps_one_copy_when_both_prompt_events_are_logged() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    let legacy = json!({
+        "type":"event_msg","payload":{"type":"user_message","message":"Hello"}
+    });
+    let current = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"UserMessage","content":[{"type":"text","text":"Hello"}]
+        }}
+    });
+    writeln!(file, "{legacy}\n{current}\n{current}").unwrap();
+    let update = reader.read(file.path(), TabProgram::Codex).unwrap();
+    assert_eq!(update.messages.len(), 2);
+}
+
+#[test]
+fn watcher_keeps_messages_bound_to_the_current_session() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("first.jsonl");
+    let data = STANDARD.encode(include_bytes!("../../assets/keybred.png"));
+    let record = json!({
+        "type":"user",
+        "message":{"role":"user","id":"message","content":[
+            {"type":"text","text":"First session"},
+            {"type":"image","source":{"media_type":"image/png","data":data}}
+        ]}
+    });
+    std::fs::write(&path, format!("{record}\n")).unwrap();
+    let agent = AgentSession {
+        program: TabProgram::Claude,
+        id: Some(uuid::Uuid::new_v4()),
+    };
+    let mut watcher = TranscriptReader {
+        agent: Some(agent),
+        path: Some(path.clone()),
+        ..TranscriptReader::default()
+    };
+    let update = watcher.poll(Some(agent), None, root.path());
+    assert_eq!(update.status, Status::Following);
+    assert_eq!(update.messages[0].blocks[0].text, "First session");
+    assert!(update.messages[0].blocks[1].image.is_some());
+    assert!(watcher.image_bytes > 0);
+    assert!(!update.reset);
+    assert!(
+        watcher
+            .poll(Some(agent), None, root.path())
+            .messages
+            .is_empty()
+    );
+    std::fs::remove_file(path).unwrap();
+    let update = watcher.poll(Some(agent), None, root.path());
+    assert_eq!(update.status, Status::WaitingForLog);
+    assert!(update.reset);
+    assert_eq!(watcher.image_bytes, 0);
+    let update = watcher.poll(None, None, root.path());
+    assert_eq!(update.status, Status::WaitingForSession);
+    assert!(update.reset);
+}
+
+#[test]
+fn watcher_resolves_codex_identity_and_distinguishes_unreadable_logs() {
+    let id = uuid::Uuid::new_v4();
+    let agent = AgentSession {
+        program: TabProgram::Codex,
+        id: Some(id),
+    };
+    let hint =
+        CodexReference::from_title(format!("codex | {id}").as_bytes()).unwrap();
+    let mut watcher = TranscriptReader {
+        agent: Some(agent),
+        path: Some(PathBuf::from("invalid\0transcript")),
+        ..Default::default()
+    };
+    let status = watcher
+        .poll(Some(agent), Some((hint, false)), Path::new("."))
+        .status;
+    assert_eq!(status, Status::UnreadableLog);
+    let missing = AgentSession {
+        program: TabProgram::Shell,
+        id: Some(id),
+    };
+    let update = watcher.poll(Some(missing), None, Path::new("."));
+    assert!(update.reset);
+    assert_eq!(update.status, Status::WaitingForLog);
+}
+
+#[test]
+fn complete_backlog_spans_multiple_bounded_polls() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let record = json!({"type":"assistant","message":{"content":"Next"}});
+    for _ in 0..=MAX_RECORDS_PER_POLL {
+        writeln!(file, "{record}").unwrap();
+    }
+    let mut reader = LogReader::default();
+    let first = reader.read(file.path(), TabProgram::Claude).unwrap();
+    assert!(first.more);
+    assert_eq!(first.messages.len(), MAX_RECORDS_PER_POLL);
+    let last = reader.read(file.path(), TabProgram::Claude).unwrap();
+    assert!(!last.more);
+    assert_eq!(last.messages.len(), 1);
+}
+
+#[test]
+fn large_or_malformed_records_do_not_hide_later_messages() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    let oversized = usize::try_from(MAX_RECORD).unwrap() + 2;
+    file.write_all(&vec![b'x'; oversized]).unwrap();
+    let messages = reader
+        .read(file.path(), TabProgram::Claude)
+        .unwrap()
+        .messages;
+    assert!(messages.is_empty());
+    let record = json!({"type":"assistant","message":{"content":"Next"}});
+    writeln!(file, "\nnot-json\n{record}").unwrap();
+    let messages = reader
+        .read(file.path(), TabProgram::Claude)
+        .unwrap()
+        .messages;
+    assert_eq!(messages[0].blocks[0].text, "Next");
+}
+
+#[test]
+fn markdown_handles_lists_tables_and_inline_code() {
+    let blocks = markdown::parse(
+        "1. `Code`\n2. ~~Old~~ [new](https://example.test)\n\n| A | B |\n|---|---|\n| one | two |",
+    );
+    assert_eq!(blocks[0].text, "1. Code");
+    assert!(blocks[0].highlights[0].1.code);
+    assert_eq!(blocks[1].text, "2. Old new");
+    assert!(blocks[1].highlights[0].1.strike);
+    assert!(blocks[1].highlights[1].1.link);
+    assert_eq!(blocks[3].text, "one  │  two");
+}
+
+#[test]
+fn markdown_keeps_images_tasks_and_line_breaks_as_readable_blocks() {
+    let blocks = markdown::parse(
+        "- [x] Done\n\nOn the next  \nline.\n\n![Diagram](example.png)\n\n---",
+    );
+    assert_eq!(blocks[0].text, "• [x] Done");
+    assert_eq!(blocks[1].text, "On the next\nline.");
+    assert_eq!(blocks[2].kind, BlockKind::Image);
+    assert_eq!(blocks[2].text, "Diagram");
+    assert_eq!(blocks[2].image_target.as_deref(), Some("example.png"));
+    assert_eq!(blocks[3].text, "―――");
+}
+
+#[test]
+fn claude_ignores_tool_events_and_reads_embedded_images() {
+    let sidechain = json!({
+        "type":"user","isSidechain":true,"message":{"content":"Child prompt"}
+    });
+    assert!(message(TabProgram::Claude, &sidechain).is_none());
+    let record = json!({
+        "type":"user","message":{"id":"fixture","content":[
+            {"type":"tool_result","content":"Tool output"},
+            {"type":"image","source":{"media_type":"image/png","data":"AA=="}},
+            {"type":"image","source":{"url":"https://example.test/a.png"}}
+        ]}
+    });
+    let result = message(TabProgram::Claude, &record).unwrap();
+    assert_eq!(result.key.as_deref(), Some("fixture"));
+    assert_eq!(result.blocks.len(), 2);
+    assert_eq!(
+        result.blocks[0].image_target.as_deref(),
+        Some("data:image/png;base64,AA==")
+    );
+    assert_eq!(result.blocks[1].kind, BlockKind::Image);
+}

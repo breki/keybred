@@ -1,8 +1,10 @@
 //! Window chrome, tab selection, and ownership of live terminal views.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod live_view;
 mod panes;
 mod project_picker;
 mod quit;
@@ -37,6 +39,7 @@ use super::{
     TerminalEvent, TerminalView, WindowProfile, benchmark, chrome_button,
     native_edge, settings, titlebar, ui_colors,
 };
+use live_view::LiveView;
 use panes::PaneMenu;
 use project_picker::ProjectPicker;
 use quit::QuitDialog;
@@ -79,6 +82,7 @@ impl Tab {
 pub(super) struct TerminalWindow {
     tabs: Tabs<Tab>,
     layout: Pane,
+    live_views: BTreeMap<usize, LiveView>,
     sidebar: SidebarState,
     sidebar_selection: Option<usize>,
     sidebar_scroll: ScrollHandle,
@@ -155,6 +159,7 @@ impl TerminalWindow {
         for (id, tab) in tabs.entries() {
             Self::observe(*id, &tab.view, window, cx);
         }
+        let live_views = LiveView::restore(&initial.transcripts, &tabs, cx);
         cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.visit_active(cx);
@@ -182,6 +187,7 @@ impl TerminalWindow {
         Self {
             tabs,
             layout: initial.layout,
+            live_views,
             sidebar: initial.sidebar,
             sidebar_selection: None,
             sidebar_scroll: ScrollHandle::new(),
@@ -271,6 +277,13 @@ impl TerminalWindow {
                 ids.iter().position(|candidate| *candidate == id)
             }),
             sidebar: self.sidebar.clone(),
+            transcripts: ids
+                .iter()
+                .enumerate()
+                .filter_map(|(index, id)| {
+                    self.live_views.get(id).map(|view| (index, view.axis))
+                })
+                .collect(),
         }
         .save(&path)
     }
@@ -479,6 +492,9 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(view) = self.live_views.remove(&id) {
+            view.release_images(cx);
+        }
         let was_active = self.tabs.active_id() == Some(id);
         if let Some((_, tab)) =
             self.tabs.entries().iter().find(|(key, _)| *key == id)
@@ -572,6 +588,10 @@ impl TerminalWindow {
             return;
         }
         if self.sidebar_shortcut(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.live_view_shortcut(event, window, cx) {
             cx.stop_propagation();
             return;
         }

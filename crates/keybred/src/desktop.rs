@@ -3,6 +3,7 @@
 #![allow(clippy::cast_precision_loss)]
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,7 +36,7 @@ use self::window::TerminalWindow;
 use self::window_placement::WindowPlacement;
 use self::window_state::MIN_WINDOW_SIZE;
 use crate::agent_activity::{AgentActivity, Badge};
-use crate::pane_layout::Pane;
+use crate::pane_layout::{Axis, Pane};
 use crate::preferences::{
     DEFAULT_LINE_HEIGHT, InterfacePreferences, LineHeight, RowMetrics,
     TerminalPreferences, adjust_line_height, adjust_size,
@@ -214,6 +215,7 @@ struct InitialTabs {
     recent: RecentTerminals,
     layout: Pane,
     sidebar: SidebarState,
+    transcripts: BTreeMap<usize, Axis>,
 }
 
 impl InitialTabs {
@@ -224,6 +226,7 @@ impl InitialTabs {
             recent: RecentTerminals::restore(Vec::new(), &[Some(1)], 1),
             layout: Pane::Terminal(1),
             sidebar: SidebarState::default(),
+            transcripts: BTreeMap::new(),
         }
     }
 
@@ -306,6 +309,17 @@ impl InitialTabs {
                 recent,
                 layout,
                 sidebar: workspace.sidebar,
+                transcripts: workspace
+                    .transcripts
+                    .into_iter()
+                    .filter_map(|(index, axis)| {
+                        restored_ids
+                            .get(index)
+                            .copied()
+                            .flatten()
+                            .map(|id| (id, axis))
+                    })
+                    .collect(),
             })
         }
     }

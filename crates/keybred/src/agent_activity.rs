@@ -70,6 +70,12 @@ impl AgentActivity {
         })
     }
 
+    pub(crate) fn codex_hint(&self) -> Option<(CodexReference, bool)> {
+        self.status
+            .codex_reference
+            .map(|reference| (reference, self.status.codex_worked))
+    }
+
     pub(crate) fn visit(&mut self) {
         self.status.unread = false;
     }

@@ -12,9 +12,9 @@
 - [x] Add Light, Dark, and Follow System themes for the interface and
   terminal, including project color schemes. See
   [desktop controls](desktop.md#controls).
-- [ ] Add an optional live conversation view for Claude Code and Codex
-  sessions. Follow new entries in the session log and render Markdown and
-  available images inline. Keep the terminal available for interaction.
+- [x] Add an optional live conversation view for local Claude Code and
+  Codex sessions. Render Markdown and images, and support keyboard
+  navigation and copying. See [live transcripts](desktop.md#live-transcripts).
   [Remote SSH support](https://github.com/breki/keybred/issues/4) is tracked
   separately.
 - [ ] Make URLs in terminal output clickable and open them in the default
