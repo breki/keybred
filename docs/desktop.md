@@ -76,6 +76,7 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+W / Hide | Hide the focused pane and keep its terminal running |
 | Ctrl+Shift+W / × button | End a terminal |
 | Ctrl+Shift+Q | Open the quit confirmation |
+| Left-button drag | Select terminal text for copying with Ctrl+Shift+C |
 | Mouse wheel | Scroll history; send arrows in an alternate screen |
 
 In the quit dialog, Cancel is selected initially. Press Tab, then Enter
@@ -88,6 +89,10 @@ the terminal output. Ctrl+Shift+C copies to the system clipboard. Press
 Enter to open the web link under the copy cursor, or Escape to return
 control to the terminal program. Links can be visible URLs or labeled
 links emitted by CLI tools.
+
+You can also drag across terminal text with the left mouse button and
+press Ctrl+Shift+C to copy it. Click terminal text without modifiers to
+clear the selection. Ctrl+click opens a link.
 
 In **Quick Actions**, search by action name or shortcut, use Up and Down
 to select a result, and press Enter to run it. Hover over an action button
@@ -266,13 +271,14 @@ controls still needs verification.
 History shortcuts are forwarded in alternate-screen applications.
 The host leaves ordinary Ctrl+C, Ctrl+D, Ctrl+V and Tab available to the
 shell or TUI. OS window-management keys remain the way to close or switch
-the window. Mouse reporting, mouse selection and advanced keyboard protocols
-are not implemented yet; they need further compatibility work.
+the window. Mouse reporting and advanced keyboard protocols still need
+compatibility work.
 
 **Settings** has **Appearance** and **Interface** in the left sidebar.
 Choose a group there or press Alt+1 for Appearance or Alt+2 for Interface.
-Interface sets the font and text size for Keybred’s tabs, dialogs, and
-its own title bar. The default interface size is 16 px.
+Interface sets the font and text size for the app interface, including
+the title bar, status bar, dialogs, and transcript labels. The default
+interface size is 16 px.
 
 Appearance lists installed fixed-width terminal font families. The default
 is Fira Code at 20 pixels, with an installed monospace fallback if Fira

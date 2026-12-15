@@ -278,7 +278,6 @@ impl TerminalWindow {
     pub(super) fn render_recent(&self, cx: &Context<Self>) -> Option<Div> {
         let colors = ui_colors(cx);
         let dialog = self.recent_dialog.as_ref()?;
-        let text_size = self.interface_style(cx).pixels();
         Some(div()
             .absolute()
             .inset_0()
@@ -300,7 +299,7 @@ impl TerminalWindow {
                 .rounded_lg()
                 .bg(rgb(colors.panel))
                 .text_color(rgb(colors.foreground))
-                .child(div().text_size(text_size + px(4.)).child("Recent terminals"))
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Recent terminals"))
                 .child(Self::recent_filters(dialog, cx))
                 .child(div()
                     .id("recent-terminals")
@@ -321,7 +320,7 @@ impl TerminalWindow {
                         };
                         let entry = entry.clone();
                         Some(super::super::shortcut_tooltip(
-                            settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, text_size - px(2.), colors)),
+                            settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, colors)),
                             "Open terminal", "Enter when selected",
                         )
                             .w_full()
@@ -335,7 +334,7 @@ impl TerminalWindow {
                 .children(dialog.error.as_ref().map(|message| {
                     div().text_color(rgb(colors.error)).child(message.clone())
                 }))
-                .child(div().text_color(rgb(colors.muted)).text_size(text_size - px(2.))
+                .child(div().text_color(rgb(colors.muted))
                     .child("↑ ↓ Select · ← → Change view · Enter Open · Tab Place · Esc Close"))
             ))
     }
@@ -345,7 +344,6 @@ fn recent_row(
     location: &TabLocation,
     program: TabProgram,
     open: bool,
-    secondary_size: gpui::Pixels,
     colors: super::super::UiColors,
 ) -> Div {
     let name = project_name(
@@ -372,16 +370,9 @@ fn recent_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(secondary_size)
                         .text_color(rgb(colors.muted))
                         .child(location.directory.display().to_string()),
                 ),
         )
-        .child(
-            div()
-                .flex_none()
-                .text_size(secondary_size)
-                .text_color(rgb(color))
-                .child(state),
-        )
+        .child(div().flex_none().text_color(rgb(color)).child(state))
 }

@@ -516,7 +516,6 @@ impl TerminalWindow {
     ) -> Option<Div> {
         let colors = ui_colors(cx);
         let picker = self.project_picker.as_ref()?;
-        let text_size = self.interface_style(cx).pixels();
         let launch_directory = self.shell_directory.as_deref()?;
         let (title, placeholder) = match &picker.form {
             Form::Add => ("Add project".into(), "Folder path"),
@@ -550,7 +549,7 @@ impl TerminalWindow {
             .bg(rgb(colors.panel))
             .text_color(rgb(colors.foreground))
             .p(px(16.))
-            .child(div().text_size(text_size + px(4.)).child(title))
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
             .children(match &picker.form {
                 Form::Launch(root) => Some(
                     div().truncate().child(root.to_string_lossy().into_owned()),
@@ -570,11 +569,11 @@ impl TerminalWindow {
                     .child(input),
             )
             .child(match picker.form {
-                Form::Add => Self::add_project_controls(text_size, cx),
+                Form::Add => Self::add_project_controls(cx),
                 Form::Select => {
                     self.project_choices(picker, launch_directory, cx)
                 }
-                Form::Launch(_) => Self::launch_controls(picker, text_size, cx),
+                Form::Launch(_) => Self::launch_controls(picker, cx),
             })
             .children(picker.error.as_ref().map(|message| {
                 div().text_color(rgb(colors.error)).child(message.clone())
@@ -597,10 +596,7 @@ impl TerminalWindow {
         )
     }
 
-    fn add_project_controls(
-        text_size: gpui::Pixels,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn add_project_controls(cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
         div()
             .child(
@@ -643,33 +639,33 @@ impl TerminalWindow {
             )
             .child(
                 div()
-                    .text_size(text_size - px(2.))
                     .text_color(rgb(colors.muted))
                     .child("Enter to continue · Ctrl+O to browse"),
             )
     }
 
-    fn launch_controls(
-        picker: &ProjectPicker,
-        text_size: gpui::Pixels,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn launch_controls(picker: &ProjectPicker, cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
         div()
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children((!picker.worktrees.is_empty()).then(|| {
-                Self::worktree_choices(picker, cx)
-            }))
+            .children(
+                (!picker.worktrees.is_empty())
+                    .then(|| Self::worktree_choices(picker, cx)),
+            )
             .child(div().flex().flex_wrap().gap(px(6.)).children(
                 TabProgram::ALL.into_iter().enumerate().map(
                     |(index, program)| {
-                        super::super::shortcut_tooltip(settings::button(
-                            cx,
-                            ("tab-program", index),
+                        super::super::shortcut_tooltip(
+                            settings::button(
+                                cx,
+                                ("tab-program", index),
+                                program.label(),
+                            ),
                             program.label(),
-                        ), program.label(), "Up / Down to select")
+                            "Up / Down to select",
+                        )
                         .when(picker.selected == index, |button| {
                             button.bg(rgb(colors.hover))
                         })
@@ -691,26 +687,39 @@ impl TerminalWindow {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        settings::key_button(cx, "launch-browse", "Browse…", "Ctrl+O").on_click(
-                            cx.listener(|view, _, window, cx| {
+                        settings::key_button(
+                            cx,
+                            "launch-browse",
+                            "Browse…",
+                            "Ctrl+O",
+                        )
+                        .on_click(cx.listener(
+                            |view, _, window, cx| {
                                 view.browse_for_project(window, cx);
-                            }),
-                        ),
+                            },
+                        )),
                     )
                     .child(
-                        settings::key_button(cx, "launch-open", "Open tab", "Enter").on_click(
-                            cx.listener(|view, _, window, cx| {
+                        settings::key_button(
+                            cx,
+                            "launch-open",
+                            "Open tab",
+                            "Enter",
+                        )
+                        .on_click(cx.listener(
+                            |view, _, window, cx| {
                                 view.launch_project(window, cx);
-                            }),
-                        ),
+                            },
+                        )),
                     )
-                    .child(settings::key_button(cx, "launch-back", "Back", "Esc").on_click(
-                        cx.listener(|view, _, window, cx| {
-                            view.cancel_project_picker(window, cx);
-                        }),
-                    )),
+                    .child(
+                        settings::key_button(cx, "launch-back", "Back", "Esc")
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.cancel_project_picker(window, cx);
+                            })),
+                    ),
             )
-            .child(div().text_size(text_size - px(2.)).text_color(rgb(colors.muted)).child(
+            .child(div().text_color(rgb(colors.muted)).child(
                 "↑ ↓ to choose a program · Enter to open · Ctrl+O to browse",
             ))
     }
@@ -724,7 +733,6 @@ impl TerminalWindow {
             .gap_1()
             .child(
                 div()
-                    .text_sm()
                     .text_color(rgb(colors.muted))
                     .child("Worktrees · ← → to choose"),
             )
@@ -760,7 +768,6 @@ impl TerminalWindow {
                             .children(tree.branch.as_ref().map(|branch| {
                                 div()
                                     .truncate()
-                                    .text_sm()
                                     .text_color(rgb(colors.muted))
                                     .child(branch.clone())
                             }))
@@ -786,7 +793,6 @@ impl TerminalWindow {
         cx: &Context<Self>,
     ) -> Div {
         let colors = ui_colors(cx);
-        let secondary_size = self.interface_style(cx).pixels() - px(2.);
         div()
             .flex()
             .flex_col()
@@ -848,7 +854,6 @@ impl TerminalWindow {
                                 .children(path.map(|path| {
                                     div()
                                         .truncate()
-                                        .text_size(secondary_size)
                                         .text_color(rgb(colors.muted))
                                         .child(
                                             path.to_string_lossy().into_owned(),
@@ -864,7 +869,6 @@ impl TerminalWindow {
             )
             .child(
                 div()
-                    .text_size(secondary_size)
                     .text_color(rgb(colors.muted))
                     .child("↑ ↓ to select · Enter to open · Esc to cancel"),
             )

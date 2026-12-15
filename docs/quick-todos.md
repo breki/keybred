@@ -38,9 +38,9 @@
   keyboard. Include sidebar buttons, project headers, saved projects,
   terminal rows, and their action menus. Show visible keyboard focus
   and provide a shortcut to return focus to the terminal.
-- [ ] Add consistent icons to Settings and similar app actions. Keep
+- [x] Add consistent icons to Settings and similar app actions. Keep
   their text labels and shortcut tooltips.
-- [ ] Make the configured app font size consistent across the interface,
+- [x] Make the configured app font size consistent across the interface,
   including the title bar, status bar, and transcript labels such as
   **Result received** and **Input**. Use weight and color for emphasis.
 - [x] Make the Projects sidebar resizable from the keyboard and by
@@ -48,5 +48,9 @@
 - [x] Show session titles in the Projects sidebar when available. Keep
   the provider icon to identify Codex or Claude Code, and use a
   descriptive fallback for untitled sessions and shell terminals.
-- [ ] Let users select terminal text by dragging with the mouse and copy
+- [x] Let users select terminal text by dragging with the mouse and copy
   the selection with Ctrl+Shift+C.
+- [ ] Make the Open Tab dialog (Ctrl+Shift+T) resizable by keyboard
+  and mouse. Make every field, list, and action reachable and operable
+  with the keyboard across project selection and terminal launch.
+  Show a visible focus indicator.

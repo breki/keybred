@@ -2,6 +2,8 @@
 
 use gpui::Keystroke;
 
+use super::icons;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action {
     QuickActions,
@@ -20,6 +22,7 @@ pub(super) enum Action {
     Transcript,
     FocusTranscript,
     CopyMode,
+    CopySelection,
     Paste,
     Quit,
 }
@@ -41,6 +44,7 @@ impl Action {
         Self::Transcript,
         Self::FocusTranscript,
         Self::CopyMode,
+        Self::CopySelection,
         Self::Paste,
         Self::Quit,
     ];
@@ -73,6 +77,7 @@ impl Action {
                 ("Switch focus between terminal and transcript", "Ctrl+Alt+F")
             }
             Self::CopyMode => ("Enter terminal copy mode", "Ctrl+Shift+X"),
+            Self::CopySelection => ("Copy terminal selection", "Ctrl+Shift+C"),
             Self::Paste => ("Paste into terminal", "Ctrl+Shift+V"),
             Self::Quit => ("Quit Keybred", "Ctrl+Shift+Q"),
         }
@@ -84,6 +89,17 @@ impl Action {
 
     pub(super) fn shortcut(self) -> &'static str {
         self.details().1
+    }
+
+    pub(super) fn icon(self) -> Option<&'static str> {
+        match self {
+            Self::Settings | Self::ProjectSettings => Some(icons::SETTINGS),
+            Self::Layout => Some(icons::LAYOUT),
+            Self::Transcript | Self::FocusTranscript => Some(icons::TRANSCRIPT),
+            Self::HidePane => Some(icons::HIDE_PANE),
+            Self::RecentTerminals | Self::RecentSessions => Some(icons::RECENT),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
@@ -150,5 +166,17 @@ mod tests {
             !Action::RecentTerminals.matches_query("agent Ctrl+Alt+Shift+T")
         );
         assert!(Action::Layout.matches_query(" "));
+    }
+
+    #[test]
+    fn labeled_action_icons_are_embedded() {
+        use gpui::AssetSource as _;
+
+        assert_eq!(Action::Settings.icon(), Some(icons::SETTINGS));
+        for action in Action::SEARCHABLE {
+            if let Some(path) = action.icon() {
+                assert!(icons::Icons.load(path).unwrap().is_some(), "{path}");
+            }
+        }
     }
 }

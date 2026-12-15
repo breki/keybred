@@ -55,6 +55,7 @@ use crate::workspace::{
 };
 
 const RESIZE_BORDER: f32 = 6.;
+const TERMINAL_PADDING: f32 = 8.;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Appearance {
@@ -458,6 +459,7 @@ struct TerminalView {
     preferences_path: Option<PathBuf>,
     paint_cache: Rc<RefCell<PaintCache>>,
     link_hover: bool,
+    mouse_selecting: bool,
     _reader: Task<()>,
 }
 
@@ -576,6 +578,7 @@ impl TerminalView {
             })),
             _reader: reader,
             link_hover: false,
+            mouse_selecting: false,
         }
     }
 
@@ -625,7 +628,7 @@ impl TerminalView {
             .map(|error| error.to_string());
     }
 
-    fn open_terminal_link(
+    fn terminal_mouse_down(
         &mut self,
         event: &gpui::MouseDownEvent,
         _: &mut Window,
@@ -634,6 +637,63 @@ impl TerminalView {
         if let Some(url) = self.terminal_link(event.position, event.modifiers) {
             cx.open_url(&url);
             cx.stop_propagation();
+            return;
+        }
+        self.mouse_selecting = false;
+        let mods = event.modifiers;
+        if mods.control
+            || mods.alt
+            || mods.shift
+            || mods.platform
+            || self.settings.is_some()
+        {
+            return;
+        }
+        if let Some((column, row, side)) =
+            self.pointer_cell(event.position, false)
+        {
+            self.model
+                .borrow_mut()
+                .start_mouse_selection(column, row, side);
+            self.mouse_selecting = true;
+            cx.notify();
+        } else if self.model.borrow_mut().clear_mouse_selection() {
+            cx.notify();
+        }
+    }
+
+    fn terminal_mouse_move(
+        &mut self,
+        event: &gpui::MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.mouse_selecting &= event.pressed_button == Some(MouseButton::Left);
+        if self.mouse_selecting {
+            self.extend_pointer_selection(event.position);
+            cx.notify();
+        }
+        self.update_link_hover(event.position, event.modifiers, cx);
+    }
+
+    fn terminal_mouse_up(
+        &mut self,
+        event: &gpui::MouseUpEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::take(&mut self.mouse_selecting) && self.settings.is_none()
+        {
+            self.extend_pointer_selection(event.position);
+            cx.notify();
+        }
+    }
+
+    fn extend_pointer_selection(&self, position: gpui::Point<Pixels>) {
+        if let Some((column, row, side)) = self.pointer_cell(position, true) {
+            self.model
+                .borrow_mut()
+                .extend_mouse_selection(column, row, side);
         }
     }
 
@@ -650,13 +710,13 @@ impl TerminalView {
         }
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn terminal_link(
         &self,
         position: gpui::Point<Pixels>,
         mods: gpui::Modifiers,
     ) -> Option<String> {
-        if !mods.control
+        if self.mouse_selecting
+            || !mods.control
             || mods.alt
             || mods.shift
             || mods.platform
@@ -665,20 +725,24 @@ impl TerminalView {
         {
             return None;
         }
+        let (column, row, _) = self.pointer_cell(position, false)?;
+        self.model.borrow().link_at(column, row)
+    }
+
+    fn pointer_cell(
+        &self,
+        position: gpui::Point<Pixels>,
+        dragging: bool,
+    ) -> Option<(usize, usize, alacritty_terminal::index::Side)> {
         let cache = self.paint_cache.borrow();
         let bounds = cache.bounds?;
         let (width, height) = cache.metrics?;
-        if !bounds.contains(&position) {
+        if !dragging && !bounds.contains(&position) {
             return None;
         }
-        let cell = |position: Pixels, size: Pixels| {
-            (position >= px(0.) && size > px(0.))
-                .then(|| (position / size).floor() as usize)
-        };
-        let offset = position - bounds.origin - point(px(8.), px(8.));
-        self.model
-            .borrow()
-            .link_at(cell(offset.x, width)?, cell(offset.y, height)?)
+        let padding = px(TERMINAL_PADDING);
+        let offset = position - bounds.origin - point(padding, padding);
+        grid_cell(offset, width, height, dragging)
     }
 
     fn key(
@@ -688,6 +752,15 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if actions::Action::CopySelection.matches(stroke)
+            && self.copy_selection_available()
+        {
+            if !event.is_held {
+                self.copy_selection(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.model.borrow().copy_mode().is_some() {
             if !event.is_held || stroke.key != "enter" {
                 self.copy_key(stroke, cx);
@@ -724,7 +797,8 @@ impl TerminalView {
             InputAction::Scroll(lines) => self.model.borrow_mut().scroll(lines),
             InputAction::Bottom => self.model.borrow_mut().scroll_to_bottom(),
             InputAction::Send(bytes) => {
-                self.model.borrow_mut().scroll_to_bottom();
+                self.mouse_selecting = false;
+                self.ready_for_input();
                 self.send(&bytes);
             }
             InputAction::Ignore => return,
@@ -734,36 +808,50 @@ impl TerminalView {
     }
 
     fn start_copy_action(&mut self, cx: &mut Context<Self>) {
+        self.mouse_selecting = false;
+        self.model.borrow_mut().clear_mouse_selection();
         self.model.borrow_mut().start_copy_mode();
         cx.notify();
+    }
+
+    fn copy_selection_available(&self) -> bool {
+        self.settings.is_none() || self.model.borrow().copy_mode().is_some()
+    }
+
+    fn copy_selection(&self, cx: &mut Context<Self>) {
+        if let Some(text) = self.model.borrow().copied_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
         if let Some(text) =
             cx.read_from_clipboard().and_then(|item| item.text())
         {
+            self.mouse_selecting = false;
             let bytes = self.model.borrow().paste(&text);
-            self.model.borrow_mut().scroll_to_bottom();
+            self.ready_for_input();
             self.send(&bytes);
             cx.notify();
         }
     }
 
+    fn ready_for_input(&self) {
+        let mut model = self.model.borrow_mut();
+        model.clear_mouse_selection();
+        model.scroll_to_bottom();
+    }
+
     fn copy_key(&self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) {
         let modifiers = &stroke.modifiers;
-        if modifiers.alt || modifiers.platform || modifiers.function {
+        if modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+            || modifiers.function
+        {
             return;
         }
         let mut model = self.model.borrow_mut();
-        if modifiers.control {
-            if modifiers.shift
-                && stroke.key == "c"
-                && let Some(text) = model.copied_text()
-            {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-            }
-            return;
-        }
         let motion = match stroke.key.as_str() {
             "up" => ViMotion::Up,
             "down" => ViMotion::Down,
@@ -809,6 +897,9 @@ impl TerminalView {
         };
         if scroll_history {
             self.model.borrow_mut().scroll(lines);
+            if self.mouse_selecting {
+                self.extend_pointer_selection(event.position);
+            }
         } else {
             let key = Key::text(if lines >= 0 { "up" } else { "down" });
             let application_cursor = self.model.borrow().application_cursor();
@@ -821,6 +912,43 @@ impl TerminalView {
         cx.stop_propagation();
         cx.notify();
     }
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn grid_cell(
+    offset: gpui::Point<Pixels>,
+    width: Pixels,
+    height: Pixels,
+    dragging: bool,
+) -> Option<(usize, usize, alacritty_terminal::index::Side)> {
+    use alacritty_terminal::index::Side;
+
+    if width <= px(0.)
+        || height <= px(0.)
+        || !dragging && (offset.x < px(0.) || offset.y < px(0.))
+    {
+        return None;
+    }
+    let column = offset.x.max(px(0.)) / width;
+    let row = (offset.y.max(px(0.)) / height).floor() as usize;
+    let side = if column.fract() < 0.5 {
+        Side::Left
+    } else {
+        Side::Right
+    };
+    Some((column.floor() as usize, row, side))
+}
+
+#[test]
+fn drag_in_left_and_top_padding_snaps_to_first_cell() {
+    use alacritty_terminal::index::Side;
+
+    let padding = point(px(-3.), px(-2.));
+    assert_eq!(
+        grid_cell(padding, px(8.), px(16.), true),
+        Some((0, 0, Side::Left))
+    );
+    assert_eq!(grid_cell(padding, px(8.), px(16.), false), None);
 }
 
 impl Render for TerminalView {
@@ -849,13 +977,17 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(Self::open_terminal_link),
+                cx.listener(Self::terminal_mouse_down),
             )
-            .on_mouse_move(cx.listener(
-                |view, event: &gpui::MouseMoveEvent, _, cx| {
-                    view.update_link_hover(event.position, event.modifiers, cx);
-                },
-            ))
+            .on_mouse_move(cx.listener(Self::terminal_mouse_move))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(Self::terminal_mouse_up),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(Self::terminal_mouse_up),
+            )
             .on_modifiers_changed(cx.listener(
                 |view, event: &gpui::ModifiersChangedEvent, window, cx| {
                     view.update_link_hover(
@@ -882,8 +1014,10 @@ impl Render for TerminalView {
                             .borrow_mut()
                             .set_cell_pixels(physical_cell.0, physical_cell.1);
                         let grid = grid_dimensions(
-                            (bounds.size.width - px(16.)).into(),
-                            (bounds.size.height - px(16.)).into(),
+                            (bounds.size.width - px(TERMINAL_PADDING * 2.))
+                                .into(),
+                            (bounds.size.height - px(TERMINAL_PADDING * 2.))
+                                .into(),
                             width.into(),
                             height.into(),
                         );
@@ -940,7 +1074,6 @@ fn copy_mode_hint(mode: CopyMode, colors: UiColors) -> impl IntoElement {
         .rounded_md()
         .bg(rgb(colors.raised))
         .text_color(rgb(colors.foreground))
-        .text_sm()
         .child(format!(
             "{mode} · V / Shift+V · Ctrl+Shift+C · Enter opens link · Esc"
         ))
@@ -961,10 +1094,13 @@ struct Tooltip(String);
 impl Render for Tooltip {
     fn render(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = ui_colors(cx);
+        let root = window.root::<TerminalWindow>().flatten();
+        let interface =
+            root.as_ref().map(|root| root.read(cx).interface_style(cx));
         div()
             .px(px(8.))
             .py(px(4.))
@@ -973,6 +1109,12 @@ impl Render for Tooltip {
             .border_color(rgb(colors.border))
             .bg(rgb(colors.background))
             .text_color(rgb(colors.foreground))
+            .when_some(interface, |div, interface| {
+                div.text_size(interface.pixels())
+                    .when_some(interface.family.clone(), |div, family| {
+                        div.font_family(family)
+                    })
+            })
             .child(self.0.clone())
     }
 }
@@ -1155,7 +1297,10 @@ impl PaintCache {
             |window| {
                 for (row, cached) in self.rows.iter().enumerate() {
                     let origin = bounds.origin
-                        + point(px(8.), px(8.) + height * row as f32);
+                        + point(
+                            px(TERMINAL_PADDING),
+                            px(TERMINAL_PADDING) + height * row as f32,
+                        );
                     for span in &cached.backgrounds {
                         window.paint_quad(fill(
                             Bounds::new(
@@ -1180,8 +1325,8 @@ impl PaintCache {
                 if let Some((column, row)) = frame.cursor {
                     let origin = bounds.origin
                         + point(
-                            px(8.) + width * column as f32,
-                            px(8.) + height * row as f32,
+                            px(TERMINAL_PADDING) + width * column as f32,
+                            px(TERMINAL_PADDING) + height * row as f32,
                         );
                     window.paint_quad(fill(
                         Bounds::new(origin, size(px(2.), height)),

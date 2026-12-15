@@ -183,7 +183,6 @@ impl Activity {
                     )
                     .child(
                         div()
-                            .text_sm()
                             .text_color(rgb(
                                 if self
                                     .result
@@ -198,39 +197,27 @@ impl Activity {
                             .child(self.status().to_owned()),
                     ),
             )
-            .children(self.wall_time().map(|time| {
-                div().text_sm().text_color(rgb(colors.muted)).child(time)
-            }))
+            .children(
+                self.wall_time().map(|time| {
+                    div().text_color(rgb(colors.muted)).child(time)
+                }),
+            )
             .when(!self.expanded, |div| {
                 div.children(self.command.as_deref().map(|command| {
-                    gpui::div()
-                        .font(monospace.clone())
-                        .text_sm()
-                        .truncate()
-                        .child(
-                            command
-                                .lines()
-                                .next()
-                                .unwrap_or(command)
-                                .to_owned(),
-                        )
+                    gpui::div().font(monospace.clone()).truncate().child(
+                        command.lines().next().unwrap_or(command).to_owned(),
+                    )
                 }))
             })
             .children(self.details().map(|(label, text)| {
                 div()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(colors.muted))
-                            .child(label),
-                    )
+                    .child(div().text_color(rgb(colors.muted)).child(label))
                     .child(div().font(monospace.clone()).child(text.to_owned()))
             }))
             .when(self.expanded && self.details().next().is_none(), |div| {
                 div.child(
                     gpui::div()
-                        .text_sm()
                         .text_color(rgb(colors.muted))
                         .child("No details recorded"),
                 )
@@ -797,7 +784,7 @@ impl TranscriptPanel {
                     .when(starts_bubble, Styled::rounded_t_lg)
                     .when(ends_bubble, Styled::rounded_b_lg)
                     .child(
-                        div().text_sm().text_color(rgb(timestamp_color)).child(
+                        div().text_color(rgb(timestamp_color)).child(
                             row.timestamp
                                 .clone()
                                 .unwrap_or_else(|| "Time unavailable".into()),
@@ -957,7 +944,7 @@ impl Render for TranscriptPanel {
             }))
             .child(self.header(close, rotate, id, focused, cx))
             .children((self.list.item_count() > 0 && self.status == Status::UnreadableLog).then(|| {
-                gpui::div().px_3().py_1().text_sm().text_color(rgb(colors.error)).child(empty)
+                gpui::div().px_3().py_1().text_color(rgb(colors.error)).child(empty)
             }))
             .when_else(self.list.item_count() == 0, |div| {
                 div.child(gpui::div().p_3().text_color(rgb(colors.muted)).child(empty))
@@ -967,7 +954,7 @@ impl Render for TranscriptPanel {
                         .unwrap_or_else(|_| gpui::div().into_any_element())
                 }).flex_1().min_h_0())
             })
-            .child(gpui::div().px_3().py_1().text_sm().text_color(rgb(colors.muted))
+            .child(gpui::div().px_3().py_1().text_color(rgb(colors.muted))
                 .child("↑ ↓ Select · Enter Toggle activity · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy · Ctrl+Shift+M Copy message · Esc Terminal"))
             .children(focused.then(|| panes::focus_stripe(colors)))
     }

@@ -815,9 +815,6 @@ impl TerminalView {
                             .child(div().text_ellipsis().child(label))
                             .children((!project).then(|| {
                                 div()
-                                    .text_size(
-                                        panel.interface.pixels() - px(3.),
-                                    )
                                     .text_color(rgb(colors.muted))
                                     .child(shortcut)
                             })),
@@ -848,7 +845,6 @@ impl TerminalView {
     ) -> impl IntoElement {
         let colors = ui_colors(cx);
         let appearance = self.paint_cache.borrow().appearance.clone();
-        let text_size = panel.interface.pixels();
         let page = if panel.group == Group::Appearance {
             div()
                 .flex()
@@ -894,7 +890,11 @@ impl TerminalView {
             .gap(px(12.))
             .flex()
             .flex_col()
-            .child(div().text_size(text_size + px(4.)).child(title.to_owned()))
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title.to_owned()),
+            )
             .child(page)
             .children(panel.error.as_ref().map(|error| {
                 div().text_color(rgb(colors.error)).child(error.clone())
@@ -908,7 +908,6 @@ impl TerminalView {
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(text_size - px(2.))
                             .text_color(rgb(colors.muted))
                             .child("Tab to switch · Space opens dropdowns"),
                     )
@@ -1228,7 +1227,6 @@ impl TerminalView {
             )
             .children(entry.value().is_none().then(|| {
                 div()
-                    .text_size(panel.interface.pixels() - px(2.))
                     .text_color(rgb(colors.error))
                     .child("Enter a whole number from 8 to 36.")
             }))
@@ -1296,6 +1294,24 @@ pub(super) fn action_button(
     label: impl IntoElement,
     action: super::actions::Action,
 ) -> gpui::Stateful<Div> {
+    let label = label.into_any_element();
+    let label = if let Some(path) = action.icon() {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                gpui::svg()
+                    .path(path)
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(rgb(ui_colors(cx).foreground)),
+            )
+            .child(div().flex_1().min_w_0().child(label))
+            .into_any_element()
+    } else {
+        label
+    };
     super::shortcut_tooltip(
         button(cx, id, label),
         action.title(),

@@ -56,6 +56,8 @@ and this project adheres to
 - Choose linked Git worktrees when opening a project terminal. Remove saved
   projects, navigate and resize the Projects sidebar by keyboard, and see agent
   session titles.
+- Drag to select terminal text with the mouse and press Ctrl+Shift+C to copy.
+  Copy terminal selection is also available in Quick Actions.
 
 ### Changed
 
@@ -79,6 +81,9 @@ and this project adheres to
 - Keep live transcripts cached while their terminals are open, load older blocks
   in batches, and display recorded timestamps. Show readable tool results with
   wall time and a raw JSON view when available.
+- Use the configured app font size across the title bar, status bar, dialogs,
+  and transcript labels. Add consistent icons to Settings, layout, and related
+  actions alongside labels and shortcut tooltips.
 
 ### Fixed
 

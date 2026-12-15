@@ -1,4 +1,4 @@
-//! Embedded artwork for the tab bar.
+//! Embedded artwork for terminal tabs and application actions.
 
 use std::borrow::Cow;
 
@@ -10,8 +10,13 @@ pub(super) const WORKING: &str = "working.svg";
 pub(super) const RESPONSE_READY: &str = "response-ready.svg";
 pub(super) const NEEDS_INPUT: &str = "needs-input.svg";
 pub(super) const KEYBRED: &[u8] = include_bytes!("../../assets/keybred.png");
+pub(super) const SETTINGS: &str = "settings.svg";
+pub(super) const LAYOUT: &str = "layout.svg";
+pub(super) const TRANSCRIPT: &str = "transcript.svg";
+pub(super) const HIDE_PANE: &str = "hide-pane.svg";
+pub(super) const RECENT: &str = "recent.svg";
 
-const ASSETS: [(&str, &[u8]); 5] = [
+const ASSETS: &[(&str, &[u8])] = &[
     (
         CODEX,
         concat!(
@@ -41,6 +46,17 @@ const ASSETS: [(&str, &[u8]); 5] = [
         NEEDS_INPUT,
         include_bytes!("../../assets/icons/needs-input.svg"),
     ),
+    (SETTINGS, include_bytes!("../../assets/icons/settings.svg")),
+    (LAYOUT, include_bytes!("../../assets/icons/layout.svg")),
+    (
+        TRANSCRIPT,
+        include_bytes!("../../assets/icons/transcript.svg"),
+    ),
+    (
+        HIDE_PANE,
+        include_bytes!("../../assets/icons/hide-pane.svg"),
+    ),
+    (RECENT, include_bytes!("../../assets/icons/recent.svg")),
 ];
 
 pub(super) struct Icons;
@@ -66,9 +82,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serves_all_tab_icons_without_external_files() {
+    fn serves_embedded_icons_without_external_files() {
         let paths = Icons.list("").unwrap();
-        assert_eq!(paths.len(), 5);
+        assert_eq!(paths.len(), 10);
         for path in paths {
             let bytes = Icons.load(&path).unwrap().unwrap();
             assert!(bytes.starts_with(b"<svg"));

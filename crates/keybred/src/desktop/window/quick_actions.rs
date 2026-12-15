@@ -96,6 +96,9 @@ impl TerminalWindow {
             Action::NextTerminal => self.tabs.adjacent(true).is_some(),
             Action::PreviousTerminal => self.tabs.adjacent(false).is_some(),
             Action::HidePane => self.tabs.entries().len() > 1,
+            Action::CopySelection => active.is_some_and(|tab| {
+                tab.view.read(cx).copy_selection_available()
+            }),
             Action::Settings | Action::CopyMode | Action::Paste => active
                 .is_some_and(|tab| {
                     let terminal = tab.view.read(cx);
@@ -161,12 +164,14 @@ impl TerminalWindow {
             Action::Settings
             | Action::ProjectSettings
             | Action::CopyMode
+            | Action::CopySelection
             | Action::Paste => {
                 self.sidebar_selection = None;
                 self.focus_active(window, cx);
                 if let Some(terminal) = self.active() {
                     terminal.update(cx, |terminal, cx| match action {
                         Action::CopyMode => terminal.start_copy_action(cx),
+                        Action::CopySelection => terminal.copy_selection(cx),
                         Action::Paste => terminal.paste_clipboard(cx),
                         _ => terminal.toggle_appearance_settings(
                             action == Action::ProjectSettings,
@@ -315,7 +320,6 @@ impl TerminalWindow {
                         ))
                         .child(
                             div()
-                                .text_sm()
                                 .text_color(rgb(colors.muted))
                                 .child("↑ ↓ Select · Enter Run · Esc Close"),
                         ),

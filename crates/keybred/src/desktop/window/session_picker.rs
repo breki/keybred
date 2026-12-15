@@ -184,7 +184,6 @@ impl TerminalWindow {
     ) -> Option<Div> {
         let colors = ui_colors(cx);
         let picker = self.session_picker.as_ref()?;
-        let text_size = self.interface_style(cx).pixels();
         let content = match picker.sessions.as_deref() {
             None => div()
                 .child("Reading Claude Code and Codex session history…")
@@ -204,11 +203,7 @@ impl TerminalWindow {
                             settings::button(
                                 cx,
                                 ("agent-session", index),
-                                session_row(
-                                    summary,
-                                    text_size - px(2.),
-                                    colors,
-                                ),
+                                session_row(summary, colors),
                             ),
                             "Resume agent session",
                             "Enter when selected",
@@ -255,7 +250,7 @@ impl TerminalWindow {
                         .text_color(rgb(colors.foreground))
                         .child(
                             div()
-                                .text_size(text_size + px(4.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("Recent agent sessions"),
                         )
                         .child(content)
@@ -266,7 +261,6 @@ impl TerminalWindow {
                         }))
                         .child(
                             div()
-                                .text_size(text_size - px(2.))
                                 .text_color(rgb(colors.muted))
                                 .child("↑ ↓ Select · Enter Open · Esc Close"),
                         ),
@@ -277,7 +271,6 @@ impl TerminalWindow {
 
 fn session_row(
     summary: &SessionSummary,
-    secondary_size: gpui::Pixels,
     colors: super::super::UiColors,
 ) -> Div {
     let activity = summary
@@ -298,7 +291,6 @@ fn session_row(
                 .children(summary.directory.as_ref().map(|path| {
                     div()
                         .truncate()
-                        .text_size(secondary_size)
                         .text_color(rgb(colors.muted))
                         .child(path.display().to_string())
                 })),
@@ -306,7 +298,6 @@ fn session_row(
         .child(
             div()
                 .flex_none()
-                .text_size(secondary_size)
                 .text_color(rgb(colors.muted))
                 .child(summary.program.label())
                 .children(activity.map(|stamp| div().child(stamp))),

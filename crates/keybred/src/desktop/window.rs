@@ -335,7 +335,7 @@ impl TerminalWindow {
         self.tabs.active().map(|tab| &tab.view)
     }
 
-    fn interface_style<'a>(
+    pub(super) fn interface_style<'a>(
         &'a self,
         cx: &'a gpui::App,
     ) -> &'a InterfacePreferences {
@@ -656,6 +656,7 @@ impl TerminalWindow {
                         Action::Settings
                             | Action::ProjectSettings
                             | Action::CopyMode
+                            | Action::CopySelection
                             | Action::Paste
                             | Action::Quit
                     )

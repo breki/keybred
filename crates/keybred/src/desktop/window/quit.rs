@@ -108,7 +108,7 @@ impl TerminalWindow {
                 .rounded_lg()
                 .bg(rgb(colors.panel))
                 .text_color(rgb(colors.foreground))
-                .child(div().text_size(text_size + px(4.)).child("Quit Keybred?"))
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Quit Keybred?"))
                 .child(
                     div().flex_none().min_w_0().line_height(text_size + px(6.)).child(
                         "Running terminals will close. Keybred will reopen your tabs and resume saved agent conversations when it can.",

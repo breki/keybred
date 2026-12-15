@@ -1,5 +1,5 @@
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::{Column, Point, Side};
+use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vi_mode::ViMotion;
@@ -86,11 +86,88 @@ impl TerminalModel {
     pub(crate) fn copied_text(&self) -> Option<String> {
         self.term.selection_to_string()
     }
+
+    pub(crate) fn start_mouse_selection(
+        &mut self,
+        column: usize,
+        row: usize,
+        side: Side,
+    ) {
+        self.stop_copy_mode();
+        let (point, side) = self.mouse_selection_anchor(column, row, side);
+        self.term.selection =
+            Some(Selection::new(SelectionType::Simple, point, side));
+    }
+
+    pub(crate) fn extend_mouse_selection(
+        &mut self,
+        column: usize,
+        row: usize,
+        side: Side,
+    ) {
+        let (point, side) = self.mouse_selection_anchor(column, row, side);
+        if let Some(selection) = &mut self.term.selection {
+            selection.update(point, side);
+        }
+    }
+
+    pub(crate) fn clear_mouse_selection(&mut self) -> bool {
+        self.copy_mode().is_none() && self.term.selection.take().is_some()
+    }
+
+    fn mouse_selection_anchor(
+        &self,
+        column: usize,
+        row: usize,
+        side: Side,
+    ) -> (Point, Side) {
+        let row = row.min(self.term.screen_lines() - 1);
+        let line = i32::try_from(row).unwrap_or(i32::MAX)
+            - i32::try_from(self.scroll_offset()).unwrap_or(i32::MAX);
+        let last = self.term.columns() - 1;
+        let point = Point::new(Line(line), Column(column.min(last)));
+        (point, if column > last { Side::Right } else { side })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_selection_copies_across_soft_wraps_and_in_scrollback() {
+        let mut model = TerminalModel::new(4, 3);
+        model.feed(b"abcdef\r\nghi\r\nlast");
+        model.scroll(1);
+        model.start_mouse_selection(1, 0, Side::Left);
+        model.extend_mouse_selection(1, 1, Side::Right);
+        assert_eq!(model.copied_text().as_deref(), Some("bcdef"));
+        assert_eq!(model.copy_mode(), None);
+        model.start_mouse_selection(1, 1, Side::Right);
+        model.extend_mouse_selection(1, 0, Side::Left);
+        assert_eq!(model.copied_text().as_deref(), Some("bcdef"));
+        model.clear_mouse_selection();
+        assert!(model.copied_text().is_none());
+    }
+
+    #[test]
+    fn mouse_selection_copies_the_whole_wide_glyph() {
+        let mut model = TerminalModel::new(8, 2);
+        model.feed("a界b".as_bytes());
+        model.start_mouse_selection(2, 0, Side::Left);
+        assert!(model.copied_text().is_none());
+        model.extend_mouse_selection(2, 0, Side::Right);
+        assert_eq!(model.copied_text().as_deref(), Some("界"));
+    }
+
+    #[test]
+    fn mouse_selection_from_right_padding_includes_the_last_column() {
+        let mut model = TerminalModel::new(4, 2);
+        model.feed(b"abcd");
+        model.start_mouse_selection(4, 0, Side::Left);
+        model.extend_mouse_selection(2, 0, Side::Left);
+        assert_eq!(model.copied_text().as_deref(), Some("cd"));
+    }
 
     #[test]
     fn switching_to_alternate_screen_reanchors_copy_cursor() {

@@ -30,7 +30,6 @@ pub(super) fn focus_badge(label: &'static str, colors: UiColors) -> Div {
         .flex_none()
         .rounded_sm()
         .px_1()
-        .text_sm()
         .bg(rgb(colors.accent))
         .text_color(rgb(colors.on_accent))
         .child(label)

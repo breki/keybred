@@ -685,6 +685,7 @@ impl TerminalWindow {
             .flex_none()
             .items_center()
             .gap(px(2.))
+            .flex_wrap()
             .pl(px(8.))
             .child(div().min_w_0().flex_1().truncate().child("Projects"))
             .children(
