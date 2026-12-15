@@ -50,7 +50,11 @@
   descriptive fallback for untitled sessions and shell terminals.
 - [x] Let users select terminal text by dragging with the mouse and copy
   the selection with Ctrl+Shift+C.
-- [ ] Make the Open Tab dialog (Ctrl+Shift+T) resizable by keyboard
+- [x] Make the Open Tab dialog (Ctrl+Shift+T) resizable by keyboard
   and mouse. Make every field, list, and action reachable and operable
   with the keyboard across project selection and terminal launch.
   Show a visible focus indicator.
+- [x] Show Git push status for the active terminal's branch in the
+  status bar. Indicate whether it is up to date, ahead, behind, or
+  diverged from its upstream, and show when no upstream is configured.
+- [ ] Display live transcript timestamps in the user's local time zone.

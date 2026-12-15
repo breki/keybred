@@ -193,6 +193,14 @@ creates a project at the working directory. The profile’s session catalog
 cache stores file metadata, session IDs, titles, folders and activity
 times. Keybred refreshes it when you open the picker.
 
+Open the new-tab project picker with Ctrl+Shift+T. Tab and Shift+Tab move
+between its fields, lists and buttons. A border marks keyboard focus.
+Use the arrow keys within a list and Enter to activate the focused
+choice or button.
+Focus **Resize** and use Left or Right to change the width and Up or Down
+to change the height. You can also drag the **Resize** handle with the
+mouse.
+
 Type in the project picker to search saved folders by name or path. Use
 Up and Down to select a result, then press Enter. Choose **Shell**,
 **Codex**, or **Claude Code** with Up and Down. Type a relative subfolder
@@ -298,7 +306,12 @@ row height in pixels. Previously saved pixel spacing is converted using
 the loaded font and size.
 
 The status bar shows the active terminal’s Git branch and whether the
-worktree has changes, including staged and untracked files. On the right,
+worktree has changes, including staged and untracked files. It also shows
+the branch’s status against its configured upstream, using the last
+state your local Git repository knows about. Fetching updates the
+comparison. The status bar shows commit counts when ahead or behind,
+and indicates when the upstream is unconfigured or unavailable.
+On the right,
 it shows system-wide CPU and RAM usage and the percentage used on the
 filesystem containing the terminal’s directory. On Linux it follows the
 terminal process’s working directory. On Windows and macOS it uses the

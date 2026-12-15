@@ -58,6 +58,8 @@ and this project adheres to
   session titles.
 - Drag to select terminal text with the mouse and press Ctrl+Shift+C to copy.
   Copy terminal selection is also available in Quick Actions.
+- Show the active Git branch’s push status in the status bar, including ahead
+  and behind counts against the configured upstream.
 
 ### Changed
 
@@ -84,6 +86,9 @@ and this project adheres to
 - Use the configured app font size across the title bar, status bar, dialogs,
   and transcript labels. Add consistent icons to Settings, layout, and related
   actions alongside labels and shortcut tooltips.
+- Navigate the Open Tab dialog with Tab and the arrow keys, with visible focus
+  throughout project selection and terminal launch. Resize the dialog with the
+  keyboard or by dragging the resize handle.
 
 ### Fixed
 

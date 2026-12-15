@@ -74,14 +74,15 @@ impl StatusBar {
         colors: super::super::UiColors,
     ) -> Div {
         let git = (self.tab == active_tab)
-            .then_some(self.data.git.as_deref())
+            .then_some(self.data.git.as_ref())
             .flatten();
         let disk = (self.tab == active_tab).then_some(self.data.disk).flatten();
         div()
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
-            .gap(px(12.))
+            .gap_x(px(12.))
             .px(px(8.))
             .min_h(text_size + px(10.))
             .py_1()
@@ -89,14 +90,31 @@ impl StatusBar {
             .bg(rgb(colors.panel))
             .border_t_1()
             .border_color(rgb(colors.border))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .text_ellipsis()
-                    .children(git.map(str::to_owned)),
-            )
-            .child(div().flex().flex_none().gap(px(12.)).children([
+            .child(git.map_or_else(
+                || div().flex_1(),
+                |git| {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .flex_basis(px(200.))
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_ellipsis()
+                                .child(git.worktree.clone()),
+                        )
+                        .children(git.push.as_ref().map(|push| {
+                            div()
+                                .flex_none()
+                                .text_color(rgb(colors.muted))
+                                .child(push.clone())
+                        }))
+                },
+            ))
+            .child(div().ml_auto().flex().flex_none().gap(px(12.)).children([
                 metric("CPU", self.data.cpu.as_deref()),
                 metric("RAM", self.data.ram),
                 metric("Disk", disk),
