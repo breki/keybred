@@ -1,5 +1,6 @@
 //! Headless terminal state and keyboard encoding.
 
+use std::sync::LazyLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -11,6 +12,172 @@ use alacritty_terminal::vte::ansi::{Color, Processor, Rgb};
 
 /// Default terminal background and window clear color.
 pub const BACKGROUND: u32 = 0x1e_1e_2e;
+const FOREGROUND: u32 = 0xcd_d6_f4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TerminalTheme {
+    pub(crate) background: u32,
+    foreground: u32,
+    cursor: u32,
+    project: bool,
+}
+
+impl Default for TerminalTheme {
+    fn default() -> Self {
+        Self {
+            background: BACKGROUND,
+            foreground: FOREGROUND,
+            cursor: FOREGROUND,
+            project: false,
+        }
+    }
+}
+
+impl TerminalTheme {
+    pub(crate) fn for_project(accent: u32) -> Self {
+        Self {
+            background: mix_color(BACKGROUND, accent, 18),
+            foreground: mix_color(FOREGROUND, accent, 16),
+            cursor: accent,
+            project: true,
+        }
+    }
+
+    pub(crate) fn readable_text(self, foreground: u32, background: u32) -> u32 {
+        if !self.project
+            || background != self.background
+            || foreground == background
+            || foreground == self.foreground
+        {
+            return foreground;
+        }
+        let background = luminance(background);
+        if contrast_ratio(luminance(foreground), background) >= 4.5 {
+            return foreground;
+        }
+        let mut low = 1;
+        let mut high = 100;
+        while low < high {
+            let weight = u32::midpoint(low, high);
+            let brighter = mix_color(foreground, 0xff_ff_ff, weight);
+            if contrast_ratio(luminance(brighter), background) >= 4.5 {
+                high = weight;
+            } else {
+                low = weight + 1;
+            }
+        }
+        mix_color(foreground, 0xff_ff_ff, low)
+    }
+}
+
+pub(crate) fn mix_color(from: u32, to: u32, percent: u32) -> u32 {
+    let channel = |shift: u32| {
+        let start = (from >> shift) & 0xff;
+        let end = (to >> shift) & 0xff;
+        ((start * (100 - percent) + end * percent + 50) / 100) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+    use crate::projects::ProjectColor;
+
+    #[test]
+    fn project_palette_preserves_readable_colors_and_lifts_dark_text() {
+        let model = TerminalModel::new(8, 2);
+        for color in ProjectColor::ALL {
+            let theme = TerminalTheme::for_project(color.rgb());
+            for foreground in (0..256)
+                .map(|index| model.palette(index))
+                .chain([0x04_11_22, FOREGROUND, theme.foreground])
+                .filter(|foreground| *foreground != theme.background)
+            {
+                let adjusted =
+                    theme.readable_text(foreground, theme.background);
+                assert!(
+                    contrast_ratio(
+                        luminance(adjusted),
+                        luminance(theme.background)
+                    ) >= 4.5
+                );
+            }
+            assert_eq!(
+                theme.readable_text(FOREGROUND, theme.background),
+                FOREGROUND
+            );
+            assert_eq!(theme.readable_text(0x04_11_22, 0xff_ff_ff), 0x04_11_22);
+            assert_eq!(
+                theme.readable_text(theme.background, theme.background),
+                theme.background
+            );
+        }
+    }
+
+    #[test]
+    fn row_shaping_lifts_dark_text_without_painting_default_background_cells() {
+        let mut model = TerminalModel::new(8, 2);
+        model.theme = TerminalTheme::for_project(ProjectColor::Blue.rgb());
+        model.feed(b"\x1b[38;2;4;17;34mdark");
+        let frame = model.frame();
+        let plan = crate::presentation::RowPlan::with_theme(
+            &frame.cells[..frame.columns],
+            model.theme,
+        );
+        assert!(plan.backgrounds.is_empty());
+        assert_eq!(plan.text[0].text, "dark");
+        assert_ne!(plan.text[0].foreground, frame.cells[0].foreground);
+        assert!(
+            contrast_ratio(
+                luminance(plan.text[0].foreground),
+                luminance(model.theme.background)
+            ) >= 4.5
+        );
+    }
+
+    #[test]
+    fn palette_queries_follow_project_defaults_and_terminal_overrides() {
+        let mut model = TerminalModel::new(8, 2);
+        model.theme = TerminalTheme::for_project(ProjectColor::Peach.rgb());
+        model.feed(b"\x1b[31mred\x1b[0m\x1b]11;?\x07");
+        let frame = model.frame();
+        assert_eq!(frame.cells[0].foreground, 0xf3_8b_a8);
+        assert_eq!(frame.cells[0].background, model.theme.background);
+        let [_, r, g, b] = model.theme.background.to_be_bytes();
+        let expected =
+            format!("rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}");
+        assert!(
+            String::from_utf8(model.take_responses())
+                .unwrap()
+                .contains(&expected)
+        );
+        model.feed(b"\x1b]11;#112233\x07");
+        assert_eq!(model.frame().cells[0].background, 0x11_22_33);
+    }
+}
+
+fn luminance(color: u32) -> f32 {
+    static SRGB: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|index| {
+            let channel =
+                f32::from(u8::try_from(index).expect("8-bit channel")) / 255.0;
+            if channel <= 0.040_45 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let [_, r, g, b] = color.to_be_bytes();
+    0.2126 * SRGB[usize::from(r)]
+        + 0.7152 * SRGB[usize::from(g)]
+        + 0.0722 * SRGB[usize::from(b)]
+}
+
+fn contrast_ratio(first: f32, second: f32) -> f32 {
+    (first.max(second) + 0.05) / (first.min(second) + 0.05)
+}
 
 pub(crate) const MIN_PTY_COLUMNS: u16 = 2;
 const _: () = assert!(MIN_COLUMNS == MIN_PTY_COLUMNS as usize);
@@ -281,6 +448,7 @@ pub struct TerminalModel {
     parser: Processor,
     events: Receiver<Event>,
     cell_pixels: (u16, u16),
+    pub(crate) theme: TerminalTheme,
 }
 
 impl TerminalModel {
@@ -301,6 +469,7 @@ impl TerminalModel {
             parser: Processor::new(),
             events,
             cell_pixels: (0, 0),
+            theme: TerminalTheme::default(),
         }
     }
 
@@ -475,8 +644,13 @@ impl TerminalModel {
                 let level = 8 + 10 * u32::try_from(index - 232).unwrap_or(0);
                 level * 0x01_01_01
             }
-            257 => BACKGROUND,
-            _ => 0xcd_d6_f4,
+            257 => self.theme.background,
+            258 => self.theme.cursor,
+            _ => self.theme.foreground,
         }
+    }
+
+    pub(crate) fn cursor_color(&self) -> u32 {
+        self.palette(258)
     }
 }

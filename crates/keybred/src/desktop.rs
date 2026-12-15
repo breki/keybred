@@ -9,6 +9,7 @@ use std::time::Duration;
 
 pub mod benchmark;
 mod settings;
+mod status_data;
 mod tabs;
 mod window;
 mod window_placement;
@@ -26,14 +27,20 @@ use gpui::{
 use self::window::TerminalWindow;
 use self::window_placement::WindowPlacement;
 use self::window_state::MIN_WINDOW_SIZE;
+use crate::agent_activity::{AgentActivity, Badge};
 use crate::preferences::{
-    DEFAULT_LINE_HEIGHT, LineHeight, RowMetrics, TerminalPreferences,
+    DEFAULT_LINE_HEIGHT, InterfacePreferences, LineHeight, RowMetrics,
+    TerminalPreferences, adjust_line_height, adjust_size,
 };
-use crate::presentation::{RowPlan, WindowEdge};
-use crate::session::{Output, Session, SessionError};
+use crate::presentation::{RowPlan, TextSpan, WindowEdge};
+use crate::projects::{ProjectAppearance, ProjectColor, ProjectFont};
+use crate::session::{Output, Session, SessionError, TabLaunch, TabProgram};
 use crate::terminal::{
-    BACKGROUND, CellSnapshot, Frame, InputAction, Key, TerminalModel,
+    CellSnapshot, Frame, InputAction, Key, TerminalModel, TerminalTheme,
     encode_key, grid_dimensions, input_action,
+};
+use crate::workspace::{
+    RecentTerminals, TabLocation, Workspace, workspace_path,
 };
 
 const RESIZE_BORDER: f32 = 6.;
@@ -79,6 +86,27 @@ impl Appearance {
     fn row_height(&self, system: &gpui::TextSystem) -> Pixels {
         px(self.row_metrics(system).height(self.line_height))
     }
+
+    fn with_project_font(
+        &self,
+        font: &ProjectFont,
+        system: &gpui::TextSystem,
+    ) -> Self {
+        Self {
+            font: settings::fixed_width_font(system, &font.family)
+                .unwrap_or_else(|| self.font.clone()),
+            size: adjust_size(font.size, 0),
+            line_height: adjust_line_height(font.line_height, 0),
+        }
+    }
+
+    fn project_font(&self) -> ProjectFont {
+        ProjectFont {
+            family: self.font.family.to_string(),
+            size: self.size,
+            line_height: self.line_height,
+        }
+    }
 }
 
 /// Failures starting the native terminal window.
@@ -100,11 +128,23 @@ pub enum DesktopError {
     Benchmark(String),
 }
 
-/// Open a window with one terminal tab in the launching directory.
-/// Run until the window closes.
+/// Restore the saved terminal tabs, then run until the window closes.
 pub fn launch(directory: &Path) -> Result<(), DesktopError> {
+    launch_profile(directory, "keybred", "Keybred")
+}
+
+/// Run Keybred with the workspace reserved for daily development.
+pub fn launch_daily(directory: &Path) -> Result<(), DesktopError> {
+    launch_profile(directory, "keybred-daily", "Keybred Daily")
+}
+
+fn launch_profile(
+    directory: &Path,
+    profile: &str,
+    label: &'static str,
+) -> Result<(), DesktopError> {
     let application = Application::new();
-    let path = settings::preferences_path();
+    let path = settings::preferences_path(profile);
     let preferences = path
         .as_deref()
         .map_or_else(
@@ -117,6 +157,8 @@ pub fn launch(directory: &Path) -> Result<(), DesktopError> {
         });
     let system = application.text_system();
     let names = system.all_font_names();
+    let mut interface = preferences.interface;
+    interface.family = interface.family.filter(|family| names.contains(family));
     let font = preferences
         .family
         .as_deref()
@@ -131,33 +173,131 @@ pub fn launch(directory: &Path) -> Result<(), DesktopError> {
         preferences.line_height,
         &system,
     );
-    let shell = start_shell(directory)?;
+    let restored = path.as_deref().map(workspace_path).map_or_else(
+        Workspace::default,
+        |path| {
+            Workspace::load(&path).unwrap_or_else(|error| {
+                eprintln!("read workspace: {error}");
+                Workspace::default()
+            })
+        },
+    );
+    let initial = InitialTabs::restore(restored, directory)?;
     run_session(
         application,
         appearance,
-        shell,
+        initial,
         None,
-        path,
+        WindowProfile {
+            label,
+            preferences_path: path,
+            interface,
+        },
         Some(directory.to_owned()),
     )
 }
 
 type Shell = (Session, flume::Receiver<Output>);
 
+struct InitialTabs {
+    tabs: Vec<(Shell, TabLocation)>,
+    active: usize,
+    recent: RecentTerminals,
+}
+
+impl InitialTabs {
+    fn single(shell: Shell, location: TabLocation) -> Self {
+        Self {
+            tabs: vec![(shell, location)],
+            active: 0,
+            recent: RecentTerminals::restore(Vec::new(), &[Some(1)], 1),
+        }
+    }
+
+    fn restore(
+        workspace: Workspace,
+        directory: &Path,
+    ) -> Result<Self, SessionError> {
+        let mut tabs = Vec::new();
+        let mut active = 0;
+        let mut restored_ids = vec![None; workspace.tabs.len()];
+        for (index, mut location) in workspace.tabs.into_iter().enumerate() {
+            location.directory = location.resolve(directory);
+            let shell = if let Some(agent) = location.agent {
+                Session::start_tab(
+                    TabLaunch::Resume(agent),
+                    &location.directory,
+                )
+                .or_else(|error| {
+                    eprintln!("restore {} tab: {error}", agent.program.label());
+                    start_shell(&location.directory)
+                })
+            } else {
+                start_shell(&location.directory)
+            };
+            match shell {
+                Ok(shell) => {
+                    if index <= workspace.active {
+                        active = tabs.len();
+                    }
+                    tabs.push((shell, location));
+                    restored_ids[index] = Some(tabs.len());
+                }
+                Err(error) => eprintln!(
+                    "restore tab in {}: {error}",
+                    location.directory.display()
+                ),
+            }
+        }
+        if tabs.is_empty() {
+            let mut initial = Self::single(
+                start_shell(directory)?,
+                TabLocation {
+                    directory: directory.to_owned(),
+                    project: None,
+                    agent: None,
+                },
+            );
+            initial.recent =
+                RecentTerminals::restore(workspace.recent, &restored_ids, 1);
+            Ok(initial)
+        } else {
+            let recent = RecentTerminals::restore(
+                workspace.recent,
+                &restored_ids,
+                active + 1,
+            );
+            Ok(Self {
+                tabs,
+                active,
+                recent,
+            })
+        }
+    }
+}
+
 fn start_shell(directory: &Path) -> Result<Shell, SessionError> {
-    #[cfg(target_os = "windows")]
-    let (program, args): (&str, &[&str]) = ("powershell.exe", &["-NoLogo"]);
-    #[cfg(not(target_os = "windows"))]
-    let (program, args): (&str, &[&str]) = ("bash", &["-i"]);
-    Session::start(program, args, directory)
+    Session::start_tab(TabLaunch::New(TabProgram::Shell), directory)
+}
+
+struct WindowProfile {
+    label: &'static str,
+    preferences_path: Option<PathBuf>,
+    interface: InterfacePreferences,
+}
+
+impl InterfacePreferences {
+    fn pixels(&self) -> Pixels {
+        px(f32::from(self.size))
+    }
 }
 
 fn run_session(
     application: Application,
     appearance: Appearance,
-    shell: Shell,
+    initial: InitialTabs,
     benchmark: Option<benchmark::Run>,
-    preferences_path: Option<PathBuf>,
+    profile: WindowProfile,
     shell_directory: Option<PathBuf>,
 ) -> Result<(), DesktopError> {
     let error = Rc::new(RefCell::new(None));
@@ -175,7 +315,7 @@ fn run_session(
             .detach();
         })
         .detach();
-        let placement = preferences_path.as_ref().map(|path| {
+        let placement = profile.preferences_path.as_ref().map(|path| {
             WindowPlacement::open(path.with_file_name("window.conf"), cx)
         });
         let bounds = placement.as_ref().map_or_else(
@@ -183,7 +323,7 @@ fn run_session(
             WindowPlacement::bounds,
         );
         let remember_window = placement.is_some();
-        let label = window_title(benchmark.is_some());
+        let label = profile.label;
         let observer = benchmark.as_ref().map(benchmark::Run::observer);
         match cx.open_window(
             WindowOptions {
@@ -205,10 +345,10 @@ fn run_session(
             move |window, cx| {
                 let view = cx.new(|cx| {
                     TerminalWindow::new(
-                        shell,
+                        initial,
                         appearance,
-                        observer,
-                        preferences_path,
+                        observer.as_ref(),
+                        profile,
                         shell_directory,
                         window,
                         cx,
@@ -225,8 +365,8 @@ fn run_session(
             Ok(window) => {
                 if remember_window {
                     cx.on_app_quit(move |cx| {
-                        let _ = window.update(cx, |view, window, _| {
-                            view.save_placement(window);
+                        let _ = window.update(cx, |view, window, cx| {
+                            view.save_before_close(window, cx);
                         });
                         std::future::ready(())
                     })
@@ -256,15 +396,27 @@ struct TerminalView {
     dimensions: Rc<Cell<(u16, u16)>>,
     focus: FocusHandle,
     status: Option<String>,
+    activity: Option<AgentActivity>,
     settings: Option<settings::Panel>,
+    global_appearance: Appearance,
+    interface: InterfacePreferences,
+    project: Option<ProjectScope>,
     preferences_path: Option<PathBuf>,
     paint_cache: Rc<RefCell<PaintCache>>,
     _reader: Task<()>,
 }
 
+struct ProjectScope {
+    root: PathBuf,
+    appearance: ProjectAppearance,
+}
+
 enum TerminalEvent {
     Closed,
-    AppearanceSaved(Appearance),
+    ActivityChanged,
+    AppearanceSaved(Appearance, InterfacePreferences),
+    InterfacePreviewChanged,
+    ProjectAppearanceSaved(PathBuf, ProjectAppearance),
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -273,6 +425,7 @@ impl TerminalView {
     fn new(
         (session, output): Shell,
         appearance: Appearance,
+        interface: InterfacePreferences,
         cx: &mut Context<Self>,
         observer: Option<benchmark::PaintObserver>,
         preferences_path: Option<PathBuf>,
@@ -291,9 +444,13 @@ impl TerminalView {
                         batch.push(next);
                     }
                     let updated = this.update(cx, |view, cx| {
+                        let badge = view.agent_badge();
                         for output in batch {
                             match output {
                                 Output::Bytes(bytes) => {
+                                    if let Some(activity) = &mut view.activity {
+                                        activity.feed(&bytes);
+                                    }
                                     view.model.borrow_mut().feed(&bytes);
                                 }
                                 Output::Error(error) => {
@@ -301,7 +458,19 @@ impl TerminalView {
                                     view.status = Some(error);
                                 }
                                 Output::Closed => {
-                                    cx.emit(TerminalEvent::Closed);
+                                    if view.session.restored_agent() {
+                                        if let Some(activity) = &mut view.activity {
+                                            activity.reset();
+                                        }
+                                        cx.emit(TerminalEvent::ActivityChanged);
+                                        view.status = Some(
+                                            "The agent exited. Review its output or close this tab."
+                                                .into(),
+                                        );
+                                        cx.notify();
+                                    } else {
+                                        cx.emit(TerminalEvent::Closed);
+                                    }
                                     return false;
                                 }
                             }
@@ -309,6 +478,9 @@ impl TerminalView {
                         let reply = view.model.borrow().take_responses();
                         if !reply.is_empty() {
                             view.send(&reply);
+                        }
+                        if badge != view.agent_badge() {
+                            cx.emit(TerminalEvent::ActivityChanged);
                         }
                         cx.notify();
                         true
@@ -324,11 +496,15 @@ impl TerminalView {
             });
         Self {
             model: Rc::new(RefCell::new(TerminalModel::new(80, 24))),
+            activity: session.agent_program().map(AgentActivity::new),
             session: Rc::new(session),
             dimensions: Rc::new(Cell::new((80, 24))),
             focus,
             status: None,
             settings: None,
+            global_appearance: appearance.clone(),
+            interface,
+            project: None,
             preferences_path,
             paint_cache: Rc::new(RefCell::new(PaintCache {
                 observer,
@@ -343,6 +519,37 @@ impl TerminalView {
                 metrics: None,
             })),
             _reader: reader,
+        }
+    }
+
+    fn agent_badge(&self) -> Option<Badge> {
+        self.activity.as_ref().and_then(AgentActivity::badge)
+    }
+
+    fn reload_appearance(&mut self, cx: &mut Context<Self>) {
+        let project = self.project.as_ref().map(|project| &project.appearance);
+        let appearance = project
+            .and_then(|project| project.font.as_ref())
+            .map_or_else(
+                || self.global_appearance.clone(),
+                |font| {
+                    self.global_appearance
+                        .with_project_font(font, cx.text_system())
+                },
+            );
+        self.preview_project_color(project.map(|project| project.color));
+        self.paint_cache.borrow_mut().set_appearance(appearance);
+        cx.notify();
+    }
+
+    fn preview_project_color(&mut self, color: Option<ProjectColor>) {
+        let theme = color.map_or_else(TerminalTheme::default, |color| {
+            TerminalTheme::for_project(color.rgb())
+        });
+        let mut model = self.model.borrow_mut();
+        if model.theme != theme {
+            model.theme = theme;
+            self.paint_cache.borrow_mut().rows.clear();
         }
     }
 
@@ -446,7 +653,7 @@ impl Render for TerminalView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(BACKGROUND))
+            .bg(rgb(self.model.borrow().theme.background))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_scroll_wheel(cx.listener(Self::scroll))
@@ -534,6 +741,46 @@ fn text_run(
     }
 }
 
+fn shape_terminal_span(
+    span: TextSpan,
+    appearance: &Appearance,
+    window: &Window,
+) -> (usize, ShapedLine) {
+    let mut run = text_run(
+        &appearance.font,
+        &span.text,
+        span.foreground,
+        span.bold,
+        span.italic,
+        span.underline,
+    );
+    let system = window.text_system();
+    let size = appearance.pixels();
+    let mut line = system.shape_line(
+        span.text.into(),
+        size,
+        std::slice::from_ref(&run),
+        None,
+    );
+    if line.text.as_ref() == "⏵"
+        && !line
+            .runs
+            .iter()
+            .any(|shaped| system.advance(shaped.font_id, size, '⏵').is_ok())
+    {
+        // Keep the terminal cell intact and use a supported display glyph.
+        let font = system.resolve_font(&run.font);
+        let replacement = if system.advance(font, size, '▶').is_ok() {
+            "▶"
+        } else {
+            ">"
+        };
+        run.len = replacement.len();
+        line = system.shape_line(replacement.into(), size, &[run], None);
+    }
+    (span.column, line)
+}
+
 fn terminal_font(system: &gpui::TextSystem) -> Result<Font, DesktopError> {
     let names = system.all_font_names();
     let preferred = [
@@ -617,27 +864,11 @@ impl PaintCache {
             {
                 continue;
             }
-            let plan = RowPlan::new(cells);
+            let plan = RowPlan::with_theme(cells, model.theme);
             let text = plan
                 .text
                 .into_iter()
-                .map(|span| {
-                    let run = text_run(
-                        &self.appearance.font,
-                        &span.text,
-                        span.foreground,
-                        span.bold,
-                        span.italic,
-                        span.underline,
-                    );
-                    let line = window.text_system().shape_line(
-                        span.text.into(),
-                        self.appearance.pixels(),
-                        &[run],
-                        None,
-                    );
-                    (span.column, line)
-                })
+                .map(|span| shape_terminal_span(span, &self.appearance, window))
                 .collect();
             let cached = CachedRow {
                 cells: cells.to_vec(),
@@ -686,7 +917,7 @@ impl PaintCache {
                         );
                     window.paint_quad(fill(
                         Bounds::new(origin, size(px(2.), height)),
-                        rgb(0xcd_d6_f4),
+                        rgb(model.cursor_color()),
                     ));
                 }
             },
@@ -710,28 +941,21 @@ fn native_edge(edge: WindowEdge) -> ResizeEdge {
     }
 }
 
-fn window_title(benchmark: bool) -> &'static str {
-    if benchmark {
-        benchmark::WINDOW_TITLE
-    } else {
-        "Keybred"
-    }
-}
-
 fn titlebar(
     label: &'static str,
+    text_size: Pixels,
     settings_button: impl IntoElement,
     close_button: impl IntoElement,
 ) -> impl IntoElement {
     div()
-        .h(px(32.))
+        .h(text_size + px(18.))
         .w_full()
         .flex()
         .flex_row()
         .items_center()
         .bg(rgb(0x31_32_44))
         .text_color(rgb(0xcd_d6_f4))
-        .text_size(px(14.))
+        .text_size(text_size)
         .on_mouse_down(MouseButton::Left, |event, window, cx| {
             if event.click_count == 2 {
                 window.zoom_window();

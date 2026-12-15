@@ -26,6 +26,7 @@ module_name_repetitions = "allow"
 ignore = [
     'crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\]desktop[/\\](benchmark|settings|window|window_placement)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\](project_picker|quit|recent|session_picker|status_bar)\.rs$',
 ]
 
 [profile.test]

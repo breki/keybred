@@ -25,8 +25,9 @@ unverified.
 - The CLI captures its current directory before launching the window.
   Help/version options exit without opening a desktop window.
 
-Each tab has its own shell, scrollback, and terminal state. New tabs start
-in the directory Keybred was launched from. Background tabs keep running.
+Each tab has its own shell, scrollback, and terminal state. With no saved
+tabs, Keybred opens a shell in the launch directory. Background tabs
+keep running.
 Closing a tab terminates its shell, and a shell that exits closes its tab.
 Closing the final tab closes the window. Keybred saves the window's normal
 size and its maximized or fullscreen state in `window.conf` alongside
@@ -39,9 +40,14 @@ Keybred restores the screen position on backends that expose it. On
 Wayland, the compositor chooses the position. If the saved position is
 off screen, Keybred uses the primary display.
 
-Tabs and terminal sessions start fresh each launch. Session discovery,
-splits, provider hooks and remote process persistence remain open. Large
-input messages above one MiB are rejected before enqueueing.
+Keybred saves open tabs, their order, project, folders, and the selected
+tab in `workspace.json`. On Linux, it reads each shell's working
+directory at shutdown. When that directory is unavailable, Keybred uses
+the tab's starting folder. If a saved folder no longer exists, it tries
+the project root, then the new launch folder. Shell tabs start fresh
+shells. Agent tabs resume saved conversations as described under
+[Controls](#controls). Split panes and keeping terminal processes alive
+after the app closes remain open. Input messages may be up to one MiB.
 
 ## Controls
 
@@ -52,10 +58,92 @@ input messages above one MiB are rejected before enqueueing.
 | Shift+End | Return to live output |
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+Alt+S | Open terminal settings |
-| Ctrl+Shift+T / + button | Open a terminal tab |
+| Ctrl+Alt+Shift+S | Open the active project's appearance settings |
+| Ctrl+Shift+T / + button | Open the project picker for a new tab |
+| Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
+| Ctrl+, | Open Recent terminals |
 | Ctrl+Shift+W / × button | Close a terminal tab |
+| Ctrl+Shift+Q | Open the quit confirmation |
 | Mouse wheel | Scroll history; send arrows in an alternate screen |
+
+In the quit dialog, Cancel is selected initially. Press Tab, then Enter
+to confirm, or Escape to keep working.
+
+**Recent terminals** lists your open tabs and up to 50 closed terminals
+in order of last use. Select an entry with the arrow keys and press
+Enter. Open entries switch to the running terminal. Closed entries open
+a new tab in the remembered folder and resume any saved agent conversation.
+
+**Recent agent sessions** reads local Codex and Claude Code history and
+lists up to 200 sessions, newest activity first. Use the arrow keys and
+Enter to resume the selected conversation or switch to its existing tab.
+Keybred uses the closest saved project folder above the session’s working
+directory, including the directory itself. If there is no match, Keybred
+creates a project at the working directory. The profile’s session catalog
+cache stores file metadata, session IDs, titles, folders and activity
+times. Keybred refreshes it when you open the picker.
+
+Type in the project picker to search saved folders by name or path. Use
+Up and Down to select a result, then press Enter. Choose **Shell**,
+**Codex**, or **Claude Code** with the arrow keys. Leave the folder
+field empty to use the project root, enter a relative subfolder, or
+use **Browse…** (Ctrl+O) to pick a folder within the project. Press
+Enter to start the selected program in the tab.
+
+**Add project…** accepts a typed or pasted folder path. You can also use
+**Browse…** (Ctrl+O) to select the root. Saving the project opens the
+same launcher. Keybred saves the roots in `projects.json` alongside
+`terminal.conf`. Choose **Launch directory** to open a shell in the
+original directory without saving a project.
+
+Agent launchers use the installed `codex` and `claude` commands on
+Keybred's PATH. Agent tabs show the agent name next to the project.
+Keybred restores Codex and Claude Code tabs in their saved folders using each
+tab's own conversation ID, even when several tabs share a folder. The agent
+keeps the conversation history. Keybred saves the agent type and ID with the
+workspace.
+
+Keybred reads the conversation ID from Codex's terminal title using a
+per-command title setting. Keybred assigns new Claude Code tabs an ID at
+launch and uses its session hook to track conversation changes. If Keybred
+has no ID on restart, it opens the agent's resume picker. In Codex that
+picker includes conversations from other folders. Tabs saved by older
+versions without agent information reopen as shells.
+
+When a local Codex background server is available, Keybred opens new and
+resumed Codex tabs on that server. On a host that supports these commands,
+run `codex remote-control start`, then `codex remote-control pair` to get a
+pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
+after the server is running. If a standalone Codex process already owns
+the conversation, exit it before reopening the tab.
+
+Agent tabs show **Working**, **Response ready**, or **Needs input** when
+the agent reports that state. **Response ready** marks a finished turn
+in a terminal you haven't visited. **Needs input** marks a reported
+permission request or interactive question. Visiting a terminal clears
+its response badge and leaves outstanding prompts visible.
+
+Codex reports activity through its terminal protocol. Claude Code uses
+hooks configured for terminals launched from the project picker. Your
+agent version and hook settings determine which prompts are reported.
+
+Keybred assigns new projects an unused color from a palette of 24. The
+color follows the project across restarts and marks its tabs, picker
+entry and terminal. **Project appearance** lets you change the color
+and optionally override the global font family, size and line height.
+Open it from **Terminal settings** or with Ctrl+Alt+Shift+S in a project
+tab. Saving applies the project appearance to every open tab for that
+project. Select **Inherit global settings** to remove a font override.
+Click **Project color**, **Font settings**, or **Font** to open its
+dropdown. With the keyboard, use Tab to focus the field, Space to open
+the list, and the arrow keys and Enter to choose an option.
+
+The project theme tints the terminal's default background and uses the
+project color for its cursor. Text painted on that background is kept
+at a 4.5:1 contrast ratio where applicable, including colors sent by
+terminal applications. Application-specified backgrounds and intentional
+foreground/background matches remain as supplied.
 
 X11, Windows and macOS request native window decorations. Wayland uses an
 application titlebar with minimize, maximize/restore and close buttons;
@@ -69,7 +157,12 @@ shell or TUI. OS window-management keys remain the way to close or switch
 the window. Mouse reporting, selection/copy and advanced keyboard protocols
 are not implemented yet; they need further compatibility work.
 
-Terminal settings lists installed fixed-width font families. The default
+**Settings** has **Appearance** and **Interface** in the left sidebar.
+Choose a group there or press Alt+1 for Appearance or Alt+2 for Interface.
+Interface sets the font and text size for Keybred’s tabs, dialogs, and
+its own title bar. The default interface size is 16 px.
+
+Appearance lists installed fixed-width terminal font families. The default
 is Fira Code at 20 pixels, with an installed monospace fallback if Fira
 Code is unavailable. Use Tab to move to Text size, then type a whole
 number from 8 to 36 or press Space to open the preset dropdown. Use the
@@ -81,15 +174,40 @@ titlebar also has a Settings button.
 
 Tab to Line height and use the arrow keys to adjust it from 0.50× to
 2.50×. The default 1.00× adds padding that scales with the font size.
-Values below 1.00× reduce that padding. The minimum effective row height
-uses the font's measured ascent and descent plus room for common accents,
-so several low settings can produce the same height. Previously saved
-pixel spacing is converted using the loaded font and size, subject to
-that minimum.
+Lower values bring the rows closer together. At tight settings, accents
+and descenders can extend into adjacent rows. Settings shows the effective
+row height in pixels. Previously saved pixel spacing is converted using
+the loaded font and size.
+
+The status bar shows the active terminal’s Git branch and whether the
+worktree has changes, including staged and untracked files. On the right,
+it shows system-wide CPU and RAM usage and the percentage used on the
+filesystem containing the terminal’s directory. On Linux it follows the
+terminal process’s working directory. On Windows and macOS it uses the
+directory where the tab started.
 
 ## Development and evidence
 
-Run the application with `cargo run -p keybred`. See README.md for Linux
+### Daily use on Linux
+
+Install or update the dedicated build with the script below. Start it with
+`keybred-daily`, or use `~/.local/bin/keybred-daily` if that directory is
+outside your PATH. The launcher returns immediately, and the app stays
+open after you exit the shell. **Keybred Daily** starts with a fresh
+workspace on first launch and restores it on subsequent launches. It saves
+its workspace, recent terminals, projects, and preferences under the
+separate `keybred-daily` config directory.
+
+```bash
+scripts/update-daily.sh
+```
+
+Run the script again when you want to update Daily. Installation changes
+the build used on the next launch. It leaves the running window and its
+terminals in place. Daily keeps earlier installed builds so their agent
+hooks can continue using the same executable until those windows close.
+
+Run the development instance with `cargo run -p keybred`. See README.md for Linux
 development libraries. The current development session used an extracted
 SDK in /tmp because system package installation required sudo; no machine
 paths or SDK setup are committed as project defaults.

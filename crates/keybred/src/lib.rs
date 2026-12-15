@@ -1,8 +1,18 @@
+mod agent_activity;
+mod agent_session;
 pub mod desktop;
 mod preferences;
 pub mod presentation;
+mod projects;
 pub mod session;
+mod session_catalog;
 pub mod terminal;
+mod workspace;
+
+#[doc(hidden)]
+pub use agent_activity::report_claude_activity;
+#[doc(hidden)]
+pub use agent_session::record_agent_session;
 
 /// Returns the version string from Cargo.toml.
 pub fn version() -> &'static str {

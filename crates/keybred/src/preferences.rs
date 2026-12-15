@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) const DEFAULT_SIZE: u16 = 20;
+const DEFAULT_INTERFACE_SIZE: u16 = 16;
 pub(crate) const DEFAULT_LINE_HEIGHT: u16 = 100;
 const MIN_SIZE: u16 = 8;
 const MAX_SIZE: u16 = 36;
@@ -21,6 +22,22 @@ pub(crate) struct TerminalPreferences {
     pub(crate) family: Option<String>,
     pub(crate) size: u16,
     pub(crate) line_height: LineHeight,
+    pub(crate) interface: InterfacePreferences,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InterfacePreferences {
+    pub(crate) family: Option<String>,
+    pub(crate) size: u16,
+}
+
+impl Default for InterfacePreferences {
+    fn default() -> Self {
+        Self {
+            family: None,
+            size: DEFAULT_INTERFACE_SIZE,
+        }
+    }
 }
 
 impl Default for TerminalPreferences {
@@ -29,6 +46,7 @@ impl Default for TerminalPreferences {
             family: None,
             size: DEFAULT_SIZE,
             line_height: LineHeight::Percent(DEFAULT_LINE_HEIGHT),
+            interface: InterfacePreferences::default(),
         }
     }
 }
@@ -45,7 +63,7 @@ pub(crate) fn adjust_line_height(current: u16, delta: i16) -> u16 {
 
 pub(crate) struct RowMetrics {
     base: f32,
-    minimum: f32,
+    padded: f32,
     normal: f32,
 }
 
@@ -54,18 +72,16 @@ impl RowMetrics {
         let glyph_height = ascent + descent.abs();
         // Some accents extend past the font's measured ascent.
         let clearance = font_size * 0.1;
-        let minimum = font_size.max(glyph_height + clearance).ceil();
+        let padded = font_size.max(glyph_height + clearance).ceil();
         Self {
             base: font_size.max(glyph_height).ceil(),
-            minimum,
-            normal: minimum + clearance.round(),
+            padded,
+            normal: padded + clearance.round(),
         }
     }
 
     pub(crate) fn height(&self, percent: u16) -> f32 {
-        (self.normal * (f32::from(percent) / 100.0))
-            .round()
-            .max(self.minimum)
+        self.normal * (f32::from(percent) / 100.0)
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -73,8 +89,9 @@ impl RowMetrics {
         match preference {
             LineHeight::Percent(percent) => percent,
             LineHeight::Pixels(extra) => {
-                let percent =
-                    (self.base + f32::from(extra)) / self.normal * 100.0;
+                let old_height =
+                    (self.base + f32::from(extra)).max(self.padded);
+                let percent = old_height / self.normal * 100.0;
                 adjust_line_height(percent.round() as u16, 0)
             }
         }
@@ -153,6 +170,16 @@ impl TerminalPreferences {
             {
                 preferences.size = adjust_size(size, 0);
             }
+            if let Some(family) = line.strip_prefix("app-font=")
+                && !family.is_empty()
+            {
+                preferences.interface.family = Some(family.to_owned());
+            }
+            if let Some(size) = line.strip_prefix("app-font-size=")
+                && let Ok(size) = size.parse()
+            {
+                preferences.interface.size = adjust_size(size, 0);
+            }
             if let Some(value) = line.strip_prefix("line-height-percent=")
                 && let Ok(value) = value.parse()
             {
@@ -179,9 +206,11 @@ impl TerminalPreferences {
             LineHeight::Pixels(extra) => format!("line-spacing={extra}"),
         };
         format!(
-            "font={}\nfont-size={}\n{line_height}\n",
+            "font={}\nfont-size={}\n{line_height}\napp-font={}\napp-font-size={}\n",
             self.family.as_deref().unwrap_or_default(),
             self.size,
+            self.interface.family.as_deref().unwrap_or_default(),
+            self.interface.size,
         )
     }
 }
@@ -247,14 +276,17 @@ mod tests {
     }
 
     #[test]
-    fn line_height_can_tighten_rows_without_going_below_font_metrics() {
+    fn line_height_keeps_tightening_below_the_font_metrics() {
         let rows = RowMetrics::new(20.0, 17.0, -6.0);
         assert_eq!(rows.height(100), 27.0);
-        assert_eq!(rows.height(95), 26.0);
-        assert_eq!(rows.height(85), 25.0);
-        assert_eq!(rows.height(120), 32.0);
-        assert_eq!(RowMetrics::new(20.0, 17.0, 6.0).height(85), 25.0);
-        assert_eq!(RowMetrics::new(20.0, 11.0, -3.0).height(85), 20.0);
+        assert!(rows.height(94) > rows.height(93));
+        assert!(rows.height(85) < 23.0);
+        assert_eq!(rows.height(50), 13.5);
+        assert!(rows.height(120) > 32.0);
+        assert_eq!(
+            RowMetrics::new(20.0, 17.0, 6.0).height(85),
+            rows.height(85)
+        );
         assert_eq!(adjust_line_height(250, 1), 250);
         assert_eq!(adjust_line_height(85, -1), 84);
         assert_eq!(adjust_line_height(50, -1), 50);
@@ -264,11 +296,20 @@ mod tests {
     fn legacy_spacing_preserves_the_saved_row_height() {
         let rows = RowMetrics::new(20.0, 17.0, -6.0);
         let legacy = TerminalPreferences::decode("line-spacing=0");
-        assert_eq!(rows.height(rows.multiplier(legacy.line_height)), 25.0);
+        assert_eq!(
+            rows.height(rows.multiplier(legacy.line_height)).round(),
+            25.0
+        );
         let legacy = TerminalPreferences::decode("line-spacing=5");
-        assert_eq!(rows.height(rows.multiplier(legacy.line_height)), 28.0);
+        assert_eq!(
+            rows.height(rows.multiplier(legacy.line_height)).round(),
+            28.0
+        );
         let legacy = TerminalPreferences::decode("line-spacing=999");
-        assert_eq!(rows.height(rows.multiplier(legacy.line_height)), 35.0);
+        assert_eq!(
+            rows.height(rows.multiplier(legacy.line_height)).round(),
+            35.0
+        );
         let current = TerminalPreferences::decode(
             "line-height-percent=95\nline-spacing=5",
         );
@@ -299,6 +340,10 @@ mod tests {
             family: Some("Liberation Mono".into()),
             size: 23,
             line_height: LineHeight::Percent(95),
+            interface: InterfacePreferences {
+                family: Some("DejaVu Sans".into()),
+                size: 18,
+            },
         };
         let root = std::env::temp_dir()
             .join(format!("keybred-font-preferences-{}", std::process::id()));
@@ -325,6 +370,16 @@ mod tests {
             TerminalPreferences::default()
         );
         assert_eq!(TerminalPreferences::decode("font-size=999").size, 36);
+        assert_eq!(
+            TerminalPreferences::decode("font-size=23").interface.size,
+            16
+        );
+        assert_eq!(
+            TerminalPreferences::decode("app-font-size=999")
+                .interface
+                .size,
+            36
+        );
         assert_eq!(
             TerminalPreferences::decode("line-height-percent=1").line_height,
             LineHeight::Percent(50)

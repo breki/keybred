@@ -2,11 +2,34 @@ use clap::Parser;
 
 #[derive(Parser)]
 #[command(name = "keybred", version, about)]
-struct Cli {}
+struct Cli {
+    /// Use the separate workspace and preferences for daily development.
+    #[arg(long)]
+    daily: bool,
+}
 
 fn main() -> anyhow::Result<()> {
-    Cli::parse();
+    let mut args = std::env::args_os().skip(1);
+    match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("--record-agent-session") => {
+            return Ok(keybred::record_agent_session()?);
+        }
+        Some("--report-claude-activity") => {
+            if let Some(state) =
+                args.next().and_then(|state| state.into_string().ok())
+            {
+                keybred::report_claude_activity(&state)?;
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
+    let cli = Cli::parse();
     let directory = std::env::current_dir()?;
-    keybred::desktop::launch(&directory)?;
+    if cli.daily {
+        keybred::desktop::launch_daily(&directory)?;
+    } else {
+        keybred::desktop::launch(&directory)?;
+    }
     Ok(())
 }

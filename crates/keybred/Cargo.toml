@@ -31,6 +31,18 @@ alacritty_terminal = "=0.26.0"
 gpui = "=0.2.2"
 portable-pty = "=0.9.0"
 flume = "0.11"
+serde_json = "=1.0.157"
+jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+tempfile = "=3.27.0"
+uuid = { version = "=1.29.3", features = ["serde", "v4"] }
+sysinfo = { version = "=0.31.4", default-features = false, features = ["system"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "=0.31.4", default-features = false, features = ["disk"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "=0.13.2"

@@ -1,11 +1,14 @@
 //! Native PTY and child-process I/O, isolated from terminal logic.
 
+use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
+use serde::{Deserialize, Serialize};
 
+use crate::agent_session::{AgentSession, AgentTracking};
 use crate::terminal::MIN_PTY_COLUMNS;
 
 /// Output delivered from a PTY reader to the application.
@@ -36,6 +39,100 @@ pub enum SessionError {
     /// Reject a large paste atomically rather than partially sending it.
     #[error("terminal input exceeds the one MiB paste limit")]
     InputTooLarge,
+    /// The selected agent command was not found on the application's PATH.
+    #[error("{0} was not found on Keybred's PATH")]
+    AgentUnavailable(&'static str),
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Default,
+    Deserialize,
+    Serialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum TabProgram {
+    #[default]
+    Shell,
+    Codex,
+    Claude,
+}
+
+impl TabProgram {
+    pub(crate) const ALL: [Self; 3] = [Self::Shell, Self::Codex, Self::Claude];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Shell => "Shell",
+            Self::Codex => "Codex",
+            Self::Claude => "Claude Code",
+        }
+    }
+
+    fn executable(self) -> Option<&'static str> {
+        match self {
+            Self::Shell => None,
+            Self::Codex => Some("codex"),
+            Self::Claude => Some("claude"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TabLaunch {
+    New(TabProgram),
+    Resume(AgentSession),
+}
+
+impl TabLaunch {
+    pub(crate) fn program(self) -> TabProgram {
+        match self {
+            Self::New(program) => program,
+            Self::Resume(session) => session.program,
+        }
+    }
+}
+
+fn find_agent(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    #[cfg(target_os = "windows")]
+    let extensions = ["exe", "com", "cmd", "bat", "ps1"];
+    #[cfg(not(target_os = "windows"))]
+    let extensions = [""];
+    find_path_executable(&path, name, &extensions)
+}
+
+pub(crate) fn find_path_executable(
+    path: &OsStr,
+    name: &str,
+    extensions: &[&str],
+) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        // Relative entries would resolve against the new process's project directory.
+        .filter(|directory| directory.is_absolute())
+        .flat_map(|directory| {
+            extensions.iter().map(move |extension| {
+                directory.join(name).with_extension(extension)
+            })
+        })
+        .find(|candidate| {
+            let Ok(metadata) = candidate.metadata() else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            metadata.is_file()
+        })
 }
 
 fn failure(
@@ -53,6 +150,8 @@ pub struct Session {
     master: Box<dyn MasterPty + Send>,
     input: flume::Sender<Vec<u8>>,
     child: Option<Box<dyn Child + Send + Sync>>,
+    agent: Option<AgentTracking>,
+    restored_agent: bool,
 }
 
 impl Session {
@@ -61,6 +160,103 @@ impl Session {
         program: &str,
         args: &[&str],
         directory: &Path,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        let mut command = CommandBuilder::new(program);
+        command.args(args);
+        Self::start_command(command, directory, "start terminal command")
+    }
+
+    pub(crate) fn start_tab(
+        launch: TabLaunch,
+        directory: &Path,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        let program = launch.program();
+        let resume = match launch {
+            TabLaunch::New(_) => None,
+            TabLaunch::Resume(session) => Some(session),
+        };
+        let Some(name) = program.executable() else {
+            #[cfg(target_os = "windows")]
+            let (shell, args): (&str, &[&str]) =
+                ("powershell.exe", &["-NoLogo"]);
+            #[cfg(not(target_os = "windows"))]
+            let (shell, args): (&str, &[&str]) = ("bash", &["-i"]);
+            return Self::start(shell, args, directory);
+        };
+        let executable =
+            find_agent(name).ok_or(SessionError::AgentUnavailable(name))?;
+        let tracking =
+            AgentTracking::new(program, resume).map_err(|error| {
+                failure("prepare agent session tracking", error)
+            })?;
+        let mut args = tracking.launch_args(resume);
+        #[cfg(target_os = "windows")]
+        let use_powershell = executable.extension().is_some_and(|ext| {
+            ["cmd", "bat", "ps1"]
+                .iter()
+                .any(|kind| ext.eq_ignore_ascii_case(kind))
+        });
+        #[cfg(target_os = "windows")]
+        let mut command = if use_powershell {
+            let mut command = CommandBuilder::new("powershell.exe");
+            command.args([
+                "-NoLogo",
+                "-NoProfile",
+                "-Command",
+                "$agentArgs = @(ConvertFrom-Json -InputObject $env:KEYBRED_AGENT_ARGS); & $env:KEYBRED_AGENT_PATH @agentArgs; exit $LASTEXITCODE",
+            ]);
+            command.env("KEYBRED_AGENT_PATH", &executable);
+            command
+        } else {
+            CommandBuilder::new(executable)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut command = CommandBuilder::new(executable);
+        args.extend(
+            tracking.hook_args(&mut command).map_err(|error| {
+                failure("configure agent session hook", error)
+            })?,
+        );
+        #[cfg(target_os = "windows")]
+        if use_powershell {
+            let args = args
+                .iter()
+                .map(|arg| arg.to_string_lossy())
+                .collect::<Vec<_>>();
+            command.env(
+                "KEYBRED_AGENT_ARGS",
+                serde_json::to_string(&args).map_err(|error| {
+                    failure("configure agent arguments", error)
+                })?,
+            );
+        } else {
+            command.args(args);
+        }
+        #[cfg(not(target_os = "windows"))]
+        command.args(args);
+        let (mut session, output) =
+            Self::start_command(command, directory, "start agent")?;
+        session.agent = Some(tracking);
+        session.restored_agent = resume.is_some();
+        Ok((session, output))
+    }
+
+    pub(crate) fn agent_session(&self) -> Option<AgentSession> {
+        self.agent.as_ref().map(AgentTracking::session)
+    }
+
+    pub(crate) fn agent_program(&self) -> Option<TabProgram> {
+        self.agent.as_ref().map(AgentTracking::program)
+    }
+
+    pub(crate) fn restored_agent(&self) -> bool {
+        self.restored_agent
+    }
+
+    fn start_command(
+        mut command: CommandBuilder,
+        directory: &Path,
+        operation: &'static str,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         let pair = portable_pty::native_pty_system()
             .openpty(pty_size(80, 24))
@@ -73,15 +269,13 @@ impl Session {
             .master
             .take_writer()
             .map_err(|error| failure("open PTY writer", error))?;
-        let mut command = CommandBuilder::new(program);
-        command.args(args);
         command.cwd(directory);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         let child = pair
             .slave
             .spawn_command(command)
-            .map_err(|error| failure("start shell", error))?;
+            .map_err(|error| failure(operation, error))?;
         drop(pair.slave);
         let (input, pending_input) = flume::bounded::<Vec<u8>>(32);
         let (output, received_output) = flume::bounded(128);
@@ -89,6 +283,8 @@ impl Session {
             master: pair.master,
             input,
             child: Some(child),
+            agent: None,
+            restored_agent: false,
         };
         let errors = output.clone();
         thread::Builder::new()
@@ -157,6 +353,27 @@ impl Session {
         self.master
             .resize(pty_size(columns, rows))
             .map_err(|error| failure("resize PTY", error))
+    }
+
+    pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
+        Self::process_working_directory(self.process_id()?)
+    }
+
+    pub(crate) fn process_id(&self) -> Option<u32> {
+        self.child.as_ref()?.process_id()
+    }
+
+    pub(crate) fn process_working_directory(pid: u32) -> Option<PathBuf> {
+        #[cfg(target_os = "linux")]
+        {
+            let path = std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?;
+            (path.is_absolute() && path.is_dir()).then_some(path)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = pid;
+            None
+        }
     }
 }
 

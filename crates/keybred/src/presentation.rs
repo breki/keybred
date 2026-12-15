@@ -1,6 +1,6 @@
 //! Grid-aligned drawing plans, independent of the native renderer.
 
-use crate::terminal::{BACKGROUND, CellSnapshot};
+use crate::terminal::{CellSnapshot, TerminalTheme};
 
 /// Adjacent cells with one background color.
 #[derive(Debug)]
@@ -31,8 +31,8 @@ pub struct TextSpan {
 }
 
 impl TextSpan {
-    fn same_style(&self, cell: &CellSnapshot) -> bool {
-        self.foreground == cell.foreground
+    fn same_style(&self, cell: &CellSnapshot, foreground: u32) -> bool {
+        self.foreground == foreground
             && self.bold == cell.bold
             && self.italic == cell.italic
             && self.underline == cell.underline
@@ -51,12 +51,19 @@ pub struct RowPlan {
 impl RowPlan {
     /// Group ASCII cells while keeping Unicode and hidden cells aligned.
     pub fn new(cells: &[CellSnapshot]) -> Self {
+        Self::with_theme(cells, TerminalTheme::default())
+    }
+
+    pub(crate) fn with_theme(
+        cells: &[CellSnapshot],
+        theme: TerminalTheme,
+    ) -> Self {
         let mut plan = Self {
             backgrounds: Vec::new(),
             text: Vec::new(),
         };
         for (column, cell) in cells.iter().enumerate() {
-            if cell.background != BACKGROUND {
+            if cell.background != theme.background {
                 if let Some(last) = plan.backgrounds.last_mut()
                     && last.color == cell.background
                     && last.column + last.columns == column
@@ -73,19 +80,21 @@ impl RowPlan {
             if cell.text.is_empty() {
                 continue;
             }
+            let foreground =
+                theme.readable_text(cell.foreground, cell.background);
             let ascii = cell.text.len() == 1 && cell.text.is_ascii();
             if ascii
                 && let Some(last) = plan.text.last_mut()
                 && last.text.is_ascii()
                 && last.column + last.text.len() == column
-                && last.same_style(cell)
+                && last.same_style(cell, foreground)
             {
                 last.text.push_str(&cell.text);
             } else {
                 plan.text.push(TextSpan {
                     column,
                     text: cell.text.clone(),
-                    foreground: cell.foreground,
+                    foreground,
                     bold: cell.bold,
                     italic: cell.italic,
                     underline: cell.underline,

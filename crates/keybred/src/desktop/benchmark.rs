@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Application, AsyncApp, KeyDownEvent, Keystroke, WindowHandle};
 
-use crate::preferences::LineHeight;
+use crate::preferences::{InterfacePreferences, LineHeight};
+use crate::workspace::TabLocation;
 
 use super::{
-    Appearance, DesktopError, Frame, Session, TerminalWindow, run_session,
-    terminal_font,
+    Appearance, DesktopError, Frame, InitialTabs, Session, TerminalWindow,
+    run_session, terminal_font,
 };
 
 const WARMUP: usize = 8;
@@ -65,13 +66,17 @@ pub fn run(executable: &Path) -> Result<(), DesktopError> {
     run_session(
         application,
         appearance,
-        (session, output),
+        InitialTabs::single((session, output), TabLocation::default()),
         Some(Run {
             observer: PaintObserver(sender),
             samples,
             result: result.clone(),
         }),
-        None,
+        super::WindowProfile {
+            label: WINDOW_TITLE,
+            preferences_path: None,
+            interface: InterfacePreferences::default(),
+        },
         None,
     )?;
     let result = result.borrow_mut().take().ok_or_else(|| {
@@ -114,7 +119,18 @@ pub fn run_protocol_window(
         &["--probe", &utf8_path(report)?],
         &directory,
     )?;
-    run_session(application, appearance, (session, output), None, None, None)
+    run_session(
+        application,
+        appearance,
+        InitialTabs::single((session, output), TabLocation::default()),
+        None,
+        super::WindowProfile {
+            label: "Keybred",
+            preferences_path: None,
+            interface: InterfacePreferences::default(),
+        },
+        None,
+    )
 }
 
 fn benchmark_appearance(

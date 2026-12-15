@@ -9,10 +9,12 @@ actions and does not reserve unrelated terminal keys.
 | Keybred action | Shortcut | PyCharm action |
 |---|---|---|
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
-| Open a terminal tab | Ctrl+Shift+T | |
+| Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
+| Open the new-tab project picker | Ctrl+Shift+T | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
 | Close terminal tab | Ctrl+Shift+W | CloseActiveTab |
+| Confirm quitting Keybred | Ctrl+Shift+Q | |
 
 Keybred uses its own bindings for these tab actions.
 

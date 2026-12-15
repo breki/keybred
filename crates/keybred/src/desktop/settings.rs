@@ -1,22 +1,27 @@
-//! Keyboard-accessible terminal appearance settings.
+//! Keyboard-accessible terminal and interface settings.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, Font, FontFeatures, InteractiveElement, IntoElement,
     Keystroke, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled,
-    TextSystem, div, font, px, rgb, rgba,
+    TextSystem, div, font, px, relative, rgb, rgba,
 };
 
 use crate::preferences::{
-    DEFAULT_SIZE, LineHeight, SizeEntry, TerminalPreferences,
-    adjust_line_height, adjust_size,
+    DEFAULT_SIZE, InterfacePreferences, LineHeight, SizeEntry,
+    TerminalPreferences, adjust_line_height, adjust_size,
 };
+use crate::projects::{
+    ProjectAppearance, ProjectColor, Projects, project_name, project_store,
+};
+use crate::terminal::TerminalTheme;
 
 use super::{Appearance, TerminalEvent, TerminalView};
 
-pub(super) fn preferences_path() -> Option<PathBuf> {
+pub(super) fn preferences_path(profile: &str) -> Option<PathBuf> {
     let variable = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -30,7 +35,7 @@ pub(super) fn preferences_path() -> Option<PathBuf> {
         variable("XDG_CONFIG_HOME")
             .or_else(|| variable("HOME").map(|path| path.join(".config")))
     };
-    base.map(|path| path.join("keybred").join("terminal.conf"))
+    base.map(|path| path.join(profile).join("terminal.conf"))
 }
 
 pub(super) fn fixed_width_font(
@@ -60,20 +65,33 @@ pub(super) fn fixed_width_font(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Field {
+    Color,
+    FontSource,
     Family,
     Size,
     Spacing,
 }
 
-impl Field {
-    fn tab(self, backwards: bool) -> Self {
-        match (self, backwards) {
-            (Self::Spacing, false) | (Self::Size, true) => Self::Family,
-            (Self::Family, false) | (Self::Spacing, true) => Self::Size,
-            (Self::Size, false) | (Self::Family, true) => Self::Spacing,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Appearance,
+    Interface,
+}
+
+impl Group {
+    fn shortcut(stroke: &Keystroke) -> Option<Self> {
+        let modifiers = &stroke.modifiers;
+        if !modifiers.alt || modifiers.control || modifiers.platform {
+            return None;
+        }
+        match stroke.key.as_str() {
+            "1" => Some(Self::Appearance),
+            "2" => Some(Self::Interface),
+            _ => None,
         }
     }
 }
+
 const SIZE_PRESETS: [u16; 16] =
     [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36];
 
@@ -83,43 +101,189 @@ pub(super) struct Panel {
     index: usize,
     field: Field,
     size_entry: SizeEntry,
-    size_menu: Option<usize>,
-    size_scroll: ScrollHandle,
+    group: Group,
+    interface: InterfacePreferences,
+    interface_families: Vec<String>,
+    interface_size: SizeEntry,
+    menu: Option<usize>,
+    menu_scroll: ScrollHandle,
     error: Option<String>,
+    project_color: Option<ProjectColor>,
+    override_font: bool,
+}
+
+impl Panel {
+    fn edits_font(&self) -> bool {
+        self.project_color.is_none() || self.override_font
+    }
+
+    fn tab(&mut self, backwards: bool) {
+        use Field::{Color, Family, FontSource, Size, Spacing};
+        let fields: &[Field] = if self.group == Group::Interface {
+            &[Family, Size]
+        } else {
+            match (self.project_color, self.override_font) {
+                (None, _) => &[Family, Size, Spacing],
+                (Some(_), true) => &[Color, FontSource, Family, Size, Spacing],
+                (Some(_), false) => &[Color, FontSource],
+            }
+        };
+        let index = fields
+            .iter()
+            .position(|field| *field == self.field)
+            .unwrap_or_default();
+        let len = fields.len();
+        self.field =
+            fields[(index + if backwards { len - 1 } else { 1 }) % len];
+        self.menu = None;
+        if self.field == Size {
+            self.size_entry_mut().select_all();
+        }
+    }
+
+    fn size_entry(&self) -> &SizeEntry {
+        if self.group == Group::Interface {
+            &self.interface_size
+        } else {
+            &self.size_entry
+        }
+    }
+
+    fn size_entry_mut(&mut self) -> &mut SizeEntry {
+        if self.group == Group::Interface {
+            &mut self.interface_size
+        } else {
+            &mut self.size_entry
+        }
+    }
+
+    fn select_font(&mut self, appearance: &Appearance) {
+        self.index = self
+            .families
+            .iter()
+            .position(|font| font.family == appearance.font.family)
+            .unwrap_or_else(|| {
+                self.families.insert(0, appearance.font.clone());
+                0
+            });
+        self.size_entry = SizeEntry::new(appearance.size);
+    }
+
+    fn option_count(&self, field: Field) -> usize {
+        match field {
+            Field::Color => ProjectColor::ALL.len(),
+            Field::FontSource => 2,
+            Field::Family if self.group == Group::Interface => {
+                self.interface_families.len() + 1
+            }
+            Field::Family => self.families.len(),
+            Field::Size => SIZE_PRESETS.len(),
+            Field::Spacing => 0,
+        }
+    }
+
+    fn selected_option(&self, field: Field, size: u16) -> usize {
+        match field {
+            Field::Color => ProjectColor::ALL
+                .iter()
+                .position(|color| Some(*color) == self.project_color)
+                .unwrap_or_default(),
+            Field::FontSource => usize::from(self.override_font),
+            Field::Family if self.group == Group::Interface => self
+                .interface_families
+                .iter()
+                .position(|family| {
+                    Some(family) == self.interface.family.as_ref()
+                })
+                .map_or(0, |index| index + 1),
+            Field::Family => self.index,
+            Field::Size => SIZE_PRESETS
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, preset)| preset.abs_diff(size))
+                .map_or(0, |(index, _)| index),
+            Field::Spacing => 0,
+        }
+    }
 }
 
 impl TerminalView {
     pub(super) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        if self.settings.is_some() {
+        self.open_appearance_settings(false, cx);
+    }
+
+    fn open_appearance_settings(
+        &mut self,
+        edit_project: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let project = if edit_project {
+            let Some(project) = &self.project else {
+                return;
+            };
+            Some(project.appearance.clone())
+        } else {
+            None
+        };
+        if self
+            .settings
+            .as_ref()
+            .is_some_and(|panel| panel.project_color.is_some() == edit_project)
+        {
             return;
         }
+        self.cancel_settings(cx);
         let original = self.paint_cache.borrow().appearance.clone();
+        let draft = if edit_project {
+            original.clone()
+        } else {
+            self.global_appearance.clone()
+        };
         let system = cx.text_system();
-        let mut families = system
+        let names = system
             .all_font_names()
             .into_iter()
             .filter(|name| {
                 !name.starts_with('.') && !name.contains(['\n', '\r'])
             })
-            .filter_map(|name| fixed_width_font(system, &name))
             .collect::<Vec<_>>();
-        let index = families
+        let families = names
             .iter()
-            .position(|font| font.family == original.font.family)
-            .unwrap_or_else(|| {
-                families.insert(0, original.font.clone());
-                0
-            });
-        self.settings = Some(Panel {
-            size_entry: SizeEntry::new(original.size),
+            .filter_map(|name| fixed_width_font(system, name))
+            .collect();
+        let interface_families = names
+            .into_iter()
+            .filter(|name| {
+                let candidate = font(name.clone());
+                system
+                    .get_font_for_id(system.resolve_font(&candidate))
+                    .is_some_and(|resolved| resolved.family == candidate.family)
+            })
+            .collect();
+        let mut panel = Panel {
+            size_entry: SizeEntry::new(draft.size),
+            group: Group::Appearance,
+            interface: self.interface.clone(),
+            interface_families,
+            interface_size: SizeEntry::new(self.interface.size),
             original,
             families,
-            index,
-            field: Field::Family,
-            size_menu: None,
-            size_scroll: ScrollHandle::new(),
+            index: 0,
+            field: if edit_project {
+                Field::Color
+            } else {
+                Field::Family
+            },
+            menu: None,
+            menu_scroll: ScrollHandle::new(),
             error: None,
-        });
+            project_color: project.as_ref().map(|settings| settings.color),
+            override_font: project
+                .is_some_and(|settings| settings.font.is_some()),
+        };
+        panel.select_font(&draft);
+        self.paint_cache.borrow_mut().set_appearance(draft);
+        self.settings = Some(panel);
         cx.notify();
     }
 
@@ -129,24 +293,72 @@ impl TerminalView {
         delta: i16,
         cx: &mut Context<Self>,
     ) {
+        self.update_setting(field, delta, None, cx);
+    }
+
+    fn choose_option(
+        &mut self,
+        field: Field,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if field == Field::Size {
+            self.choose_size(SIZE_PRESETS[index], cx);
+        } else {
+            self.update_setting(field, 0, Some(index), cx);
+        }
+    }
+
+    fn update_setting(
+        &mut self,
+        field: Field,
+        delta: i16,
+        choice: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(panel) = &mut self.settings else {
             return;
         };
         panel.field = field;
-        panel.size_menu = None;
+        panel.menu = None;
         panel.error = None;
-        let mut cache = self.paint_cache.borrow_mut();
-        let mut appearance = cache.appearance.clone();
+        if panel.group == Group::Interface {
+            Self::update_interface(panel, field, delta, choice);
+            cx.emit(TerminalEvent::InterfacePreviewChanged);
+            cx.notify();
+            return;
+        }
+        let mut appearance = self.paint_cache.borrow().appearance.clone();
+        let mut preview_color = None;
         match field {
+            Field::Color => {
+                panel.project_color = panel.project_color.map(|color| {
+                    choice.map_or_else(
+                        || color.step(delta > 0),
+                        |index| ProjectColor::ALL[index],
+                    )
+                });
+                preview_color = panel.project_color;
+            }
+            Field::FontSource => {
+                panel.override_font =
+                    choice.map_or(!panel.override_font, |index| index == 1);
+                if !panel.override_font {
+                    appearance = self.global_appearance.clone();
+                    panel.select_font(&appearance);
+                }
+            }
             Field::Family => {
-                panel.index = if delta < 0 {
-                    panel
-                        .index
-                        .checked_sub(1)
-                        .unwrap_or(panel.families.len() - 1)
-                } else {
-                    (panel.index + 1) % panel.families.len()
-                };
+                panel.index = choice.unwrap_or_else(|| {
+                    if delta < 0 {
+                        panel
+                            .index
+                            .checked_sub(1)
+                            .unwrap_or(panel.families.len() - 1)
+                    } else {
+                        (panel.index + 1) % panel.families.len()
+                    }
+                });
                 appearance.font = panel.families[panel.index].clone();
             }
             Field::Size => {
@@ -159,13 +371,65 @@ impl TerminalView {
                     adjust_line_height(appearance.line_height, delta);
             }
         }
-        cache.set_appearance(appearance);
+        if let Some(color) = preview_color {
+            self.preview_project_color(Some(color));
+        }
+        self.paint_cache.borrow_mut().set_appearance(appearance);
         cx.notify();
+    }
+
+    fn update_interface(
+        panel: &mut Panel,
+        field: Field,
+        delta: i16,
+        choice: Option<usize>,
+    ) {
+        match field {
+            Field::Family => {
+                let len = panel.option_count(field);
+                let current = panel.selected_option(field, 0);
+                let index = choice.unwrap_or(
+                    (current + if delta < 0 { len - 1 } else { 1 }) % len,
+                );
+                panel.interface.family = index
+                    .checked_sub(1)
+                    .map(|index| panel.interface_families[index].clone());
+            }
+            Field::Size => {
+                panel.interface.size = adjust_size(panel.interface.size, delta);
+                panel.interface_size = SizeEntry::new(panel.interface.size);
+                panel.interface_size.select_all();
+            }
+            _ => {}
+        }
+    }
+
+    fn select_group(&mut self, group: Group, cx: &mut Context<Self>) {
+        if let Some(panel) = &mut self.settings
+            && panel.project_color.is_none()
+        {
+            panel.group = group;
+            panel.field = Field::Family;
+            panel.menu = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn interface_style(&self) -> &InterfacePreferences {
+        self.settings
+            .as_ref()
+            .map_or(&self.interface, |panel| &panel.interface)
     }
 
     pub(super) fn cancel_settings(&mut self, cx: &mut Context<Self>) {
         if let Some(panel) = self.settings.take() {
+            let color = self
+                .project
+                .as_ref()
+                .map(|project| project.appearance.color);
+            self.preview_project_color(color);
             self.paint_cache.borrow_mut().set_appearance(panel.original);
+            cx.emit(TerminalEvent::InterfacePreviewChanged);
             cx.notify();
         }
     }
@@ -174,29 +438,68 @@ impl TerminalView {
         let Some(panel) = &mut self.settings else {
             return;
         };
-        if panel.size_entry.value().is_none() {
+        if panel.edits_font() && panel.size_entry.value().is_none() {
+            panel.group = Group::Appearance;
             panel.field = Field::Size;
             cx.notify();
             return;
         }
-        if let Some(path) = &self.preferences_path {
-            let cache = self.paint_cache.borrow();
-            let preferences = TerminalPreferences {
-                family: Some(cache.appearance.font.family.to_string()),
-                size: cache.appearance.size,
-                line_height: LineHeight::Percent(cache.appearance.line_height),
+        if panel.project_color.is_none()
+            && panel.interface_size.value().is_none()
+        {
+            panel.group = Group::Interface;
+            panel.field = Field::Size;
+            cx.notify();
+            return;
+        }
+        let draft = self.paint_cache.borrow().appearance.clone();
+        let event = if let (Some(color), Some(project)) =
+            (panel.project_color, &self.project)
+        {
+            let appearance = ProjectAppearance {
+                color,
+                font: panel.override_font.then(|| {
+                    let mut font = draft.project_font();
+                    if draft.font.family == panel.original.font.family
+                        && let Some(saved) = &project.appearance.font
+                    {
+                        font.family.clone_from(&saved.family);
+                    }
+                    font
+                }),
             };
-            if let Err(error) = preferences.save(path) {
+            let store = self.preferences_path.as_deref().map(project_store);
+            let root = project.root.clone();
+            if let Err(error) = Projects::default().save_appearance(
+                root.clone(),
+                appearance.clone(),
+                store.as_deref(),
+            ) {
+                panel.error =
+                    Some(format!("Could not save project appearance: {error}"));
+                cx.notify();
+                return;
+            }
+            TerminalEvent::ProjectAppearanceSaved(root, appearance)
+        } else {
+            let preferences = TerminalPreferences {
+                family: Some(draft.font.family.to_string()),
+                size: draft.size,
+                line_height: LineHeight::Percent(draft.line_height),
+                interface: panel.interface.clone(),
+            };
+            if let Some(path) = &self.preferences_path
+                && let Err(error) = preferences.save(path)
+            {
                 panel.error =
                     Some(format!("Could not save terminal settings: {error}"));
                 cx.notify();
                 return;
             }
-        }
+            TerminalEvent::AppearanceSaved(draft, panel.interface.clone())
+        };
         self.settings = None;
-        cx.emit(TerminalEvent::AppearanceSaved(
-            self.paint_cache.borrow().appearance.clone(),
-        ));
+        cx.emit(event);
         cx.notify();
     }
 
@@ -205,29 +508,36 @@ impl TerminalView {
             return;
         };
         panel.error = None;
-        if let Some(size) = panel.size_entry.value() {
-            let mut cache = self.paint_cache.borrow_mut();
-            let mut appearance = cache.appearance.clone();
-            appearance.size = size;
-            cache.set_appearance(appearance);
+        if let Some(size) = panel.size_entry().value() {
+            if panel.group == Group::Interface {
+                panel.interface.size = size;
+                cx.emit(TerminalEvent::InterfacePreviewChanged);
+            } else {
+                let mut cache = self.paint_cache.borrow_mut();
+                let mut appearance = cache.appearance.clone();
+                appearance.size = size;
+                cache.set_appearance(appearance);
+            }
         }
         cx.notify();
     }
 
-    fn toggle_size_menu(&mut self, cx: &mut Context<Self>) {
+    fn toggle_menu(&mut self, field: Field, cx: &mut Context<Self>) {
         let Some(panel) = &mut self.settings else {
             return;
         };
-        panel.field = Field::Size;
-        if panel.size_menu.take().is_none() {
-            let size = self.paint_cache.borrow().appearance.size;
-            let index = SIZE_PRESETS
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, preset)| preset.abs_diff(size))
-                .map_or(0, |(index, _)| index);
-            panel.size_menu = Some(index);
-            panel.size_scroll.scroll_to_item(index);
+        let close = panel.field == field && panel.menu.is_some();
+        panel.field = field;
+        panel.menu = None;
+        if !close {
+            let size = if panel.group == Group::Interface {
+                panel.interface.size
+            } else {
+                self.paint_cache.borrow().appearance.size
+            };
+            let index = panel.selected_option(field, size);
+            panel.menu = Some(index);
+            panel.menu_scroll.scroll_to_item(index);
         }
         cx.notify();
     }
@@ -235,9 +545,9 @@ impl TerminalView {
     fn choose_size(&mut self, size: u16, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.settings {
             panel.field = Field::Size;
-            panel.size_menu = None;
-            panel.size_entry = SizeEntry::new(size);
-            panel.size_entry.select_all();
+            panel.menu = None;
+            *panel.size_entry_mut() = SizeEntry::new(size);
+            panel.size_entry_mut().select_all();
             self.preview_typed_size(cx);
         }
     }
@@ -255,14 +565,19 @@ impl TerminalView {
         };
         if modifiers.control
             && modifiers.alt
-            && !modifiers.shift
             && !modifiers.platform
             && stroke.key == "s"
         {
-            if self.settings.is_some() {
+            let edit_project = modifiers.shift && self.project.is_some();
+            if modifiers.shift && !edit_project {
+                return false;
+            }
+            if self.settings.as_ref().is_some_and(|panel| {
+                panel.project_color.is_some() == edit_project
+            }) {
                 self.cancel_settings(cx);
             } else {
-                self.open_settings(cx);
+                self.open_appearance_settings(edit_project, cx);
             }
             return true;
         }
@@ -270,6 +585,10 @@ impl TerminalView {
             return false;
         };
         let key = stroke.key.as_str();
+        if let Some(group) = Group::shortcut(stroke) {
+            self.select_group(group, cx);
+            return true;
+        }
         if panel.field == Field::Size
             && primary
             && !modifiers.alt
@@ -282,7 +601,7 @@ impl TerminalView {
             return true;
         }
         let field = panel.field;
-        if panel.size_menu.is_some() && self.handle_size_menu_key(key, cx) {
+        if panel.menu.is_some() && self.handle_menu_key(key, cx) {
             return true;
         }
         let panel = self.settings.as_mut().expect("settings remain open");
@@ -290,27 +609,33 @@ impl TerminalView {
             "escape" => self.cancel_settings(cx),
             "enter" => self.save_settings(cx),
             "tab" => {
-                panel.size_menu = None;
-                panel.field = field.tab(modifiers.shift);
-                if panel.field == Field::Size {
-                    panel.size_entry.select_all();
-                }
+                panel.tab(modifiers.shift);
                 cx.notify();
             }
-            "space" if field == Field::Size => self.toggle_size_menu(cx),
+            "space" if panel.option_count(field) > 0 => {
+                self.toggle_menu(field, cx);
+            }
             "backspace" if field == Field::Size => {
-                panel.size_menu = None;
-                panel.size_entry.backspace();
+                panel.menu = None;
+                panel.size_entry_mut().backspace();
                 self.preview_typed_size(cx);
             }
             "up" => self.adjust_setting(
                 field,
-                if field == Field::Family { -1 } else { 1 },
+                if matches!(field, Field::Family | Field::Color) {
+                    -1
+                } else {
+                    1
+                },
                 cx,
             ),
             "down" => self.adjust_setting(
                 field,
-                if field == Field::Family { 1 } else { -1 },
+                if matches!(field, Field::Family | Field::Color) {
+                    1
+                } else {
+                    -1
+                },
                 cx,
             ),
             "left" if field != Field::Size => {
@@ -324,8 +649,8 @@ impl TerminalView {
                 if !text.is_empty()
                     && text.bytes().all(|byte| byte.is_ascii_digit())
                 {
-                    panel.size_menu = None;
-                    panel.size_entry.insert(text);
+                    panel.menu = None;
+                    panel.size_entry_mut().insert(text);
                     self.preview_typed_size(cx);
                 }
             }
@@ -340,16 +665,16 @@ impl TerminalView {
         };
         match key {
             "a" => {
-                panel.size_menu = None;
-                panel.size_entry.select_all();
+                panel.menu = None;
+                panel.size_entry_mut().select_all();
                 cx.notify();
             }
             "v" => {
                 if let Some(text) =
                     cx.read_from_clipboard().and_then(|item| item.text())
                 {
-                    panel.size_menu = None;
-                    panel.size_entry.insert(text.trim());
+                    panel.menu = None;
+                    panel.size_entry_mut().insert(text.trim());
                     self.preview_typed_size(cx);
                 }
             }
@@ -357,90 +682,184 @@ impl TerminalView {
         }
     }
 
-    fn handle_size_menu_key(
-        &mut self,
-        key: &str,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    fn handle_menu_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(panel) = &mut self.settings else {
             return false;
         };
-        let Some(index) = panel.size_menu else {
+        let Some(index) = panel.menu else {
             return false;
         };
+        let field = panel.field;
+        let last = panel.option_count(field) - 1;
         let next = match key {
             "escape" | "space" => {
-                self.toggle_size_menu(cx);
+                self.toggle_menu(field, cx);
                 return true;
             }
             "enter" => {
-                self.choose_size(SIZE_PRESETS[index], cx);
+                self.choose_option(field, index, cx);
                 return true;
             }
             "up" => index.saturating_sub(1),
-            "down" => (index + 1).min(SIZE_PRESETS.len() - 1),
+            "down" => (index + 1).min(last),
             "home" => 0,
-            "end" => SIZE_PRESETS.len() - 1,
+            "end" => last,
             _ => return false,
         };
-        panel.size_menu = Some(next);
-        panel.size_scroll.scroll_to_item(next);
+        panel.menu = Some(next);
+        panel.menu_scroll.scroll_to_item(next);
         cx.notify();
         true
     }
 
     pub(super) fn render_settings(&self, cx: &Context<Self>) -> Option<Div> {
         let panel = self.settings.as_ref()?;
-        let appearance = self.paint_cache.borrow().appearance.clone();
-        let family = appearance.font.family.clone();
-        let row_height = appearance.row_height(cx.text_system());
-        let row_pixels = f32::from(row_height);
+        let project_name = self
+            .project
+            .as_ref()
+            .map(|project| project_name(&project.root).into_owned());
+        let title = match (&project_name, panel.project_color) {
+            (Some(name), Some(_)) => format!("{name} · Project appearance"),
+            _ => "Settings".into(),
+        };
+        let text_size = panel.interface.pixels();
         let editor = div()
-            .id("terminal-settings")
             .w_full()
-            .max_w(px(460.))
+            .max_w(px(660.))
             .max_h_full()
-            .overflow_y_scroll()
             .bg(rgb(0x24_25_37))
             .rounded_lg()
             .border_1()
             .border_color(rgb(0x45_47_5a))
+            .flex()
+            .text_color(rgb(0xcd_d6_f4))
+            .child(Self::settings_sidebar(panel, cx))
+            .child(self.settings_page(
+                panel,
+                &title,
+                project_name.is_some(),
+                cx,
+            ));
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .bg(rgba(0x11_11_1b_a0))
+                .p(px(6.))
+                .text_size(text_size)
+                .when_some(panel.interface.family.clone(), |div, family| {
+                    div.font_family(family)
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(editor),
+        )
+    }
+
+    fn settings_sidebar(panel: &Panel, cx: &Context<Self>) -> Div {
+        let project = panel.project_color.is_some();
+        let text_size = panel.interface.pixels();
+        div()
+            .w((text_size * 8.5).max(px(144.)))
+            .max_w(relative(0.4))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .p(px(12.))
+            .border_r_1()
+            .border_color(rgb(0x45_47_5a))
+            .children(
+                [
+                    (Group::Appearance, "Appearance", "Alt+1"),
+                    (Group::Interface, "Interface", "Alt+2"),
+                ]
+                .into_iter()
+                .filter(|(group, _, _)| !project || *group == Group::Appearance)
+                .map(|(group, label, shortcut)| {
+                    button(
+                        label,
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_ellipsis().child(label))
+                            .children((!project).then(|| {
+                                div()
+                                    .text_size(
+                                        panel.interface.pixels() - px(3.),
+                                    )
+                                    .text_color(rgb(0xa6_ad_c8))
+                                    .child(shortcut)
+                            })),
+                    )
+                    .bg(rgb(if panel.group == group {
+                        0x45_56_78
+                    } else {
+                        0x24_25_37
+                    }))
+                    .on_click(cx.listener(
+                        move |view, _, _, cx| view.select_group(group, cx),
+                    ))
+                }),
+            )
+    }
+
+    fn settings_page(
+        &self,
+        panel: &Panel,
+        title: &str,
+        has_project: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let appearance = self.paint_cache.borrow().appearance.clone();
+        let text_size = panel.interface.pixels();
+        let page = if panel.group == Group::Appearance {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .when(has_project && panel.project_color.is_none(), |div| {
+                    div.child(
+                        button(
+                            "project-appearance",
+                            "Project appearance (Ctrl+Alt+Shift+S)",
+                        )
+                        .on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.open_appearance_settings(true, cx);
+                            },
+                        )),
+                    )
+                })
+                .child(Self::appearance_fields(panel, &appearance, cx))
+                .child(Self::appearance_preview(
+                    &appearance,
+                    self.model.borrow().theme,
+                    cx,
+                ))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(Self::dropdown(panel, Field::Family, "App font", cx))
+                .child(Self::size_control(panel, "App font size", cx))
+        };
+        div()
+            .id("terminal-settings")
+            .flex_1()
+            .min_w_0()
+            .max_h_full()
+            .overflow_y_scroll()
             .p(px(18.))
             .gap(px(12.))
             .flex()
             .flex_col()
-            .text_color(rgb(0xcd_d6_f4))
-            .text_size(px(14.))
-            .child(div().text_size(px(19.)).child("Terminal settings"))
-            .child(Self::adjustment_row(
-                Field::Family,
-                panel.field,
-                "Font",
-                family.to_string(),
-                cx,
-            ))
-            .child(Self::size_control(panel, cx))
-            .child(Self::adjustment_row(
-                Field::Spacing,
-                panel.field,
-                "Line height",
-                format!(
-                    "{:.2}× · {row_pixels:.0} px",
-                    f32::from(appearance.line_height) / 100.0,
-                ),
-                cx,
-            ))
-            .child(
-                div()
-                    .bg(rgb(0x1e_1e_2e))
-                    .rounded_md()
-                    .p(px(8.))
-                    .font_family(family)
-                    .text_size(px(f32::from(appearance.size)))
-                    .line_height(row_height)
-                    .overflow_hidden()
-                    .child("Å A\u{0302} 0123 │ ~/project $\njp gy    │ ~/project $"),
-            )
+            .child(div().text_size(text_size + px(4.)).child(title.to_owned()))
+            .child(page)
             .children(panel.error.as_ref().map(|error| {
                 div().text_color(rgb(0xf3_8b_a8)).child(error.clone())
             }))
@@ -453,9 +872,9 @@ impl TerminalView {
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(text_size - px(2.))
                             .text_color(rgb(0xa6_ad_c8))
-                            .child("Tab to switch · Space opens size list"),
+                            .child("Tab to switch · Space opens dropdowns"),
                     )
                     .child(
                         div()
@@ -467,43 +886,97 @@ impl TerminalView {
                                         view.cancel_settings(cx);
                                     })),
                             )
-                            .child(
-                                button("save-settings", "Save (Enter)")
-                                    .bg(rgb(0x89_b4_fa))
-                                    .text_color(rgb(0x18_18_25))
-                                    .hover(|style| style.bg(rgb(0xb4_be_fe)))
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.save_settings(cx);
-                                    })),
-                            ),
+                            .child(Self::save_button(cx)),
                     ),
-            );
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(rgba(0x11_11_1b_a0))
-                .p(px(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(editor),
-        )
+            )
     }
 
-    fn adjustment_row(
-        field: Field,
+    fn save_button(cx: &Context<Self>) -> impl IntoElement {
+        button_with_hover("save-settings", "Save (Enter)", 0xb4_be_fe)
+            .bg(rgb(0x89_b4_fa))
+            .text_color(rgb(0x18_18_25))
+            .on_click(cx.listener(|view, _, _, cx| view.save_settings(cx)))
+    }
+
+    fn appearance_fields(
+        panel: &Panel,
+        appearance: &Appearance,
+        cx: &Context<Self>,
+    ) -> Div {
+        let row_pixels = f32::from(appearance.row_height(cx.text_system()));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .when(panel.project_color.is_some(), |div| {
+                div.child(Self::dropdown(
+                    panel,
+                    Field::Color,
+                    "Project color",
+                    cx,
+                ))
+                .child(Self::dropdown(
+                    panel,
+                    Field::FontSource,
+                    "Font settings",
+                    cx,
+                ))
+            })
+            .when(panel.edits_font(), |div| {
+                div.child(Self::dropdown(panel, Field::Family, "Font", cx))
+                    .child(Self::size_control(panel, "Text size", cx))
+                    .child(Self::spacing_control(
+                        panel.field,
+                        "Line height",
+                        format!(
+                            "{:.2}× · {row_pixels:.1} px",
+                            f32::from(appearance.line_height) / 100.0
+                        ),
+                        cx,
+                    ))
+            })
+    }
+
+    fn appearance_preview(
+        appearance: &Appearance,
+        theme: TerminalTheme,
+        cx: &Context<Self>,
+    ) -> Div {
+        div()
+            .bg(rgb(theme.background))
+            .rounded_md()
+            .p(px(8.))
+            .font_family(appearance.font.family.clone())
+            .text_size(appearance.pixels())
+            .line_height(appearance.row_height(cx.text_system()))
+            .overflow_hidden()
+            .child("Å A\u{0302} 0123 │ ~/project $\njp gy    │ ~/project $")
+            .child(
+                div().flex().flex_wrap().gap(px(10.)).children(
+                    [
+                        ("Info", 0x89_b4_fa),
+                        ("OK", 0xa6_e3_a1),
+                        ("Warning", 0xf9_e2_af),
+                        ("Error", 0xf3_8b_a8),
+                        ("Muted", 0x58_5b_70),
+                    ]
+                    .map(|(label, color)| {
+                        div()
+                            .text_color(rgb(
+                                theme.readable_text(color, theme.background)
+                            ))
+                            .child(label)
+                    }),
+                ),
+            )
+    }
+
+    fn spacing_control(
         selected: Field,
         label: &'static str,
         value: String,
         cx: &Context<Self>,
     ) -> Div {
-        let (previous, next, minus, plus) = if field == Field::Family {
-            ("previous-font", "next-font", "‹", "›")
-        } else {
-            ("decrease-spacing", "increase-spacing", "−", "+")
-        };
         div()
             .flex()
             .flex_col()
@@ -518,37 +991,107 @@ impl TerminalView {
                     .border_1()
                     .rounded_md()
                     .p(px(2.))
-                    .border_color(rgb(if selected == field {
+                    .border_color(rgb(if selected == Field::Spacing {
                         0x89_b4_fa
                     } else {
                         0x45_47_5a
                     }))
-                    .child(button(previous, minus).on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.adjust_setting(field, -1, cx);
-                        },
-                    )))
+                    .child(button("decrease-spacing", "−").on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.adjust_setting(Field::Spacing, -1, cx);
+                        }),
+                    ))
                     .child(
                         div().flex_1().min_w_0().text_ellipsis().child(value),
                     )
-                    .child(button(next, plus).on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.adjust_setting(field, 1, cx);
-                        },
-                    ))),
+                    .child(button("increase-spacing", "+").on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.adjust_setting(Field::Spacing, 1, cx);
+                        }),
+                    )),
             )
     }
 
-    fn size_control(panel: &Panel, cx: &Context<Self>) -> Div {
+    fn dropdown(
+        panel: &Panel,
+        field: Field,
+        label: &'static str,
+        cx: &Context<Self>,
+    ) -> Div {
+        let open = panel.field == field && panel.menu.is_some();
+        let current = panel.selected_option(field, 0);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(div().text_color(rgb(0xa6_ad_c8)).child(label))
+            .child(
+                button(label, Self::option_label(panel, field, current))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .border_1()
+                    .border_color(rgb(if panel.field == field {
+                        0x89_b4_fa
+                    } else {
+                        0x45_47_5a
+                    }))
+                    .child(if open { "▴" } else { "▾" })
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.toggle_menu(field, cx);
+                    })),
+            )
+            .children(
+                panel
+                    .menu
+                    .filter(|_| open)
+                    .map(|index| Self::options(panel, field, index, cx)),
+            )
+    }
+
+    fn option_label(panel: &Panel, field: Field, index: usize) -> Div {
+        let mut label = div().min_w_0().flex().gap(px(8.)).items_center();
+        let text = match field {
+            Field::Color => {
+                let color = ProjectColor::ALL[index];
+                label = label.child(
+                    div()
+                        .flex_none()
+                        .size(px(12.))
+                        .rounded_sm()
+                        .bg(rgb(color.rgb())),
+                );
+                color.label().into()
+            }
+            Field::FontSource => {
+                ["Inherit global settings", "Override for this project"][index]
+                    .into()
+            }
+            Field::Family if panel.group == Group::Interface => {
+                index.checked_sub(1).map_or_else(
+                    || "System default".into(),
+                    |index| panel.interface_families[index].clone(),
+                )
+            }
+            Field::Family => panel.families[index].family.to_string(),
+            Field::Size => format!("{} px", SIZE_PRESETS[index]),
+            Field::Spacing => unreachable!("line height has no dropdown"),
+        };
+        label.child(div().min_w_0().truncate().child(text))
+    }
+
+    fn size_control(
+        panel: &Panel,
+        label: &'static str,
+        cx: &Context<Self>,
+    ) -> Div {
         let selected = panel.field == Field::Size;
-        let value = panel.size_entry.text.clone();
+        let entry = panel.size_entry();
+        let value = entry.text.clone();
         let editor = button(
             "size-entry",
             div().child(value).bg(rgb(
-                if selected
-                    && panel.size_entry.all_selected
-                    && panel.size_menu.is_none()
-                {
+                if selected && entry.all_selected && panel.menu.is_none() {
                     0x45_56_78
                 } else {
                     0x24_25_37
@@ -560,25 +1103,27 @@ impl TerminalView {
         .on_click(cx.listener(|view, _, _, cx| {
             if let Some(panel) = &mut view.settings {
                 panel.field = Field::Size;
-                panel.size_menu = None;
-                panel.size_entry.select_all();
+                panel.menu = None;
+                panel.size_entry_mut().select_all();
                 cx.notify();
             }
         }));
         let trigger = button(
             "size-dropdown",
-            if panel.size_menu.is_some() {
+            if selected && panel.menu.is_some() {
                 "▴"
             } else {
                 "▾"
             },
         )
-        .on_click(cx.listener(|view, _, _, cx| view.toggle_size_menu(cx)));
+        .on_click(
+            cx.listener(|view, _, _, cx| view.toggle_menu(Field::Size, cx)),
+        );
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().text_color(rgb(0xa6_ad_c8)).child("Text size"))
+            .child(div().text_color(rgb(0xa6_ad_c8)).child(label))
             .child(
                 div()
                     .flex()
@@ -597,48 +1142,54 @@ impl TerminalView {
                     .child(trigger),
             )
             .children(
-                panel.size_menu.map(|index| {
-                    Self::size_options(index, &panel.size_scroll, cx)
-                }),
+                panel
+                    .menu
+                    .filter(|_| selected)
+                    .map(|index| Self::options(panel, Field::Size, index, cx)),
             )
-            .children(panel.size_entry.value().is_none().then(|| {
+            .children(entry.value().is_none().then(|| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(panel.interface.pixels() - px(2.))
                     .text_color(rgb(0xf3_8b_a8))
                     .child("Enter a whole number from 8 to 36.")
             }))
     }
 
-    fn size_options(
+    fn options(
+        panel: &Panel,
+        field: Field,
         index: usize,
-        scroll: &ScrollHandle,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let row_height = panel.interface.pixels() + px(10.);
         div()
-            .id("size-options")
-            .h(px(126.))
+            .id("settings-options")
+            .h(if field == Field::FontSource {
+                row_height * 2. + px(2.)
+            } else {
+                px(126.)
+            })
             .flex_shrink_0()
             .overflow_y_scroll()
-            .track_scroll(scroll)
+            .track_scroll(&panel.menu_scroll)
             .bg(rgb(0x1e_1e_2e))
             .rounded_md()
             .border_1()
             .border_color(rgb(0x45_47_5a))
-            .children(SIZE_PRESETS.iter().copied().enumerate().map(
-                |(i, size)| {
-                    button(("preset", i), format!("{size} px"))
-                        .w_full()
-                        .h(px(26.))
-                        .bg(rgb(if i == index {
-                            0x45_56_78
-                        } else {
-                            0x1e_1e_2e
-                        }))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.choose_size(size, cx);
-                        }))
-                },
-            ))
+            .children((0..panel.option_count(field)).map(|i| {
+                button(
+                    ("settings-option", i),
+                    Self::option_label(panel, field, i),
+                )
+                .w_full()
+                .h(row_height)
+                .bg(rgb(if i == index { 0x45_56_78 } else { 0x1e_1e_2e }))
+                .on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.choose_option(field, i, cx);
+                    },
+                ))
+            }))
     }
 }
 
@@ -646,13 +1197,21 @@ pub(super) fn button(
     id: impl Into<gpui::ElementId>,
     label: impl IntoElement,
 ) -> gpui::Stateful<Div> {
+    button_with_hover(id, label, 0x45_47_5a)
+}
+
+fn button_with_hover(
+    id: impl Into<gpui::ElementId>,
+    label: impl IntoElement,
+    hover_color: u32,
+) -> gpui::Stateful<Div> {
     div()
         .id(id)
         .rounded_md()
         .px(px(8.))
         .py(px(4.))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x45_47_5a)))
+        .hover(|style| style.bg(rgb(hover_color)))
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })

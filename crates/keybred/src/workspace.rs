@@ -1,0 +1,318 @@
+//! The tabs, folders and recent terminals saved with the workspace.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::agent_session::AgentSession;
+use crate::preferences::write_config;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct TabLocation {
+    pub(crate) directory: PathBuf,
+    pub(crate) project: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agent: Option<AgentSession>,
+}
+
+impl TabLocation {
+    pub(crate) fn resolve(&self, fallback: &Path) -> PathBuf {
+        std::iter::once(self.directory.as_path())
+            .chain(self.project.as_deref())
+            .find(|path| path.is_absolute() && path.is_dir())
+            .unwrap_or(fallback)
+            .to_owned()
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct Workspace {
+    pub(crate) tabs: Vec<TabLocation>,
+    pub(crate) active: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recent: Vec<RecentTerminal>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RecentTerminal {
+    // `save` converts a live tab ID to a zero-based position; `restore` maps it back.
+    Open(usize),
+    Closed(TabLocation),
+}
+
+#[derive(Default)]
+pub(crate) struct RecentTerminals(Vec<RecentTerminal>);
+
+impl RecentTerminals {
+    pub(crate) fn restore(
+        mut saved: Vec<RecentTerminal>,
+        restored_ids: &[Option<usize>],
+        active_id: usize,
+    ) -> Self {
+        let mut open = std::collections::HashSet::new();
+        saved.retain_mut(|entry| match entry {
+            RecentTerminal::Open(index) => {
+                if let Some(id) = restored_ids.get(*index).copied().flatten()
+                    && open.insert(id)
+                {
+                    *index = id;
+                    return true;
+                }
+                false
+            }
+            RecentTerminal::Closed(_) => true,
+        });
+        for id in restored_ids.iter().flatten().rev() {
+            if open.insert(*id) {
+                saved.push(RecentTerminal::Open(*id));
+            }
+        }
+        let mut visits = Self(saved);
+        visits.visit(active_id);
+        visits.trim();
+        visits
+    }
+
+    pub(crate) fn entries(&self) -> &[RecentTerminal] {
+        &self.0
+    }
+
+    pub(crate) fn visit(&mut self, id: usize) {
+        self.0.retain(|entry| *entry != RecentTerminal::Open(id));
+        self.0.insert(0, RecentTerminal::Open(id));
+    }
+
+    pub(crate) fn close(&mut self, id: usize, location: TabLocation) {
+        let closed = RecentTerminal::Closed(location);
+        if let Some(entry) = self
+            .0
+            .iter_mut()
+            .find(|entry| **entry == RecentTerminal::Open(id))
+        {
+            *entry = closed;
+        } else {
+            self.0.push(closed);
+        }
+        self.trim();
+    }
+
+    pub(crate) fn forget_closed(&mut self, index: usize) {
+        if matches!(self.0.get(index), Some(RecentTerminal::Closed(_))) {
+            self.0.remove(index);
+        }
+    }
+
+    pub(crate) fn save(&self, open_ids: &[usize]) -> Vec<RecentTerminal> {
+        self.0
+            .iter()
+            .filter_map(|entry| match entry {
+                RecentTerminal::Open(id) => open_ids
+                    .iter()
+                    .position(|key| key == id)
+                    .map(RecentTerminal::Open),
+                RecentTerminal::Closed(_) => Some(entry.clone()),
+            })
+            .collect()
+    }
+
+    fn trim(&mut self) {
+        let mut closed = 0;
+        self.0.retain(|entry| {
+            if matches!(entry, RecentTerminal::Closed(_)) {
+                closed += 1;
+                closed <= 50
+            } else {
+                true
+            }
+        });
+    }
+}
+
+impl Workspace {
+    pub(crate) fn load(path: &Path) -> io::Result<Self> {
+        match fs::read_to_string(path) {
+            Ok(contents) => Self::decode(&contents),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(Self::default())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn decode(contents: &str) -> io::Result<Self> {
+        let mut workspace: Self = serde_json::from_str(contents)?;
+        workspace.active =
+            workspace.active.min(workspace.tabs.len().saturating_sub(1));
+        for tab in &mut workspace.tabs {
+            if tab.project.as_ref().is_some_and(|root| !root.is_absolute()) {
+                tab.project = None;
+            }
+        }
+        for entry in &mut workspace.recent {
+            if let RecentTerminal::Closed(location) = entry
+                && location
+                    .project
+                    .as_ref()
+                    .is_some_and(|root| !root.is_absolute())
+            {
+                location.project = None;
+            }
+        }
+        Ok(workspace)
+    }
+
+    pub(crate) fn save(&self, path: &Path) -> io::Result<()> {
+        write_config(path, &serde_json::to_string_pretty(self)?)
+    }
+}
+
+pub(crate) fn workspace_path(terminal_config: &Path) -> PathBuf {
+    terminal_config.with_file_name("workspace.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::TabProgram;
+    use uuid::Uuid;
+
+    #[test]
+    fn workspace_preserves_tab_order_directories_and_active_tab() {
+        let current = std::env::current_dir().unwrap();
+        let workspace = Workspace {
+            active: 1,
+            recent: Vec::new(),
+            tabs: vec![
+                TabLocation {
+                    directory: current.clone(),
+                    project: None,
+                    agent: None,
+                },
+                TabLocation {
+                    directory: current.join("sub dir"),
+                    project: Some(current),
+                    agent: None,
+                },
+            ],
+        };
+        assert_eq!(
+            Workspace::decode(&serde_json::to_string(&workspace).unwrap())
+                .unwrap(),
+            workspace
+        );
+        assert_eq!(
+            workspace.tabs[1].resolve(&workspace.tabs[0].directory),
+            workspace.tabs[0].directory
+        );
+        let directory = std::env::temp_dir()
+            .join(format!("keybred-workspace-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let path = workspace_path(&directory.join("terminal.conf"));
+        assert_eq!(Workspace::load(&path).unwrap(), Workspace::default());
+        workspace.save(&path).unwrap();
+        assert_eq!(Workspace::load(&path).unwrap(), workspace);
+        fs::write(&path, "invalid").unwrap();
+        assert!(Workspace::load(&path).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn invalid_active_index_and_relative_folders_have_safe_fallbacks() {
+        let workspace = Workspace::decode(
+            r#"{"tabs":[{"directory":"relative", "project":"relative"}], "active":99}"#,
+        )
+        .unwrap();
+        let launch = std::env::current_dir().unwrap();
+        assert_eq!(workspace.active, 0);
+        assert_eq!(workspace.tabs[0].project, None);
+        assert_eq!(workspace.tabs[0].resolve(&launch), launch);
+    }
+
+    #[test]
+    fn preserves_distinct_agent_conversations_in_the_same_directory() {
+        let project = std::env::current_dir().unwrap();
+        let tabs = [
+            (TabProgram::Codex, Some(Uuid::from_u128(1))),
+            (TabProgram::Codex, Some(Uuid::from_u128(2))),
+            (TabProgram::Claude, Some(Uuid::from_u128(3))),
+            (TabProgram::Claude, None),
+        ]
+        .map(|(program, id)| TabLocation {
+            directory: project.join("src"),
+            project: Some(project.clone()),
+            agent: Some(AgentSession { program, id }),
+        })
+        .to_vec();
+        let workspace = Workspace {
+            tabs,
+            active: 2,
+            recent: Vec::new(),
+        };
+        assert_eq!(
+            Workspace::decode(&serde_json::to_string(&workspace).unwrap())
+                .unwrap(),
+            workspace
+        );
+    }
+
+    #[test]
+    fn recent_history_remaps_open_tabs_and_keeps_closed_locations() {
+        use RecentTerminal::{Closed, Open};
+        let folder = TabLocation {
+            directory: std::env::current_dir().unwrap(),
+            ..TabLocation::default()
+        };
+        let mut recent = RecentTerminals::restore(
+            vec![
+                Open(1),
+                Closed(folder.clone()),
+                Open(0),
+                Open(1),
+                Open(9),
+                Open(2),
+            ],
+            &[Some(10), Some(20), None, Some(40)],
+            20,
+        );
+        assert_eq!(
+            recent.entries(),
+            &[Open(20), Closed(folder.clone()), Open(10), Open(40)]
+        );
+        recent.visit(10);
+        recent.close(10, folder.clone());
+        assert_eq!(
+            recent.entries(),
+            &[
+                Closed(folder.clone()),
+                Open(20),
+                Closed(folder.clone()),
+                Open(40)
+            ]
+        );
+        recent.forget_closed(1);
+        recent.forget_closed(2);
+        recent.visit(50);
+        assert_eq!(
+            recent.save(&[20, 50]),
+            vec![Open(1), Closed(folder), Open(0)]
+        );
+    }
+
+    #[test]
+    fn recent_history_caps_closed_entries_and_retains_open_tabs() {
+        use RecentTerminal::{Closed, Open};
+        let closed = TabLocation::default();
+        let mut recent = RecentTerminals::restore(
+            vec![Closed(closed.clone()); 55],
+            &[Some(10)],
+            10,
+        );
+        assert_eq!(recent.entries().len(), 51);
+        assert_eq!(recent.entries()[0], Open(10));
+        recent.close(99, closed);
+        assert_eq!(recent.entries().len(), 51);
+    }
+}

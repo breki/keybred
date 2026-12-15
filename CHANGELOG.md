@@ -31,6 +31,16 @@ and this project adheres to
   default to Fira Code at 20 pixels when available.
 - Restore the last window size, maximized or fullscreen mode, and position where
   the desktop supports application placement.
+- Open project-scoped shell, Codex, and Claude Code tabs with automatic project
+  colors and optional font overrides. Restore open tabs and saved agent sessions
+  on launch.
+- Browse recent terminals and recently active Codex and Claude Code
+  conversations. Resume a conversation in its saved folder and create the
+  project when needed.
+- Show agent activity on tabs and display Git modification status, CPU, RAM, and
+  disk usage in the status bar.
+- Install a separate Keybred Daily build with its own preferences and workspace.
+  Update the next launch without replacing the running instance.
 
 ### Changed
 
@@ -43,6 +53,9 @@ and this project adheres to
   server-deployment scaffolding.
 - Compare idle, streaming and bulk terminal replies against WezTerm on X11 or
   Wayland.
+- Group settings under Appearance and Interface, add a separate 16 px app font
+  setting, improve the active tab highlight, and confirm Ctrl+Shift+Q before
+  quitting.
 
 ### Fixed
 
@@ -56,6 +69,11 @@ and this project adheres to
   remains open.
 - Account for descenders when sizing terminal rows on graphics backends that
   report negative descent.
+- Use the shared Codex background server when available so Keybred tabs can
+  share a live conversation with a paired ChatGPT Remote client. Preserve
+  session identity for tab restore.
+- Allow tighter terminal line heights, preserve readable project colors, and
+  keep the quit dialog buttons inside the dialog.
 
 ### Removed
 
