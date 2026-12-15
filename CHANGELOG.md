@@ -43,6 +43,8 @@ and this project adheres to
   Update the next launch without replacing the running instance.
 - Add the Keybred cream keycap icon to the Wayland title bar, the Linux Daily
   desktop entry, and the Windows executable.
+- Select characters or whole lines in terminal copy mode with Ctrl+Shift+X and
+  copy them with Ctrl+Shift+C.
 
 ### Changed
 

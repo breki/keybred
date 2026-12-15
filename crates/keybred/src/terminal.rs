@@ -1,5 +1,8 @@
 //! Headless terminal state and keyboard encoding.
 
+mod copy_mode;
+pub(crate) use copy_mode::CopyMode;
+
 use std::sync::LazyLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -414,7 +417,7 @@ pub struct Frame {
     pub rows: usize,
     /// Every visible cell, including blank cells.
     pub cells: Vec<CellSnapshot>,
-    /// Cursor column and row; hidden while navigating history.
+    /// Cursor column and row, including the copy cursor when active.
     pub cursor: Option<(usize, usize)>,
 }
 
@@ -448,6 +451,7 @@ pub struct TerminalModel {
     parser: Processor,
     events: Receiver<Event>,
     cell_pixels: (u16, u16),
+    copy_selection_kind: CopyMode,
     pub(crate) theme: TerminalTheme,
 }
 
@@ -469,13 +473,21 @@ impl TerminalModel {
             parser: Processor::new(),
             events,
             cell_pixels: (0, 0),
+            copy_selection_kind: CopyMode::Character,
             theme: TerminalTheme::default(),
         }
     }
 
     /// Parse output, retaining parser state across read boundaries.
     pub fn feed(&mut self, bytes: &[u8]) {
+        let alternate = self.alternate_screen();
         self.parser.advance(&mut self.term, bytes);
+        if self.copy_mode().is_some()
+            && (alternate != self.alternate_screen()
+                || self.term.vi_mode_cursor.point.line < self.term.topmost_line())
+        {
+            self.term.scroll_display(Scroll::Delta(0));
+        }
     }
 
     /// Resize the grid, preserving the minimum terminal dimensions.
@@ -565,6 +577,8 @@ impl TerminalModel {
         let columns = self.term.columns();
         let rows = self.term.screen_lines();
         let offset = self.scroll_offset();
+        let content = self.term.renderable_content();
+        let copy_mode = content.mode.contains(TermMode::VI);
         frame.columns = columns;
         frame.rows = rows;
         frame
@@ -574,12 +588,28 @@ impl TerminalModel {
             let line = i32::try_from(row).unwrap_or(i32::MAX)
                 - i32::try_from(offset).unwrap_or(i32::MAX);
             for column in 0..columns {
-                let cell =
-                    &self.term.grid()[Point::new(Line(line), Column(column))];
+                let point = Point::new(Line(line), Column(column));
+                let cell = &self.term.grid()[point];
                 let mut foreground = self.resolve(cell.fg);
                 let mut background = self.resolve(cell.bg);
                 if cell.flags.contains(Flags::INVERSE) {
                     std::mem::swap(&mut foreground, &mut background);
+                }
+                if content.selection.as_ref().is_some_and(|range| {
+                    range.contains(point)
+                        || cell.flags.contains(Flags::WIDE_CHAR)
+                            && range.contains(Point::new(
+                                point.line,
+                                point.column + 1,
+                            ))
+                        || cell.flags.contains(Flags::WIDE_CHAR_SPACER)
+                            && range.contains(Point::new(
+                                point.line,
+                                Column(column.saturating_sub(1)),
+                            ))
+                }) {
+                    foreground = 0xf0_f3_ff;
+                    background = 0x47_55_78;
                 }
                 let snapshot = &mut frame.cells[row * columns + column];
                 snapshot.text.clear();
@@ -600,11 +630,12 @@ impl TerminalModel {
                     cell.flags.intersects(Flags::ALL_UNDERLINES);
             }
         }
-        let point = self.term.grid().cursor.point;
-        frame.cursor = if offset == 0
-            && self.term.mode().contains(TermMode::SHOW_CURSOR)
+        let point = content.cursor.point;
+        frame.cursor = if copy_mode
+            || (offset == 0 && content.mode.contains(TermMode::SHOW_CURSOR))
         {
-            usize::try_from(point.line.0)
+            let row = point.line.0 + i32::try_from(offset).unwrap_or(i32::MAX);
+            usize::try_from(row)
                 .ok()
                 .filter(|row| *row < rows)
                 .map(|row| (point.column.0, row))

@@ -8,6 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use alacritty_terminal::vi_mode::ViMotion;
+
 pub mod benchmark;
 mod icons;
 mod settings;
@@ -18,13 +20,13 @@ mod window_placement;
 mod window_state;
 
 use gpui::{
-    App, AppContext, Application, AsyncApp, Bounds, Context, EventEmitter,
-    FocusHandle, Font, FontStyle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ResizeEdge,
-    ScrollWheelEvent, ShapedLine, StatefulInteractiveElement, Styled, Task,
-    TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window, WindowBounds,
-    WindowDecorations, WindowOptions, canvas, div, fill, img, point, px, rgb,
-    size,
+    App, AppContext, Application, AsyncApp, Bounds, ClipboardItem, Context,
+    EventEmitter, FocusHandle, Font, FontStyle, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
+    ResizeEdge, ScrollWheelEvent, ShapedLine, StatefulInteractiveElement,
+    Styled, Task, TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window,
+    WindowBounds, WindowDecorations, WindowOptions, canvas, div, fill, img,
+    point, px, rgb, size,
 };
 
 use self::window::TerminalWindow;
@@ -39,8 +41,8 @@ use crate::presentation::{RowPlan, TextSpan, WindowEdge};
 use crate::projects::{ProjectAppearance, ProjectColor, ProjectFont};
 use crate::session::{Output, Session, SessionError, TabLaunch, TabProgram};
 use crate::terminal::{
-    CellSnapshot, Frame, InputAction, Key, TerminalModel, TerminalTheme,
-    encode_key, grid_dimensions, input_action,
+    CellSnapshot, CopyMode, Frame, InputAction, Key, TerminalModel,
+    TerminalTheme, encode_key, grid_dimensions, input_action,
 };
 use crate::workspace::{
     RecentTerminals, TabLocation, Workspace, workspace_path,
@@ -575,11 +577,31 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.model.borrow().copy_mode().is_some() {
+            self.copy_key(stroke, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.handle_settings_key(stroke, cx) {
             cx.stop_propagation();
             return;
         }
         let modifiers = &stroke.modifiers;
+        if modifiers.control
+            && modifiers.shift
+            && !modifiers.alt
+            && !modifiers.platform
+            && !modifiers.function
+            && stroke.key == "x"
+        {
+            if !event.is_held {
+                self.model.borrow_mut().start_copy_mode();
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let key = Key {
             name: stroke.key.clone(),
             text: stroke.key_char.clone(),
@@ -612,6 +634,41 @@ impl TerminalView {
         cx.notify();
     }
 
+    fn copy_key(&self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) {
+        let modifiers = &stroke.modifiers;
+        if modifiers.alt || modifiers.platform || modifiers.function {
+            return;
+        }
+        let mut model = self.model.borrow_mut();
+        if modifiers.control {
+            if modifiers.shift
+                && stroke.key == "c"
+                && let Some(text) = model.copied_text()
+            {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            return;
+        }
+        let motion = match stroke.key.as_str() {
+            "up" => ViMotion::Up,
+            "down" => ViMotion::Down,
+            "left" => ViMotion::Left,
+            "right" => ViMotion::Right,
+            "home" => ViMotion::First,
+            "end" => ViMotion::Last,
+            "escape" => return model.stop_copy_mode(),
+            "v" => {
+                return model.set_copy_mode(if modifiers.shift {
+                    CopyMode::Line
+                } else {
+                    CopyMode::Character
+                });
+            }
+            _ => return,
+        };
+        model.move_copy_cursor(motion, modifiers.shift);
+    }
+
     #[allow(clippy::cast_possible_truncation)]
     fn scroll(
         &mut self,
@@ -625,7 +682,13 @@ impl TerminalView {
         }
         let delta: f32 = event.delta.pixel_delta(px(20.)).y.into();
         let lines = (delta / 20.).round().clamp(-100., 100.) as i32;
-        if self.model.borrow().alternate_screen() {
+        let scroll_history = {
+            let model = self.model.borrow();
+            model.copy_mode().is_some() || !model.alternate_screen()
+        };
+        if scroll_history {
+            self.model.borrow_mut().scroll(lines);
+        } else {
             let key = Key::text(if lines >= 0 { "up" } else { "down" });
             let application_cursor = self.model.borrow().application_cursor();
             if let Some(bytes) = encode_key(&key, application_cursor) {
@@ -633,8 +696,6 @@ impl TerminalView {
                     &bytes.repeat(usize::try_from(lines.abs()).unwrap_or(0)),
                 );
             }
-        } else {
-            self.model.borrow_mut().scroll(lines);
         }
         cx.stop_propagation();
         cx.notify();
@@ -714,8 +775,27 @@ impl Render for TerminalView {
             .children(self.status.as_ref().map(|status| {
                 div().text_color(rgb(0xf3_8b_a8)).child(status.clone())
             }))
+            .children(self.model.borrow().copy_mode().map(copy_mode_hint))
             .children(panel)
     }
+}
+
+fn copy_mode_hint(mode: CopyMode) -> impl IntoElement {
+    let mode = match mode {
+        CopyMode::Character => "Copy mode · Characters",
+        CopyMode::Line => "Copy mode · Whole lines",
+    };
+    div()
+        .absolute()
+        .top_2()
+        .right_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(rgb(0x31_38_50))
+        .text_color(rgb(0xf0_f3_ff))
+        .text_sm()
+        .child(format!("{mode} · V / Shift+V · Ctrl+Shift+C · Esc"))
 }
 
 fn text_run(

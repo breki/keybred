@@ -7,3 +7,5 @@
   when available. Show CPU, RAM, and disk usage on the right.
 - [x] Replace the `- Codex` and `- Claude Code` suffixes on terminal tabs
   with the corresponding agent icon before the tab title.
+- [x] Add keyboard-first terminal copy with character and whole-line
+  selection. See [desktop controls](desktop.md#controls).

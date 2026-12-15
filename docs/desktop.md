@@ -56,6 +56,7 @@ after the app closes remain open. Input messages may be up to one MiB.
 | Ordinary keys | Forward to the terminal program |
 | Shift+PageUp / Shift+PageDown | Navigate shell history output |
 | Shift+End | Return to live output |
+| Ctrl+Shift+X | Enter terminal copy mode |
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+Alt+S | Open terminal settings |
 | Ctrl+Alt+Shift+S | Open the active project's appearance settings |
@@ -69,6 +70,12 @@ after the app closes remain open. Input messages may be up to one MiB.
 
 In the quit dialog, Cancel is selected initially. Press Tab, then Enter
 to confirm, or Escape to keep working.
+
+In copy mode, use the arrows to move and Shift+arrows to extend the
+selection. Press Shift+V to select whole lines or V to select characters.
+Whole-line selection follows soft wraps and preserves line breaks from
+the terminal output. Ctrl+Shift+C copies to the system clipboard. Press
+Escape to return control to the terminal program.
 
 **Recent terminals** lists your open tabs and up to 50 closed terminals
 in order of last use. Select an entry with the arrow keys and press
@@ -155,7 +162,7 @@ controls still needs verification.
 History shortcuts are forwarded in alternate-screen applications.
 The host leaves ordinary Ctrl+C, Ctrl+D, Ctrl+V and Tab available to the
 shell or TUI. OS window-management keys remain the way to close or switch
-the window. Mouse reporting, selection/copy and advanced keyboard protocols
+the window. Mouse reporting, mouse selection and advanced keyboard protocols
 are not implemented yet; they need further compatibility work.
 
 **Settings** has **Appearance** and **Interface** in the left sidebar.
