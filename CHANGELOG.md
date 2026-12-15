@@ -41,6 +41,8 @@ and this project adheres to
   disk usage in the status bar.
 - Install a separate Keybred Daily build with its own preferences and workspace.
   Update the next launch without replacing the running instance.
+- Add the Keybred cream keycap icon to the Wayland title bar, the Linux Daily
+  desktop entry, and the Windows executable.
 
 ### Changed
 
@@ -56,6 +58,8 @@ and this project adheres to
 - Group settings under Appearance and Interface, add a separate 16 px app font
   setting, improve the active tab highlight, and confirm Ctrl+Shift+Q before
   quitting.
+- Show Codex and Claude Code icons before terminal tab titles and display agent
+  activity with compact status icons and hover labels.
 
 ### Fixed
 

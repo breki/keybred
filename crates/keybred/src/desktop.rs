@@ -5,9 +5,11 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub mod benchmark;
+mod icons;
 mod settings;
 mod status_data;
 mod tabs;
@@ -21,7 +23,8 @@ use gpui::{
     KeyDownEvent, MouseButton, ParentElement, Pixels, Render, ResizeEdge,
     ScrollWheelEvent, ShapedLine, StatefulInteractiveElement, Styled, Task,
     TextRun, TitlebarOptions, UnderlineStyle, WeakEntity, Window, WindowBounds,
-    WindowDecorations, WindowOptions, canvas, div, fill, point, px, rgb, size,
+    WindowDecorations, WindowOptions, canvas, div, fill, img, point, px, rgb,
+    size,
 };
 
 use self::window::TerminalWindow;
@@ -140,7 +143,7 @@ pub fn launch_daily(directory: &Path) -> Result<(), DesktopError> {
 
 fn launch_profile(
     directory: &Path,
-    profile: &str,
+    profile: &'static str,
     label: &'static str,
 ) -> Result<(), DesktopError> {
     let application = Application::new();
@@ -190,6 +193,7 @@ fn launch_profile(
         None,
         WindowProfile {
             label,
+            app_id: Some(profile),
             preferences_path: path,
             interface,
         },
@@ -282,6 +286,7 @@ fn start_shell(directory: &Path) -> Result<Shell, SessionError> {
 
 struct WindowProfile {
     label: &'static str,
+    app_id: Option<&'static str>,
     preferences_path: Option<PathBuf>,
     interface: InterfacePreferences,
 }
@@ -302,6 +307,7 @@ fn run_session(
 ) -> Result<(), DesktopError> {
     let error = Rc::new(RefCell::new(None));
     let window_error = error.clone();
+    let application = application.with_assets(icons::Icons);
     application.run(move |cx: &mut App| {
         cx.on_window_closed(|cx| {
             // Let the native close callback finish before quitting the platform.
@@ -327,6 +333,7 @@ fn run_session(
         let observer = benchmark.as_ref().map(benchmark::Run::observer);
         match cx.open_window(
             WindowOptions {
+                app_id: profile.app_id.map(str::to_owned),
                 window_bounds: Some(bounds),
                 titlebar: Some(TitlebarOptions {
                     title: Some(label.into()),
@@ -943,6 +950,7 @@ fn native_edge(edge: WindowEdge) -> ResizeEdge {
 
 fn titlebar(
     label: &'static str,
+    icon: Option<Arc<gpui::RenderImage>>,
     text_size: Pixels,
     settings_button: impl IntoElement,
     close_button: impl IntoElement,
@@ -968,7 +976,16 @@ fn titlebar(
             window.show_window_menu(event.position);
             cx.stop_propagation();
         })
-        .child(div().flex_1().pl(px(10.)).child(label))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pl(px(10.))
+                .children(icon.map(|icon| img(icon).size(px(20.)).flex_none()))
+                .child(label),
+        )
         .child(settings_button)
         .child(chrome_button("minimize", "−", |window, _| {
             window.minimize_window();

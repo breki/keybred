@@ -6,9 +6,11 @@ if [[ $# != 1 ]] || [[ "$1" != --launcher-only && ( ! -f "$1" || ! -x "$1" ) ]];
     exit 2
 fi
 
-daily_dir="${XDG_DATA_HOME:-$HOME/.local/share}/keybred/daily"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+daily_dir="$data_dir/keybred/daily"
 launcher_dir="$HOME/.local/bin"
 launcher="$launcher_dir/keybred-daily"
+assets="$(dirname -- "${BASH_SOURCE[0]}")/../crates/keybred/assets"
 if [[ "$1" == --launcher-only && ! -x "$daily_dir/current/keybred" ]]; then
     printf 'Install a Keybred Daily build before updating its launcher.\n' >&2
     exit 1
@@ -70,6 +72,10 @@ setsid --fork bash -c '"$@" 9>&-; exit "$?"' bash \
     "$build/keybred" --daily "$@" </dev/null >>"$log" 2>&1
 LAUNCHER
 chmod 755 -- "$launcher_tmp"
+install -Dm644 -- "$assets/keybred.png" \
+    "$data_dir/icons/hicolor/512x512/apps/keybred.png"
+install -Dm644 -- "$assets/keybred-daily.desktop" \
+    "$data_dir/applications/keybred-daily.desktop"
 mv -fT -- "$launcher_tmp" "$launcher"
 if [[ -n "$pending" ]]; then
     mv -fT -- "$pending/current" "$daily_dir/current"

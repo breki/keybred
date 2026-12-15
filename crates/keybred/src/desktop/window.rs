@@ -1,6 +1,7 @@
 //! Window chrome, tab selection, and ownership of live terminal views.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 mod project_picker;
 mod quit;
@@ -10,10 +11,10 @@ mod status_bar;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Decorations, Entity, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb,
-    transparent_black,
+    AppContext, Context, Decorations, Div, Entity, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
+    ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    px, rgb, svg, transparent_black,
 };
 
 use crate::agent_session::AgentSession;
@@ -26,6 +27,7 @@ use crate::workspace::{
     RecentTerminals, TabLocation, Workspace, workspace_path,
 };
 
+use super::icons;
 use super::tabs::Tabs;
 use super::window_placement::WindowPlacement;
 use super::{
@@ -81,6 +83,7 @@ pub(super) struct TerminalWindow {
     projects: Projects,
     project_picker: Option<ProjectPicker>,
     label: &'static str,
+    title_icon: Option<Arc<gpui::RenderImage>>,
     placement: Option<WindowPlacement>,
     quit_dialog: Option<QuitDialog>,
     recent: RecentTerminals,
@@ -104,6 +107,7 @@ impl TerminalWindow {
             label,
             preferences_path,
             interface,
+            ..
         } = profile;
         let projects = preferences_path
             .as_deref()
@@ -145,6 +149,21 @@ impl TerminalWindow {
         }
         let tab_scroll = ScrollHandle::new();
         tab_scroll.scroll_to_item(tabs.active_index());
+        // Make the icon available for the first paint, even before activation.
+        let title_icon =
+            matches!(window.window_decorations(), Decorations::Client { .. })
+                .then(|| {
+                    gpui::Image::from_bytes(
+                        gpui::ImageFormat::Png,
+                        icons::KEYBRED.to_vec(),
+                    )
+                    .to_image_data(cx.svg_renderer())
+                    .inspect_err(|error| {
+                        eprintln!("load Keybred icon: {error}");
+                    })
+                    .ok()
+                })
+                .flatten();
         Self {
             tabs,
             tab_scroll,
@@ -155,6 +174,7 @@ impl TerminalWindow {
             projects,
             project_picker: None,
             label,
+            title_icon,
             placement: None,
             quit_dialog: None,
             recent: initial.recent,
@@ -517,6 +537,7 @@ impl TerminalWindow {
     fn tab_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         let active = self.tabs.active_id();
         let text_size = self.interface_style(cx).pixels();
+        let icon_size = text_size.max(px(12.)).min(px(22.));
         div()
             .w_full()
             .flex()
@@ -540,19 +561,15 @@ impl TerminalWindow {
                     .children(self.tabs.entries().iter().map(|(id, tab)| {
                         let id = *id;
                         let selected = active == Some(id);
-                        let mut label =
+                        let label =
                             tab.location.project.as_deref().map_or_else(
                                 || format!("Terminal {id}"),
                                 |directory| {
                                     project_name(directory).into_owned()
                                 },
                             );
-                        if tab.program != TabProgram::Shell {
-                            label.push_str(" · ");
-                            label.push_str(tab.program.label());
-                        }
                         let terminal = tab.view.read(cx);
-                        let badge = terminal.agent_badge();
+                        let badge = terminal.agent_badge().map(TabBadge::from);
                         let accent = terminal
                             .project
                             .as_ref()
@@ -593,27 +610,36 @@ impl TerminalWindow {
                                     view.select_tab(id, window, cx);
                                 },
                             ))
+                            .map(|tab_element| {
+                                with_provider_icon(
+                                    tab_element,
+                                    tab.program,
+                                    badge,
+                                    icon_size,
+                                )
+                            })
                             .child(
                                 div().max_w(px(180.)).truncate().child(label),
                             )
                             .children(accent.map(project_tab_stripe))
                             .children(badge.map(|badge| {
-                                activity_badge(badge, text_size - px(3.))
+                                tab_icon(badge.icon, badge.color, icon_size)
                             }))
-                            .child(
-                                settings::button(("close-terminal", id), "×")
-                                    .on_click(cx.listener(
-                                        move |view, _, window, cx| {
-                                            view.close_tab(id, window, cx);
-                                            cx.stop_propagation();
-                                        },
-                                    )),
-                            )
+                            .child(Self::close_tab_button(id, cx))
                     })),
             )
             .child(settings::button("new-terminal", "+").on_click(cx.listener(
                 |view, _, window, cx| view.open_project_picker(window, cx),
             )))
+    }
+
+    fn close_tab_button(id: usize, cx: &Context<Self>) -> impl IntoElement {
+        settings::button(("close-terminal", id), "×").on_click(cx.listener(
+            move |view, _, window, cx| {
+                view.close_tab(id, window, cx);
+                cx.stop_propagation();
+            },
+        ))
     }
 }
 
@@ -628,20 +654,77 @@ fn project_tab_stripe(color: u32) -> impl IntoElement {
         .bg(rgb(color))
 }
 
-fn activity_badge(badge: Badge, text_size: gpui::Pixels) -> impl IntoElement {
-    let (label, color) = match badge {
-        Badge::Working => ("Working", 0xc4_ab_e9),
-        Badge::ResponseReady => ("Response ready", 0x94_e2_d5),
-        Badge::NeedsInput => ("Needs input", 0xfa_b3_87),
+fn with_provider_icon(
+    element: Stateful<Div>,
+    program: TabProgram,
+    badge: Option<TabBadge>,
+    size: Pixels,
+) -> Stateful<Div> {
+    let (path, color) = match program {
+        TabProgram::Shell => return element,
+        TabProgram::Codex => (icons::CODEX, 0xb1_a7_ff),
+        TabProgram::Claude => (icons::CLAUDE, 0xed_a4_84),
     };
-    div()
+    let provider = program.label();
+    element
+        .child(tab_icon(path, color, size))
+        .tooltip(move |_, cx| {
+            let label = badge.map_or_else(
+                || provider.to_owned(),
+                |badge| format!("{provider} · {}", badge.label),
+            );
+            cx.new(|_| TabTooltip(label)).into()
+        })
+}
+
+fn tab_icon(path: &'static str, color: u32, size: Pixels) -> impl IntoElement {
+    svg()
+        .path(path)
+        .size(size)
         .flex_none()
-        .px(px(5.))
-        .rounded_md()
-        .bg(rgb(BACKGROUND))
         .text_color(rgb(color))
-        .text_size(text_size)
-        .child(label)
+}
+
+#[derive(Clone, Copy)]
+struct TabBadge {
+    label: &'static str,
+    icon: &'static str,
+    color: u32,
+}
+
+impl From<Badge> for TabBadge {
+    fn from(badge: Badge) -> Self {
+        let (label, icon, color) = match badge {
+            Badge::Working => ("Working", icons::WORKING, 0xc4_ab_e9),
+            Badge::ResponseReady => {
+                ("Response ready", icons::RESPONSE_READY, 0x94_e2_d5)
+            }
+            Badge::NeedsInput => {
+                ("Needs input", icons::NEEDS_INPUT, 0xfa_b3_87)
+            }
+        };
+        Self { label, icon, color }
+    }
+}
+
+struct TabTooltip(String);
+
+impl Render for TabTooltip {
+    fn render(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(0x54_59_70))
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(0xcd_d6_f4))
+            .child(self.0.clone())
+    }
 }
 
 impl Render for TerminalWindow {
@@ -697,6 +780,7 @@ impl Render for TerminalWindow {
                 let view = cx.weak_entity();
                 titlebar(
                     self.label,
+                    self.title_icon.clone(),
                     interface.pixels(),
                     settings::button("open-settings", "Settings").on_click(
                         cx.listener(|view, _, _, cx| {

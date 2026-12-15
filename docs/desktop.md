@@ -98,7 +98,7 @@ same launcher. Keybred saves the roots in `projects.json` alongside
 original directory without saving a project.
 
 Agent launchers use the installed `codex` and `claude` commands on
-Keybred's PATH. Agent tabs show the agent name next to the project.
+Keybred's PATH. Agent tabs show the provider icon before the tab title.
 Keybred restores Codex and Claude Code tabs in their saved folders using each
 tab's own conversation ID, even when several tabs share a folder. The agent
 keeps the conversation history. Keybred saves the agent type and ID with the
@@ -118,8 +118,9 @@ pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
 after the server is running. If a standalone Codex process already owns
 the conversation, exit it before reopening the tab.
 
-Agent tabs show **Working**, **Response ready**, or **Needs input** when
-the agent reports that state. **Response ready** marks a finished turn
+Agent tabs show an arc for **Working**, a check mark for **Response ready**,
+and a warning triangle for **Needs input**. Hover over the tab to see the
+provider name and current status. **Response ready** marks a finished turn
 in a terminal you haven't visited. **Needs input** marks a reported
 permission request or interactive question. Visiting a terminal clears
 its response badge and leaves outstanding prompts visible.
@@ -192,7 +193,8 @@ directory where the tab started.
 
 Install or update the dedicated build with the script below. Start it with
 `keybred-daily`, or use `~/.local/bin/keybred-daily` if that directory is
-outside your PATH. The launcher returns immediately, and the app stays
+outside your PATH. The installer also adds **Keybred Daily** and its icon
+to the desktop app menu. The launcher returns immediately, and the app stays
 open after you exit the shell. **Keybred Daily** starts with a fresh
 workspace on first launch and restores it on subsequent launches. It saves
 its workspace, recent terminals, projects, and preferences under the

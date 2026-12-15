@@ -74,6 +74,7 @@ pub fn run(executable: &Path) -> Result<(), DesktopError> {
         }),
         super::WindowProfile {
             label: WINDOW_TITLE,
+            app_id: None,
             preferences_path: None,
             interface: InterfacePreferences::default(),
         },
@@ -126,6 +127,7 @@ pub fn run_protocol_window(
         None,
         super::WindowProfile {
             label: "Keybred",
+            app_id: None,
             preferences_path: None,
             interface: InterfacePreferences::default(),
         },

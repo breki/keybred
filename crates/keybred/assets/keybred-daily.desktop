@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Keybred Daily
+Comment=Open the daily terminal workspace
+Exec=/bin/sh -c "exec \\"\\$HOME/.local/bin/keybred-daily\\""
+Icon=keybred
+StartupWMClass=keybred-daily
+Categories=System;TerminalEmulator;
