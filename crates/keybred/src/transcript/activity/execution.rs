@@ -1,5 +1,7 @@
 //! Presentation of recorded shell execution.
 
+use std::fmt::Write as _;
+
 use serde_json::Value;
 
 pub(super) fn command(name: &str, input: &Value) -> Option<String> {
@@ -55,6 +57,8 @@ pub(super) struct Output {
     pub(super) text: String,
     pub(super) status: Option<String>,
     pub(super) failed: bool,
+    pub(super) wall_time: Option<f64>,
+    pub(super) raw_json: Option<String>,
 }
 
 pub(super) fn output(text: &str) -> Option<Output> {
@@ -64,45 +68,137 @@ pub(super) fn output(text: &str) -> Option<Output> {
         return None;
     }
     let (elapsed, rest) = rest.strip_prefix("Wall time: ")?.split_once('\n')?;
-    let body = rest
-        .strip_prefix("Output:")?
-        .strip_prefix('\n')?
-        .trim_start_matches('\n');
-    let value = serde_json::from_str::<Value>(body).ok();
-    if let Some(shell) = value.as_ref()
-        && shell["chunk_id"].is_string()
-        && let Some(output) = shell["output"].as_str()
-    {
-        let exit = shell["exit_code"].as_i64();
-        let duration = shell["wall_time_seconds"].as_f64();
-        let status = match (exit, duration) {
-            (Some(code), Some(seconds)) => {
-                Some(format!("Exit {code} · {seconds}s"))
-            }
-            (Some(code), None) => Some(format!("Exit {code}")),
-            _ if shell["session_id"].is_number() => Some("Running".into()),
-            _ => None,
-        };
-        return Some(Output {
-            text: output.to_owned(),
-            status,
-            failed: exit.is_some_and(|code| code != 0),
-        });
-    }
-    let status = if running {
-        Some("Running".into())
-    } else {
-        elapsed
+    let body = rest.strip_prefix("Output:\n")?.trim_start_matches('\n');
+    let mut output = Output {
+        text: String::new(),
+        status: None,
+        failed: false,
+        wall_time: elapsed
             .strip_suffix(" seconds")
             .and_then(|seconds| seconds.parse::<f64>().ok())
-            .filter(|seconds| seconds.is_finite() && *seconds >= 0.)
-            .map(|seconds| format!("Finished · {seconds}s"))
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.),
+        raw_json: None,
     };
-    Some(Output {
-        text: body.to_owned(),
-        status,
-        failed: false,
-    })
+    let mut formatted = String::new();
+    if let Some(value) = structured(body) {
+        output.raw_json = Some(body.to_owned());
+        readable(&value, &mut output, &mut formatted);
+    } else {
+        for line in body.split_inclusive('\n') {
+            if let Some(value) = structured(line) {
+                if output.raw_json.is_none() {
+                    output.raw_json = Some(body.to_owned());
+                }
+                let start = formatted.len();
+                readable(&value, &mut output, &mut formatted);
+                if line.ends_with('\n') && !formatted[start..].ends_with('\n') {
+                    formatted.push('\n');
+                }
+            } else {
+                formatted.push_str(line);
+            }
+        }
+    }
+    if running && !output.failed {
+        output.status = Some("Running".into());
+    }
+    output.text = formatted;
+    Some(output)
+}
+
+fn structured(text: &str) -> Option<Value> {
+    let value = serde_json::from_str::<Value>(text).ok()?;
+    (value.is_array() || value.is_object()).then_some(value)
+}
+
+fn readable(value: &Value, output: &mut Output, formatted: &mut String) {
+    if let Value::Array(items) = value {
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                formatted.push_str("\n\n");
+            }
+            read_result(item, output, formatted);
+        }
+    } else {
+        read_result(value, output, formatted);
+    }
+}
+
+fn read_result(value: &Value, output: &mut Output, formatted: &mut String) {
+    // Unwrap a fulfilled result only when it contains a shell record.
+    // Other status fields belong to the displayed data.
+    if let Some(inner) = value
+        .as_object()
+        .filter(|fields| fields.len() == 2 && value["status"] == "fulfilled")
+        .and_then(|fields| fields.get("value"))
+        && read_shell(inner, output, formatted)
+    {
+        return;
+    }
+    if !read_shell(value, output, formatted) {
+        read_data(value, formatted);
+    }
+}
+
+fn read_shell(
+    value: &Value,
+    output: &mut Output,
+    formatted: &mut String,
+) -> bool {
+    if value["chunk_id"].is_string()
+        && let Some(text) = value["output"].as_str()
+    {
+        let exit = value["exit_code"].as_i64();
+        output.wall_time = output.wall_time.or_else(|| {
+            value["wall_time_seconds"]
+                .as_f64()
+                .filter(|seconds| *seconds >= 0.)
+        });
+        let status = match exit {
+            Some(code) => format!("Exit {code}"),
+            None if value["session_id"].is_number() => "Running".into(),
+            None => "Result".into(),
+        };
+        if !output.failed {
+            output.status = Some(status.clone());
+        }
+        output.failed |= exit.is_some_and(|code| code != 0);
+        formatted.push_str(&status);
+        if !text.is_empty() {
+            formatted.push('\n');
+            formatted.push_str(text);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+fn read_data(value: &Value, formatted: &mut String) {
+    match value {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    formatted.push_str("\n\n");
+                }
+                read_data(item, formatted);
+            }
+        }
+        Value::Object(fields) => {
+            for (index, (key, value)) in fields.iter().enumerate() {
+                if index > 0 {
+                    formatted.push('\n');
+                }
+                formatted.push_str(key);
+                formatted.push_str(": ");
+                read_data(value, formatted);
+            }
+        }
+        Value::String(text) => formatted.push_str(text),
+        value => {
+            let _ = write!(formatted, "{value}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,7 +241,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(completed.text, "hello\n");
-        assert_eq!(completed.status.as_deref(), Some("Finished · 0.3s"));
+        assert_eq!(completed.status, None);
+        assert_eq!(completed.wall_time, Some(0.3));
+        assert!(completed.raw_json.is_none());
         let pending = output(
             "Script running with cell ID abc\nWall time: 1 seconds\nOutput:\n",
         )
@@ -157,10 +255,63 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(shell.status.as_deref(), Some("Running"));
-        assert_eq!(shell.text, "waiting");
+        assert_eq!(shell.text, "Running\nwaiting");
+        assert!(shell.raw_json.is_some());
         assert!(
             output("Script completed\ncontent produced by the command")
                 .is_none()
         );
+    }
+    #[test]
+    fn formats_multiple_tool_results_and_retains_raw_json() {
+        let body = concat!(
+            r#"[{"status":"fulfilled","value":{"chunk_id":"test","exit_code":0,"output":"hello"}},{"status":"rejected","reason":{"error":"permission denied"}}]"#,
+            "\n",
+            r#"{"count":3}"#,
+            "\nplain output\n"
+        );
+        let result = output(&format!(
+            "Script completed\nWall time: 0.2 seconds\nOutput:\n{body}"
+        ))
+        .unwrap();
+        assert_eq!(result.raw_json.as_deref(), Some(body));
+        assert_eq!(result.wall_time, Some(0.2));
+        assert!(!result.failed);
+        assert!(result.text.contains("Exit 0\nhello"));
+        assert!(result.text.contains("reason: error: permission denied"));
+        assert!(result.text.contains("status: rejected"));
+        assert!(result.text.contains("count: 3\nplain output"));
+    }
+
+    #[test]
+    fn keeps_status_and_fields_of_ordinary_json_output() {
+        let body = concat!(
+            r#"{"data":{"error":"expected","exit_code":42},"status":"fulfilled","value":1}"#,
+            "\n",
+            r#"{"items":[{"chunk_id":"data","exit_code":2,"output":"example"}]}"#,
+        );
+        let result = output(&format!(
+            "Script completed\nWall time: 0.1 seconds\nOutput:\n{body}"
+        ))
+        .unwrap();
+        assert!(!result.failed);
+        assert!(result.status.is_none());
+        assert!(result.text.contains("error: expected"));
+        assert!(result.text.contains("status: fulfilled"));
+        assert!(result.text.contains("chunk_id: data"));
+    }
+
+    #[test]
+    fn keeps_rejection_data_without_marking_the_script_failed() {
+        let data = r#"{"status":"rejected","reason":"application validation"}"#;
+        for body in [data.to_owned(), format!("[{data}]")] {
+            let result = output(&format!(
+                "Script completed\nWall time: 0.1 seconds\nOutput:\n{body}"
+            ))
+            .unwrap();
+            assert!(!result.failed);
+            assert!(result.text.contains("status: rejected"));
+            assert!(result.text.contains("reason: application validation"));
+        }
     }
 }

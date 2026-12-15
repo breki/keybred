@@ -23,13 +23,13 @@
   for Keybred actions by name and run the selected action with Enter.
 - [x] Show the current keyboard shortcut in the tooltip for each visible
   action that has a shortcut.
-- [ ] Cache each live transcript so closing and reopening it reuses the
+- [x] Cache each live transcript so closing and reopening it reuses the
   prepared content and picks up entries added since it was closed.
-- [ ] Initially render only the most recent blocks in a transcript. Offer
+- [x] Initially render only the most recent blocks in a transcript. Offer
   a keyboard-accessible way to load older blocks in batches and keep
   the current reading position.
-- [ ] Show the recorded timestamp on each transcript block.
-- [ ] Format **Run tools** output for reading by highlighting results and
+- [x] Show the recorded timestamp on each transcript block.
+- [x] Format **Run tools** output for reading by highlighting results and
   errors and making raw JSON available on demand. Show the recorded wall
   time as a property of the activity block.
 - [x] Let users remove a saved project from Keybred while preserving its

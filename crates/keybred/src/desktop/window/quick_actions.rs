@@ -92,7 +92,7 @@ impl TerminalWindow {
             Action::FocusTranscript => self
                 .tabs
                 .active_id()
-                .is_some_and(|id| self.live_views.contains_key(&id)),
+                .is_some_and(|id| self.open_transcript(id).is_some()),
             Action::NextTerminal => self.tabs.adjacent(true).is_some(),
             Action::PreviousTerminal => self.tabs.adjacent(false).is_some(),
             Action::HidePane => self.tabs.entries().len() > 1,

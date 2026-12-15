@@ -76,6 +76,9 @@ and this project adheres to
 - Show live transcript activity in expandable rows alongside conversation
   bubbles. Use the terminal font for command output and highlight the focused
   pane.
+- Keep live transcripts cached while their terminals are open, load older blocks
+  in batches, and display recorded timestamps. Show readable tool results with
+  wall time and a raw JSON view when available.
 
 ### Fixed
 

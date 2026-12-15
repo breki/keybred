@@ -572,7 +572,30 @@ fn codex_exec_formats_command_and_unwraps_shell_output() {
     assert!(matches!(
         result.blocks[0].activity.as_deref(),
         Some(ToolEvent::Result { result, .. })
-            if result.failed && result.output == "check failed\n"
-                && result.status.as_deref() == Some("Exit 2 · 0.2s")
+            if result.failed && result.output == "Exit 2\ncheck failed\n"
+                && result.status.as_deref() == Some("Exit 2")
+                && result.wall_time == Some(0.3)
+                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
     ));
+}
+
+#[test]
+fn uses_recorded_timestamps_for_messages_and_activity() {
+    let codex = json!({
+        "timestamp": "2026-12-15T10:20:30.123Z",
+        "type": "response_item",
+        "payload": {"type": "function_call", "name": "exec_command",
+                    "call_id": "test", "arguments": "{}"}
+    });
+    let claude = json!({
+        "type": "user", "message": {"role": "user", "content": "hello",
+                                   "timestamp": "2026-12-15T11:20:30.123+01:00"}
+    });
+    let codex = message(TabProgram::Codex, &codex).unwrap();
+    let claude = message(TabProgram::Claude, &claude).unwrap();
+    assert_eq!(
+        codex.timestamp,
+        Some("2026-12-15T10:20:30.123Z".parse().unwrap())
+    );
+    assert_eq!(claude.timestamp, codex.timestamp);
 }

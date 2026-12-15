@@ -14,7 +14,6 @@ use gpui::{
     Styled, StyledText, WeakEntity, Window, div, img, list, px, relative, rgb,
 };
 
-use crate::agent_activity::AgentActivity;
 use crate::pane_layout::Axis;
 use crate::session::TabProgram;
 use crate::transcript::{
@@ -25,8 +24,27 @@ use crate::transcript::{
 use super::{Action, Tab, Tabs, TerminalWindow, panes, settings};
 use crate::desktop::{TerminalView, UiColors, ui_colors};
 
+const HISTORY_PAGE_SIZE: usize = 200;
+
+fn prepend_rows(list: &ListState, count: usize) {
+    let top = list.logical_scroll_top();
+    list.splice(0..0, count);
+    list.scroll_to(ListOffset {
+        item_ix: top.item_ix + count,
+        ..top
+    });
+}
+
+#[test]
+fn older_history_preserves_the_initial_top_row() {
+    let list = ListState::new(200, ListAlignment::Top, px(240.));
+    prepend_rows(&list, 100);
+    assert_eq!(list.logical_scroll_top().item_ix, 100);
+}
+
 pub(super) struct LiveView {
     pub(super) axis: Axis,
+    open: bool,
     panel: Entity<TranscriptPanel>,
 }
 
@@ -59,7 +77,11 @@ impl LiveView {
         let panel = cx.new(|cx| {
             TranscriptPanel::new(parent, id, program, terminal, directory, cx)
         });
-        Self { axis, panel }
+        Self {
+            axis,
+            open: true,
+            panel,
+        }
     }
 
     pub(super) fn render(&self) -> impl IntoElement {
@@ -75,6 +97,7 @@ struct Row {
     role: Role,
     message: usize,
     first: bool,
+    timestamp: Option<gpui::SharedString>,
     block: Block,
     activity: Option<Box<Activity>>,
 }
@@ -85,6 +108,7 @@ struct Activity {
     command: Option<String>,
     result: Option<ToolResult>,
     expanded: bool,
+    raw: bool,
 }
 
 impl Activity {
@@ -101,14 +125,37 @@ impl Activity {
         }
     }
 
+    fn wall_time(&self) -> Option<String> {
+        self.result
+            .as_ref()?
+            .wall_time
+            .map(|seconds| format!("Wall time: {seconds} s"))
+    }
+
+    fn has_raw_output(&self) -> bool {
+        self.result
+            .as_ref()
+            .is_some_and(|result| result.raw_json.is_some())
+    }
+
     fn details(&self) -> impl Iterator<Item = (&'static str, &str)> {
         [
             ("Command", self.command.as_deref().unwrap_or("")),
             ("Input", self.input.as_str()),
-            (
-                "Output",
-                self.result.as_ref().map_or("", |result| &result.output),
-            ),
+            if self.raw {
+                (
+                    "Raw JSON",
+                    self.result
+                        .as_ref()
+                        .and_then(|result| result.raw_json.as_deref())
+                        .unwrap_or(""),
+                )
+            } else {
+                (
+                    "Output",
+                    self.result.as_ref().map_or("", |result| &result.output),
+                )
+            },
         ]
         .into_iter()
         .filter(|(_, text)| self.expanded && !text.is_empty())
@@ -137,10 +184,23 @@ impl Activity {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(colors.muted))
+                            .text_color(rgb(
+                                if self
+                                    .result
+                                    .as_ref()
+                                    .is_some_and(|result| result.failed)
+                                {
+                                    colors.error
+                                } else {
+                                    colors.muted
+                                },
+                            ))
                             .child(self.status().to_owned()),
                     ),
             )
+            .children(self.wall_time().map(|time| {
+                div().text_sm().text_color(rgb(colors.muted)).child(time)
+            }))
             .when(!self.expanded, |div| {
                 div.children(self.command.as_deref().map(|command| {
                     gpui::div()
@@ -201,6 +261,9 @@ struct TranscriptPanel {
     calls: HashMap<String, usize>,
     last_message_key: Option<String>,
     selection: Option<Selection>,
+    // Index in rows for GPUI list item zero. Selection and calls use rows
+    // indices. Set after the first read catches up with the log.
+    history_start: Option<usize>,
     following: bool,
     status: Status,
     generation: u64,
@@ -232,27 +295,30 @@ impl TranscriptPanel {
             let mut reader = TranscriptReader::default();
             let directory = std::sync::Arc::new(directory);
             loop {
-                let Ok(Some((agent, hint))) =
+                let Ok(Some((open, source))) =
                     source.read_with(cx, |view, cx| {
                         let tab = view.tab(id)?;
-                        let terminal = tab.view.read(cx);
+                        let open = view.open_transcript(id);
                         Some((
-                            terminal.session.agent_session_probe(),
-                            terminal
-                                .activity
-                                .as_ref()
-                                .and_then(AgentActivity::codex_hint),
+                            open.is_some(),
+                            open.and_then(|_| tab.agent_lookup(cx)),
                         ))
                     })
                 else {
                     break;
                 };
+                if !open {
+                    executor.timer(Duration::from_millis(650)).await;
+                    continue;
+                }
                 let path = directory.clone();
                 let (next_reader, update) = executor
                     .spawn(async move {
                         let update = reader.poll(
-                            agent.map(|probe| probe.read()),
-                            hint,
+                            source
+                                .as_ref()
+                                .and_then(super::AgentLookup::recorded),
+                            source.and_then(|source| source.hint),
                             &path,
                         );
                         (reader, update)
@@ -280,6 +346,7 @@ impl TranscriptPanel {
             calls: HashMap::new(),
             last_message_key: None,
             selection: None,
+            history_start: None,
             following: true,
             status: Status::default(),
             generation: 0,
@@ -288,9 +355,13 @@ impl TranscriptPanel {
     }
 
     fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+        let catching_up = self.history_start.is_none();
         if !update.reset
             && update.messages.is_empty()
             && self.status == update.status
+            && !(catching_up
+                && !update.more
+                && update.status == Status::Following)
         {
             return;
         }
@@ -302,10 +373,15 @@ impl TranscriptPanel {
             self.last_message_key = None;
             self.list.reset(0);
             self.selection = None;
+            self.history_start = None;
         }
         self.status = update.status;
-        let start = self.rows.len();
         for message in update.messages {
+            let timestamp = message.timestamp.map(|time| {
+                gpui::SharedString::from(
+                    time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+                )
+            });
             let mut continuation = message.key.is_some()
                 && message.key == self.last_message_key
                 && self.rows.last().is_some_and(|row| {
@@ -313,7 +389,7 @@ impl TranscriptPanel {
                 });
             for mut block in message.blocks {
                 if let Some(event) = block.activity.take() {
-                    if self.apply_activity(*event) {
+                    if self.apply_activity(*event, timestamp.clone()) {
                         self.last_message_key = None;
                         continuation = false;
                     }
@@ -327,6 +403,7 @@ impl TranscriptPanel {
                     role: message.role,
                     message: index,
                     first: !continuation,
+                    timestamp: timestamp.clone(),
                     block,
                     activity: None,
                 });
@@ -334,16 +411,26 @@ impl TranscriptPanel {
                 continuation = true;
             }
         }
-        if self.rows.len() > start {
-            self.list.splice(start..start, self.rows.len() - start);
+        if self.history_start.is_none()
+            && !update.more
+            && self.status == Status::Following
+        {
+            self.history_start =
+                Some(self.rows.len().saturating_sub(HISTORY_PAGE_SIZE));
         }
         if self.following {
-            self.scroll_to_latest();
+            self.show_recent();
+        } else {
+            self.append_visible_rows();
         }
         cx.notify();
     }
 
-    fn apply_activity(&mut self, event: ToolEvent) -> bool {
+    fn apply_activity(
+        &mut self,
+        event: ToolEvent,
+        timestamp: Option<gpui::SharedString>,
+    ) -> bool {
         let (id, title, input, command, result) = match event {
             ToolEvent::Call {
                 id,
@@ -358,9 +445,7 @@ impl TranscriptPanel {
                         .as_mut()
                         .expect("tool call index points to an activity row");
                     activity.result = Some(result);
-                    if index < self.list.item_count() {
-                        self.remeasure_activity(index);
-                    }
+                    self.remeasure_activity(index);
                     return false;
                 }
                 (id, "Tool result".into(), String::new(), None, Some(result))
@@ -374,6 +459,7 @@ impl TranscriptPanel {
             role: Role::Assistant,
             message: self.rows.last().map_or(0, |row| row.message + 1),
             first: false,
+            timestamp,
             block: Block::default(),
             activity: Some(Box::new(Activity {
                 title,
@@ -381,26 +467,83 @@ impl TranscriptPanel {
                 command,
                 result,
                 expanded: false,
+                raw: false,
             })),
         });
         true
     }
 
     fn remeasure_activity(&self, index: usize) {
+        let Some(index) = self.visible_index(index) else {
+            return;
+        };
         let scroll = self.list.logical_scroll_top();
         self.list.splice(index..index + 1, 1);
         self.list.scroll_to(scroll);
     }
 
+    fn visible_index(&self, index: usize) -> Option<usize> {
+        index
+            .checked_sub(self.history_start?)
+            .filter(|&index| index < self.list.item_count())
+    }
+
+    fn append_visible_rows(&self) {
+        if let Some(start) = self.history_start {
+            let count = self.list.item_count();
+            let missing = (self.rows.len() - start).saturating_sub(count);
+            if missing > 0 {
+                self.list.splice(count..count, missing);
+            }
+        }
+    }
+
+    fn show_recent(&mut self) {
+        let Some(start) = self.history_start else {
+            return;
+        };
+        let recent = self.rows.len().saturating_sub(HISTORY_PAGE_SIZE);
+        let remove = (recent - start).min(self.list.item_count());
+        if remove > 0 {
+            self.list.splice(0..remove, 0);
+        }
+        self.history_start = Some(recent);
+        self.append_visible_rows();
+        self.scroll_to_latest();
+    }
+
+    fn load_older(&mut self) {
+        if let Some(start) = self.history_start.filter(|&start| start > 0) {
+            let next = start.saturating_sub(HISTORY_PAGE_SIZE);
+            self.following = false;
+            self.history_start = Some(next);
+            prepend_rows(&self.list, start - next);
+        }
+    }
+
     fn toggle_activity(&mut self, index: usize) {
-        if let Some(activity) = &mut self.rows[index].activity {
+        if let Some(visible) = self.visible_index(index)
+            && let Some(activity) = &mut self.rows[index].activity
+        {
             self.following = false;
             activity.expanded = !activity.expanded;
             self.remeasure_activity(index);
             self.list.scroll_to(ListOffset {
-                item_ix: index,
+                item_ix: visible,
                 offset_in_item: px(0.),
             });
+        }
+    }
+
+    fn toggle_raw(&mut self, index: usize) {
+        if self.visible_index(index).is_some()
+            && let Some(activity) = &mut self.rows[index].activity
+            && activity.has_raw_output()
+        {
+            self.following = false;
+            activity.expanded = true;
+            activity.raw = !activity.raw;
+            self.remeasure_activity(index);
         }
     }
 
@@ -413,7 +556,7 @@ impl TranscriptPanel {
 
     fn scroll_to_latest(&self) {
         self.list.scroll_to(ListOffset {
-            item_ix: self.rows.len(),
+            item_ix: self.list.item_count(),
             offset_in_item: px(0.),
         });
     }
@@ -422,11 +565,14 @@ impl TranscriptPanel {
         self.following = !self.following;
         if self.following {
             self.selection = None;
-            self.scroll_to_latest();
+            self.show_recent();
         }
     }
 
     fn select(&mut self, index: usize, extend: bool) {
+        let Some(visible) = self.visible_index(index) else {
+            return;
+        };
         self.following = false;
         let anchor = self
             .selection
@@ -436,11 +582,11 @@ impl TranscriptPanel {
             anchor,
             cursor: index,
         });
-        if self.list.bounds_for_item(index).is_some() {
-            self.list.scroll_to_reveal_item(index);
+        if self.list.bounds_for_item(visible).is_some() {
+            self.list.scroll_to_reveal_item(visible);
         } else {
             self.list.scroll_to(ListOffset {
-                item_ix: index,
+                item_ix: visible,
                 offset_in_item: px(0.),
             });
         }
@@ -474,6 +620,10 @@ impl TranscriptPanel {
                 copied.push_str(&activity.title);
                 copied.push_str(" · ");
                 copied.push_str(activity.status());
+                if let Some(time) = activity.wall_time() {
+                    copied.push('\n');
+                    copied.push_str(&time);
+                }
                 if !activity.expanded
                     && let Some(command) = &activity.command
                 {
@@ -513,7 +663,7 @@ impl TranscriptPanel {
                 match (key, mods.shift) {
                     ("c", true) => self.copy(false, cx),
                     ("m", true) => self.copy(true, cx),
-                    ("a", false) if !self.rows.is_empty() => {
+                    ("a", false) if self.list.item_count() > 0 => {
                         self.following = false;
                         self.selection = Some(Selection {
                             anchor: 0,
@@ -541,9 +691,15 @@ impl TranscriptPanel {
         match key {
             "escape" | "tab" => self.terminal.read(cx).focus.focus(window),
             "f" if !held => self.toggle_follow(),
+            "pageup" if shift => self.load_older(),
             "enter" if !held && !shift => {
                 if let Some(selection) = self.selection {
                     self.toggle_activity(selection.cursor);
+                }
+            }
+            "r" if !held && !shift => {
+                if let Some(selection) = self.selection {
+                    self.toggle_raw(selection.cursor);
                 }
             }
             "o" if !held => {
@@ -559,16 +715,20 @@ impl TranscriptPanel {
                     260.
                 }));
             }
-            "up" | "down" | "home" | "end" if !self.rows.is_empty() => {
+            "up" | "down" | "home" | "end" if self.list.item_count() > 0 => {
+                let start = self.history_start.unwrap_or_default();
                 let last = self.rows.len() - 1;
                 let current = self.selection.map_or_else(
-                    || self.list.logical_scroll_top().item_ix.min(last),
+                    || {
+                        (start + self.list.logical_scroll_top().item_ix)
+                            .min(last)
+                    },
                     |selection| selection.cursor,
                 );
                 let index = match key {
-                    "up" => current.saturating_sub(1),
+                    "up" => current.saturating_sub(1).max(start),
                     "down" => (current + 1).min(last),
-                    "home" => 0,
+                    "home" => start,
                     _ => last,
                 };
                 self.select(index, shift);
@@ -589,7 +749,9 @@ impl TranscriptPanel {
         let monospace = &cache.appearance.font;
         let user = row.role == Role::User && row.activity.is_none();
         let background = if user { colors.selected } else { colors.raised };
-        let starts_bubble = row.first || row.activity.is_some();
+        let starts_bubble = row.first
+            || row.activity.is_some()
+            || self.history_start == Some(index);
         let ends_bubble = self
             .rows
             .get(index + 1)
@@ -598,6 +760,9 @@ impl TranscriptPanel {
             .selection
             .is_some_and(|sel| sel.range().contains(&index));
         let generation = self.generation;
+        let raw_panel = panel.clone();
+        let timestamp_color =
+            crate::terminal::readable_text(colors.muted, background);
         div()
             .id(("transcript-row", index))
             .on_click(move |event, _, cx| {
@@ -631,6 +796,13 @@ impl TranscriptPanel {
                     }))
                     .when(starts_bubble, Styled::rounded_t_lg)
                     .when(ends_bubble, Styled::rounded_b_lg)
+                    .child(
+                        div().text_sm().text_color(rgb(timestamp_color)).child(
+                            row.timestamp
+                                .clone()
+                                .unwrap_or_else(|| "Time unavailable".into()),
+                        ),
+                    )
                     .child(row.activity.as_ref().map_or_else(
                         || {
                             render_block(
@@ -638,8 +810,43 @@ impl TranscriptPanel {
                             )
                         },
                         |activity| activity.render(colors, monospace),
-                    )),
+                    ))
+                    .children(
+                        self.raw_output_button(row, index, raw_panel, cx),
+                    ),
             )
+    }
+    fn raw_output_button(
+        &self,
+        row: &Row,
+        index: usize,
+        panel: WeakEntity<Self>,
+        cx: &App,
+    ) -> Option<gpui::Stateful<Div>> {
+        let activity = row.activity.as_ref()?;
+        if !activity.expanded || !activity.has_raw_output() {
+            return None;
+        }
+        let generation = self.generation;
+        let label = if activity.raw {
+            "Readable output"
+        } else {
+            "Raw JSON"
+        };
+        Some(
+            settings::key_button(cx, ("transcript-raw", index), label, "R")
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let _ = panel.update(cx, |panel, cx| {
+                        if panel.generation == generation {
+                            panel.select(index, false);
+                            panel.toggle_raw(index);
+                            panel.focus.focus(window);
+                            cx.notify();
+                        }
+                    });
+                }),
+        )
     }
 }
 
@@ -726,6 +933,9 @@ impl Render for TranscriptPanel {
             Status::UnreadableLog => {
                 "Can’t read the conversation log. Retrying…"
             }
+            Status::Following if self.history_start.is_none() => {
+                "Reading transcript…"
+            }
             Status::Following => "No messages yet",
         };
         div()
@@ -746,14 +956,14 @@ impl Render for TranscriptPanel {
                 cx.stop_propagation();
             }))
             .child(self.header(close, rotate, id, focused, cx))
-            .children((!self.rows.is_empty() && self.status == Status::UnreadableLog).then(|| {
+            .children((self.list.item_count() > 0 && self.status == Status::UnreadableLog).then(|| {
                 gpui::div().px_3().py_1().text_sm().text_color(rgb(colors.error)).child(empty)
             }))
-            .when_else(self.rows.is_empty(), |div| {
+            .when_else(self.list.item_count() == 0, |div| {
                 div.child(gpui::div().p_3().text_color(rgb(colors.muted)).child(empty))
             }, |div| {
                 div.child(list(self.list.clone(), move |index, _, cx| {
-                    panel.read_with(cx, |view, cx| view.render_row(index, panel.clone(), cx).into_any_element())
+                    panel.read_with(cx, |view, cx| view.render_row(view.history_start.unwrap_or_default() + index, panel.clone(), cx).into_any_element())
                         .unwrap_or_else(|_| gpui::div().into_any_element())
                 }).flex_1().min_h_0())
             })
@@ -788,6 +998,21 @@ impl TranscriptPanel {
                     .child("Transcript"),
             )
             .children(focused.then(|| panes::focus_badge("Focused", colors)))
+            .children(self.history_start.filter(|&start| start > 0).map(|_| {
+                settings::key_button(
+                    cx,
+                    "transcript-older",
+                    "Load older",
+                    "Shift+PageUp",
+                )
+                .on_click(cx.listener(
+                    |panel, _, window, cx| {
+                        panel.load_older();
+                        panel.focus.focus(window);
+                        cx.notify();
+                    },
+                ))
+            }))
             .child(
                 settings::key_button(
                     cx,
@@ -833,14 +1058,18 @@ impl TranscriptPanel {
 }
 
 impl TerminalWindow {
+    pub(super) fn open_transcript(&self, id: usize) -> Option<&LiveView> {
+        self.live_views.get(&id).filter(|view| view.open)
+    }
+
     pub(super) fn close_live_view(
         &mut self,
         id: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(view) = self.live_views.remove(&id) {
-            view.release_images(cx);
+        if let Some(view) = self.live_views.get_mut(&id) {
+            view.open = false;
             if self.tabs.active_id() == Some(id) {
                 self.focus_active(window, cx);
             }
@@ -868,14 +1097,20 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.live_views.contains_key(&id) {
+        if self.open_transcript(id).is_some() {
             self.close_live_view(id, window, cx);
+            return;
+        }
+        if let Some(view) = self.live_views.get_mut(&id) {
+            view.open = true;
         } else if let Some(tab) =
             self.tab(id).filter(|tab| tab.program != TabProgram::Shell)
         {
             let live = LiveView::new(Axis::Horizontal, id, tab, cx);
-            let focus = live.panel.read(cx).focus.clone();
             self.live_views.insert(id, live);
+        }
+        if let Some(view) = self.open_transcript(id) {
+            let focus = view.panel.read(cx).focus.clone();
             self.select_tab(id, window, cx);
             focus.focus(window);
         }
@@ -889,12 +1124,12 @@ impl TerminalWindow {
         let Some(view) = self
             .tabs
             .active_id()
-            .and_then(|id| self.live_views.get(&id))
+            .and_then(|id| self.open_transcript(id))
         else {
             return;
         };
+        let focus = view.panel.read(cx).focus.clone();
         self.sidebar_selection = None;
-        let focus = &view.panel.read(cx).focus;
         if focus.is_focused(window) {
             self.focus_active(window, cx);
         } else {

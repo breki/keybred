@@ -24,6 +24,8 @@ pub(crate) struct ToolResult {
     pub(crate) output: String,
     pub(crate) failed: bool,
     pub(crate) status: Option<String>,
+    pub(crate) wall_time: Option<f64>,
+    pub(crate) raw_json: Option<String>,
 }
 
 impl ToolEvent {
@@ -107,14 +109,20 @@ fn result(
     };
     let execution =
         decode_execution.then(|| execution::output(&text)).flatten();
-    let (text, status, failed) =
-        execution.map_or((text, None, failed), |execution| {
+    let (text, status, failed, wall_time, raw_json) =
+        execution.map_or((text, None, failed, None, None), |execution| {
             let status = if failed && !execution.failed {
                 None
             } else {
                 execution.status
             };
-            (execution.text, status, failed || execution.failed)
+            (
+                execution.text,
+                status,
+                failed || execution.failed,
+                execution.wall_time,
+                execution.raw_json,
+            )
         });
     Some(ToolEvent::Result {
         id: id.as_str()?.to_owned(),
@@ -122,6 +130,8 @@ fn result(
             output: preview(&text, PREVIEW_BYTES),
             failed,
             status,
+            wall_time,
+            raw_json: raw_json.map(|json| preview(&json, PREVIEW_BYTES)),
         },
     })
 }

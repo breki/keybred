@@ -292,7 +292,7 @@ impl TerminalWindow {
             return div().into_any_element();
         };
         let active = self.tabs.active_id() == Some(id);
-        let terminal_focused = self.live_views.contains_key(&id)
+        let terminal_focused = self.open_transcript(id).is_some()
             && tab.view.read(cx).focus.is_focused(window);
         div()
             .id(("terminal-pane", id))
@@ -353,7 +353,7 @@ impl TerminalWindow {
                 div.relative().child(focus_stripe(ui_colors(cx)))
             });
         let content = div().flex().flex_1().min_w_0().min_h_0().child(terminal);
-        let Some(live) = self.live_views.get(&id) else {
+        let Some(live) = self.open_transcript(id) else {
             return content;
         };
         let vertical = live.axis == Axis::Vertical;
@@ -403,7 +403,7 @@ impl TerminalWindow {
                     .then(|| focus_badge("Terminal focused", colors)),
             )
             .children((tab.program != TabProgram::Shell).then(|| {
-                let label = if self.live_views.contains_key(&id) {
+                let label = if self.open_transcript(id).is_some() {
                     "Hide transcript"
                 } else {
                     "Live transcript"

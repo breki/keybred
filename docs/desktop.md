@@ -106,12 +106,19 @@ Open **Live transcript** in a Claude Code or Codex pane header, or press
 Ctrl+Alt+V. The read-only view follows messages written to that terminal's
 local session log. Use **Switch split** or O while the transcript is
 focused to place it to the right of or below the terminal. The workspace
-remembers which transcripts were open and their split directions.
+remembers which transcripts were open and their split directions. Closing
+the transcript keeps its prepared contents while the terminal stays
+open. Reopening it picks up new log entries.
 
 The transcript scrolls to new messages by default. Scroll or select a
 block to pause automatic scrolling while messages keep arriving. With the
 transcript focused, press F or click **Follow** to resume and clear the
-selection.
+selection. The transcript starts with the latest 200 blocks. Click
+**Load older** or press Shift+Page Up to pause following and reveal up
+to 200 earlier blocks without moving your reading position. Resuming
+**Follow** returns to the latest 200. Each block shows its recorded time
+in UTC when available.
+
 Use Up and Down to select a block, Shift+Up or Shift+Down to extend,
 and Ctrl+A to select the whole transcript. Ctrl+Shift+C copies the
 selected blocks. Ctrl+Shift+M copies whole messages that intersect the
@@ -120,8 +127,12 @@ images. Escape or Tab returns to the terminal.
 
 Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see the recorded input and
-output. Copy includes the details while the row is expanded. Long details
-are shown as previews. The activity comes from the current session's log.
+output. Run tools shows readable results, errors, and the recorded wall
+time when available. For recorded JSON output, press R on the selected
+activity or click **Raw JSON** in its details. Press R again or click
+**Readable output** to switch back. Copy includes the displayed details
+while the row is expanded. Long details are shown as previews. The
+activity comes from the current session's log.
 Agent messages and activity appear in left-aligned bubbles. Your messages
 appear in right-aligned bubbles. Command rows show the command and recorded
 exit code when available.

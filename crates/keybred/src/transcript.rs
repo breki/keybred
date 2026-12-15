@@ -90,6 +90,7 @@ pub(crate) struct Message {
     pub(crate) role: Role,
     pub(crate) key: Option<String>,
     pub(crate) blocks: Vec<Block>,
+    pub(crate) timestamp: Option<jiff::Timestamp>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -406,6 +407,7 @@ fn codex_special_message(kind: &str, record: &Value) -> Option<Message> {
             role: Role::Assistant,
             key: None,
             blocks: vec![Block::activity(event)],
+            timestamp: None,
         });
     }
     if kind == "event_msg" {
@@ -433,6 +435,19 @@ fn codex_special_message(kind: &str, record: &Value) -> Option<Message> {
 }
 
 fn message(program: TabProgram, record: &Value) -> Option<Message> {
+    let mut message = decode_message(program, record)?;
+    message.timestamp = [
+        &record["timestamp"],
+        &record["payload"]["timestamp"],
+        &record["message"]["timestamp"],
+        &record["payload"]["item"]["timestamp"],
+    ]
+    .into_iter()
+    .find_map(|value| value.as_str()?.parse().ok());
+    Some(message)
+}
+
+fn decode_message(program: TabProgram, record: &Value) -> Option<Message> {
     let kind = record["type"].as_str()?;
     let payload = &record["payload"];
     let item = &payload["item"];
@@ -521,7 +536,12 @@ fn message(program: TabProgram, record: &Value) -> Option<Message> {
         TabProgram::Shell => None,
     }
     .map(str::to_owned);
-    (!blocks.is_empty()).then_some(Message { role, key, blocks })
+    (!blocks.is_empty()).then_some(Message {
+        role,
+        key,
+        blocks,
+        timestamp: None,
+    })
 }
 
 fn generated_image(item: &Value) -> Option<Message> {
@@ -552,6 +572,7 @@ fn generated_image(item: &Value) -> Option<Message> {
             .or_else(|| item["call_id"].as_str())
             .map(str::to_owned),
         blocks: vec![Block::image("Generated image".into(), target)],
+        timestamp: None,
     })
 }
 

@@ -63,12 +63,15 @@ struct AgentLookup {
 }
 
 impl AgentLookup {
-    fn read(self) -> Option<AgentSession> {
-        let mut agent = self
-            .probe
+    fn recorded(&self) -> Option<AgentSession> {
+        self.probe
             .as_ref()
             .map(AgentSessionProbe::read)
-            .or(self.saved)?;
+            .or(self.saved)
+    }
+
+    fn read(self) -> Option<AgentSession> {
+        let mut agent = self.recorded()?;
         if agent.program == TabProgram::Codex
             && let Some((reference, worked)) = self.hint
         {
@@ -321,7 +324,7 @@ impl TerminalWindow {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, id)| {
-                    self.live_views.get(id).map(|view| (index, view.axis))
+                    self.open_transcript(*id).map(|view| (index, view.axis))
                 })
                 .collect(),
         }
