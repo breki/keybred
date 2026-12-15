@@ -88,6 +88,18 @@ impl ProjectPicker {
 }
 
 impl TerminalWindow {
+    pub(super) fn open_saved_project(
+        &mut self,
+        root: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_project_picker(window, cx);
+        if let Some(picker) = &mut self.project_picker {
+            picker.switch_form(Form::Launch(root));
+        }
+    }
+
     pub(super) fn open_project_picker(
         &mut self,
         window: &mut Window,

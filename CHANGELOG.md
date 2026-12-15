@@ -47,6 +47,8 @@ and this project adheres to
   copy them with Ctrl+Shift+C.
 - Choose Light, Dark or Follow System in Settings. Themes apply to the interface
   and terminal palettes, including project colors.
+- Browse open and saved projects from the sidebar, arrange running terminals in
+  cross-project splits, and restore pane placement and sidebar state at startup.
 
 ### Changed
 

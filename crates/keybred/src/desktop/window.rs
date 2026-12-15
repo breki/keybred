@@ -3,10 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod panes;
 mod project_picker;
 mod quit;
 mod recent;
 mod session_picker;
+mod sidebar;
 mod status_bar;
 
 use gpui::prelude::FluentBuilder;
@@ -14,17 +16,17 @@ use gpui::{
     AppContext, Context, Decorations, Div, Entity, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
     ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    px, rgb, svg, transparent_black,
+    px, rgb, svg,
 };
 
 use crate::agent_session::AgentSession;
+use crate::pane_layout::Pane;
 use crate::preferences::InterfacePreferences;
 use crate::presentation::resize_edge;
-use crate::projects::{Projects, project_name, project_store};
+use crate::projects::{Projects, project_store};
 use crate::session::{Session, TabLaunch, TabProgram};
-use crate::terminal::{mix_color, readable_text};
 use crate::workspace::{
-    RecentTerminals, TabLocation, Workspace, workspace_path,
+    RecentTerminals, SidebarState, TabLocation, Workspace, workspace_path,
 };
 
 use super::icons;
@@ -35,6 +37,7 @@ use super::{
     TerminalEvent, TerminalView, WindowProfile, benchmark, chrome_button,
     native_edge, settings, titlebar, ui_colors,
 };
+use panes::PaneMenu;
 use project_picker::ProjectPicker;
 use quit::QuitDialog;
 use recent::RecentDialog;
@@ -75,7 +78,11 @@ impl Tab {
 
 pub(super) struct TerminalWindow {
     tabs: Tabs<Tab>,
-    tab_scroll: ScrollHandle,
+    layout: Pane,
+    sidebar: SidebarState,
+    sidebar_selection: Option<usize>,
+    sidebar_scroll: ScrollHandle,
+    pane_menu: Option<PaneMenu>,
     appearance: Appearance,
     interface: InterfacePreferences,
     preferences_path: Option<PathBuf>,
@@ -157,8 +164,6 @@ impl TerminalWindow {
         if let Some(tab) = tabs.active() {
             tab.view.read(cx).focus.focus(window);
         }
-        let tab_scroll = ScrollHandle::new();
-        tab_scroll.scroll_to_item(tabs.active_index());
         // Make the icon available for the first paint, even before activation.
         let title_icon =
             matches!(window.window_decorations(), Decorations::Client { .. })
@@ -176,7 +181,11 @@ impl TerminalWindow {
                 .flatten();
         Self {
             tabs,
-            tab_scroll,
+            layout: initial.layout,
+            sidebar: initial.sidebar,
+            sidebar_selection: None,
+            sidebar_scroll: ScrollHandle::new(),
+            pane_menu: None,
             appearance,
             interface,
             preferences_path,
@@ -258,6 +267,10 @@ impl TerminalWindow {
             tabs,
             active: self.tabs.active_index(),
             recent: self.recent.save(&ids),
+            layout: self.layout.remap(&mut |id| {
+                ids.iter().position(|candidate| *candidate == id)
+            }),
+            sidebar: self.sidebar.clone(),
         }
         .save(&path)
     }
@@ -377,7 +390,11 @@ impl TerminalWindow {
             cx,
         );
         let terminal = tab.view.clone();
+        let previous = self.tabs.active_id();
         let id = self.tabs.push(tab);
+        if let Some(previous) = previous {
+            self.layout.place(previous, id, None);
+        }
         self.recent.visit(id);
         Self::observe(id, &terminal, window, cx);
         self.project_picker = None;
@@ -439,10 +456,18 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.active_id() != Some(id) {
+        let previous = self.tabs.active_id();
+        if previous != Some(id) {
             self.cancel_preview(cx);
         }
         if self.tabs.select(id) {
+            self.sidebar_selection = None;
+            if !self.layout.contains(id)
+                && let Some(previous) = previous
+            {
+                self.layout.place(previous, id, None);
+            }
+            self.reveal_terminal(id);
             self.recent.visit(id);
             self.focus_active(window, cx);
         }
@@ -461,13 +486,27 @@ impl TerminalWindow {
             self.recent.close(id, tab.snapshot(cx));
         }
         if self.tabs.remove(id) {
+            let layout = self.layout.without(id);
             if self.active().is_none() {
                 self.save_before_close(window, cx);
                 window.remove_window();
-            } else if was_active {
-                self.focus_active(window, cx);
             } else {
-                cx.notify();
+                let fallback =
+                    self.tabs.active_id().expect("terminal remains open");
+                self.layout = layout.unwrap_or(Pane::Terminal(fallback));
+                if was_active {
+                    let id = self.layout.ids().next().expect("a pane remains");
+                    if !self.layout.contains(fallback) {
+                        self.tabs.select(id);
+                    }
+                    if let Some(active) = self.tabs.active_id() {
+                        self.recent.visit(active);
+                        self.reveal_terminal(active);
+                    }
+                    self.focus_active(window, cx);
+                } else {
+                    cx.notify();
+                }
             }
         }
     }
@@ -477,7 +516,6 @@ impl TerminalWindow {
         self.sync_theme(window, cx);
         if let Some(terminal) = self.active() {
             terminal.read(cx).focus.focus(window);
-            self.tab_scroll.scroll_to_item(self.tabs.active_index());
         }
         cx.notify();
     }
@@ -502,6 +540,11 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.pane_menu.is_some() {
+            self.pane_menu_key(event, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.session_picker.is_some() {
             self.session_picker_key(event, window, cx);
             cx.stop_propagation();
@@ -526,6 +569,10 @@ impl TerminalWindow {
             || modifiers.platform
             || modifiers.function
         {
+            return;
+        }
+        if self.sidebar_shortcut(event, window, cx) {
+            cx.stop_propagation();
             return;
         }
         match (
@@ -562,143 +609,11 @@ impl TerminalWindow {
                 };
                 self.select_tab(id, window, cx);
             }
+            _ if self.sidebar_selection.is_some() => {}
             _ => return,
         }
         cx.stop_propagation();
     }
-
-    fn tab_bar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let colors = ui_colors(cx);
-        let text_size = self.interface_style(cx).pixels();
-        div()
-            .w_full()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(4.))
-            .px(px(6.))
-            .py(px(3.))
-            .bg(rgb(colors.panel))
-            .text_color(rgb(colors.foreground))
-            .text_size(text_size - px(1.))
-            .child(
-                div()
-                    .id("terminal-tabs")
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(4.))
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tab_scroll)
-                    .children(self.tabs.entries().iter().map(|(id, tab)| {
-                        self.tab_item(*id, tab, text_size, cx)
-                    })),
-            )
-            .child(settings::button(cx, "new-terminal", "+").on_click(
-                cx.listener(|view, _, window, cx| {
-                    view.open_project_picker(window, cx);
-                }),
-            ))
-    }
-
-    fn tab_item(
-        &self,
-        id: usize,
-        tab: &Tab,
-        text_size: Pixels,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let colors = ui_colors(cx);
-        let selected = self.tabs.active_id() == Some(id);
-        let icon_size = text_size.max(px(12.)).min(px(22.));
-        let label = tab.location.project.as_deref().map_or_else(
-            || format!("Terminal {id}"),
-            |directory| project_name(directory).into_owned(),
-        );
-        let terminal = tab.view.read(cx);
-        let badge = terminal.agent_badge().map(TabBadge::from);
-        let accent = terminal
-            .project
-            .as_ref()
-            .map(|project| project.appearance.color.rgb());
-        let base = if selected {
-            colors.subtle
-        } else {
-            colors.panel
-        };
-        let tab_color = accent.map_or(base, |color| mix_color(base, color, 14));
-        div()
-            .id(("terminal-tab", id))
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(6.))
-            .h(text_size + px(15.))
-            .pl(px(10.))
-            .pr(px(2.))
-            .rounded_md()
-            .cursor_pointer()
-            .bg(rgb(tab_color))
-            .border_2()
-            .border_color(if selected {
-                rgb(colors.accent).into()
-            } else {
-                transparent_black()
-            })
-            .hover(|style| {
-                style.bg(rgb(mix_color(tab_color, colors.foreground, 8)))
-            })
-            .on_click(cx.listener(move |view, _, window, cx| {
-                view.select_tab(id, window, cx);
-            }))
-            .map(|tab_element| {
-                with_provider_icon(
-                    tab_element,
-                    tab.program,
-                    badge,
-                    icon_size,
-                    colors,
-                )
-            })
-            .child(div().max_w(px(180.)).truncate().child(label))
-            .children(accent.map(|accent| {
-                project_tab_stripe(colors.project_border(accent))
-            }))
-            .children(badge.map(|badge| {
-                let accent = if badge.icon == icons::NEEDS_INPUT {
-                    colors.attention
-                } else {
-                    badge.color
-                };
-                tab_icon(
-                    badge.icon,
-                    readable_text(accent, tab_color),
-                    icon_size,
-                )
-            }))
-            .child(Self::close_tab_button(id, cx))
-    }
-
-    fn close_tab_button(id: usize, cx: &Context<Self>) -> impl IntoElement {
-        settings::button(cx, ("close-terminal", id), "×").on_click(cx.listener(
-            move |view, _, window, cx| {
-                view.close_tab(id, window, cx);
-                cx.stop_propagation();
-            },
-        ))
-    }
-}
-
-fn project_tab_stripe(color: u32) -> impl IntoElement {
-    div()
-        .absolute()
-        .left(px(5.))
-        .right(px(5.))
-        .bottom(px(1.))
-        .h(px(2.))
-        .rounded_md()
-        .bg(rgb(color))
 }
 
 fn with_provider_icon(
@@ -839,6 +754,8 @@ impl Render for TerminalWindow {
                     colors,
                     settings::button(cx, "open-settings", "Settings").on_click(
                         cx.listener(|view, _, _, cx| {
+                            view.sidebar_selection = None;
+                            cx.notify();
                             if let Some(terminal) = view.active() {
                                 terminal
                                     .update(cx, TerminalView::open_settings);
@@ -853,8 +770,7 @@ impl Render for TerminalWindow {
                     }),
                 )
             }))
-            .children(self.shell_directory.is_some().then(|| self.tab_bar(cx)))
-            .children(self.active().cloned())
+            .child(self.render_work_area(cx))
             .children(self.status_bar.as_ref().map(|bar| {
                 bar.render(self.tabs.active_id(), interface.pixels(), colors)
             }))
@@ -862,5 +778,6 @@ impl Render for TerminalWindow {
             .children(self.render_recent(cx))
             .children(self.render_session_picker(cx))
             .children(self.render_quit_dialog(cx))
+            .children(self.render_pane_menu(cx))
     }
 }

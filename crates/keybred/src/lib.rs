@@ -1,6 +1,7 @@
 mod agent_activity;
 mod agent_session;
 pub mod desktop;
+mod pane_layout;
 mod preferences;
 pub mod presentation;
 mod projects;

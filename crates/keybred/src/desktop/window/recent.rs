@@ -14,29 +14,37 @@ use crate::workspace::{RecentTerminal, TabLocation};
 
 use super::{TerminalWindow, settings};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecentView {
+    Open,
+    History,
+}
+
 pub(super) struct RecentDialog {
     selected: usize,
     scroll: ScrollHandle,
     error: Option<String>,
+    view: RecentView,
+    query: String,
 }
 
 impl TerminalWindow {
     pub(super) fn open_recent(&mut self, cx: &mut Context<Self>) {
         self.cancel_preview(cx);
-        let current = self.tabs.active_id().map(RecentTerminal::Open);
-        let selected = self
-            .recent
-            .entries()
-            .iter()
-            .position(|entry| Some(entry) != current.as_ref())
-            .unwrap_or_default();
+        let current = self.tabs.active_id();
         let scroll = ScrollHandle::new();
-        scroll.scroll_to_item(selected);
-        self.recent_dialog = Some(RecentDialog {
-            selected,
+        let mut dialog = RecentDialog {
+            selected: 0,
             scroll,
             error: None,
-        });
+            view: RecentView::Open,
+            query: String::new(),
+        };
+        dialog.selected = self.matching_recent(&dialog).iter()
+            .position(|(_, entry)| matches!(entry, RecentTerminal::Open(id) if Some(*id) != current))
+            .unwrap_or_default();
+        dialog.scroll.scroll_to_item(dialog.selected);
+        self.recent_dialog = Some(dialog);
         cx.notify();
     }
 
@@ -55,30 +63,129 @@ impl TerminalWindow {
             }
             return;
         }
-        let Some(dialog) = &mut self.recent_dialog else {
+        let Some(dialog) = &self.recent_dialog else {
             return;
         };
-        let last = self.recent.entries().len().saturating_sub(1);
-        let next = match stroke.key.as_str() {
-            "escape" => {
-                self.dismiss_recent(cx);
-                return;
-            }
+        let matching = self.matching_recent(dialog);
+        let last = matching.len().saturating_sub(1);
+        let selected = matching
+            .get(dialog.selected)
+            .map(|(index, entry)| (*index, (*entry).clone()));
+        match stroke.key.as_str() {
+            "escape" => self.dismiss_recent(cx),
             "enter" if !event.is_held => {
-                let index = dialog.selected;
-                self.activate_recent(index, window, cx);
-                return;
+                if let Some((index, _)) = selected {
+                    self.activate_recent(index, window, cx);
+                }
             }
-            "up" => dialog.selected.saturating_sub(1),
-            "down" => (dialog.selected + 1).min(last),
-            "home" => 0,
-            "end" => last,
-            _ => return,
-        };
-        dialog.selected = next;
-        dialog.error = None;
-        dialog.scroll.scroll_to_item(next);
+            "tab" if !event.is_held => {
+                if let Some((_, RecentTerminal::Open(id))) = selected
+                    && self.tabs.active_id() != Some(id)
+                {
+                    self.dismiss_recent(cx);
+                    self.open_placement(id, cx);
+                }
+            }
+            key => {
+                let Some(dialog) = &mut self.recent_dialog else {
+                    return;
+                };
+                match key {
+                    "up" => dialog.selected = dialog.selected.saturating_sub(1),
+                    "down" => dialog.selected = (dialog.selected + 1).min(last),
+                    "home" => dialog.selected = 0,
+                    "end" => dialog.selected = last,
+                    "left" | "right" => {
+                        let view = if key == "left" {
+                            RecentView::Open
+                        } else {
+                            RecentView::History
+                        };
+                        self.change_recent_view(view, cx);
+                        return;
+                    }
+                    "backspace" => {
+                        dialog.query.pop();
+                        dialog.selected = 0;
+                    }
+                    _ if !stroke.modifiers.control
+                        && !stroke.modifiers.alt
+                        && !stroke.modifiers.platform =>
+                    {
+                        if let Some(text) = &stroke.key_char {
+                            dialog.query.push_str(text);
+                            dialog.selected = 0;
+                        }
+                    }
+                    _ => return,
+                }
+                dialog.error = None;
+                dialog.scroll.scroll_to_item(dialog.selected);
+            }
+        }
         cx.notify();
+    }
+
+    fn change_recent_view(&mut self, view: RecentView, cx: &mut Context<Self>) {
+        if let Some(dialog) = &mut self.recent_dialog {
+            dialog.view = view;
+            dialog.selected = 0;
+            dialog.error = None;
+            dialog.scroll.scroll_to_item(0);
+        }
+        cx.notify();
+    }
+
+    fn matching_recent(
+        &self,
+        dialog: &RecentDialog,
+    ) -> Vec<(usize, &RecentTerminal)> {
+        let search = dialog.query.trim().to_lowercase();
+        self.recent
+            .entries()
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                let (location, program, label) = match entry {
+                    RecentTerminal::Open(id)
+                        if dialog.view == RecentView::Open =>
+                    {
+                        let Some(tab) = self.tab(*id) else {
+                            return false;
+                        };
+                        (
+                            &tab.location,
+                            tab.program,
+                            super::panes::tab_label(*id, tab.program),
+                        )
+                    }
+                    RecentTerminal::Closed(location)
+                        if dialog.view == RecentView::History =>
+                    {
+                        let program = location
+                            .agent
+                            .map_or(TabProgram::Shell, |agent| agent.program);
+                        (location, program, String::new())
+                    }
+                    _ => return false,
+                };
+                search.is_empty()
+                    || [
+                        location.directory.to_string_lossy().to_lowercase(),
+                        project_name(
+                            location
+                                .project
+                                .as_deref()
+                                .unwrap_or(&location.directory),
+                        )
+                        .to_lowercase(),
+                        program.label().to_lowercase(),
+                        label.to_lowercase(),
+                    ]
+                    .iter()
+                    .any(|value| value.contains(&search))
+            })
+            .collect()
     }
 
     fn dismiss_recent(&mut self, cx: &mut Context<Self>) {
@@ -128,9 +235,49 @@ impl TerminalWindow {
         }
     }
 
-    pub(super) fn render_recent(&self, cx: &Context<Self>) -> Option<Div> {
-        let dialog = self.recent_dialog.as_ref()?;
+    fn recent_filters(dialog: &RecentDialog, cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .child(
+                div().flex().gap(px(5.)).children(
+                    [
+                        (RecentView::Open, "Open"),
+                        (RecentView::History, "History"),
+                    ]
+                    .into_iter()
+                    .map(|(view, label)| {
+                        settings::button(cx, label, label)
+                            .bg(rgb(if dialog.view == view {
+                                colors.selected
+                            } else {
+                                colors.panel
+                            }))
+                            .on_click(cx.listener(move |window, _, _, cx| {
+                                window.change_recent_view(view, cx);
+                            }))
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .px(px(6.))
+                    .py(px(4.))
+                    .border_1()
+                    .border_color(rgb(colors.border))
+                    .child(if dialog.query.is_empty() {
+                        "Search terminals".into()
+                    } else {
+                        dialog.query.clone()
+                    }),
+            )
+    }
+
+    pub(super) fn render_recent(&self, cx: &Context<Self>) -> Option<Div> {
+        let colors = ui_colors(cx);
+        let dialog = self.recent_dialog.as_ref()?;
         let text_size = self.interface_style(cx).pixels();
         Some(div()
             .absolute()
@@ -154,13 +301,14 @@ impl TerminalWindow {
                 .bg(rgb(colors.panel))
                 .text_color(rgb(colors.foreground))
                 .child(div().text_size(text_size + px(4.)).child("Recent terminals"))
+                .child(Self::recent_filters(dialog, cx))
                 .child(div()
                     .id("recent-terminals")
                     .min_h_0()
                     .max_h(px(320.))
                     .overflow_y_scroll()
                     .track_scroll(&dialog.scroll)
-                    .children(self.recent.entries().iter().enumerate().filter_map(|(index, entry)| {
+                    .children(self.matching_recent(dialog).into_iter().enumerate().filter_map(|(row, (index, entry))| {
                         let (location, program, open) = match entry {
                             RecentTerminal::Open(id) => {
                                 let (_, tab) = self.tabs.entries().iter().find(|(key, _)| key == id)?;
@@ -171,18 +319,21 @@ impl TerminalWindow {
                                 (location, program, false)
                             }
                         };
+                        let entry = entry.clone();
                         Some(settings::button(cx, ("recent-terminal", index), recent_row(location, program, open, text_size - px(2.), colors))
                             .w_full()
-                            .bg(rgb(if index == dialog.selected { colors.selected } else { colors.panel }))
+                            .bg(rgb(if row == dialog.selected { colors.selected } else { colors.panel }))
                             .on_click(cx.listener(move |view, _, window, cx| {
-                                view.activate_recent(index, window, cx);
+                                if view.recent.entries().get(index) == Some(&entry) {
+                                    view.activate_recent(index, window, cx);
+                                }
                             })))
                     })))
                 .children(dialog.error.as_ref().map(|message| {
                     div().text_color(rgb(colors.error)).child(message.clone())
                 }))
                 .child(div().text_color(rgb(colors.muted)).text_size(text_size - px(2.))
-                    .child("↑ ↓ Select · Enter Switch or reopen · Esc Close"))
+                    .child("↑ ↓ Select · ← → Change view · Enter Open · Tab Place · Esc Close"))
             ))
     }
 }

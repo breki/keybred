@@ -1,5 +1,6 @@
 //! The tabs, folders and recent terminals saved with the workspace.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::agent_session::AgentSession;
+use crate::pane_layout::Pane;
 use crate::preferences::write_config;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,8 +33,26 @@ impl TabLocation {
 pub(crate) struct Workspace {
     pub(crate) tabs: Vec<TabLocation>,
     pub(crate) active: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) layout: Option<Pane>,
+    #[serde(default, skip_serializing_if = "SidebarState::is_default")]
+    pub(crate) sidebar: SidebarState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) recent: Vec<RecentTerminal>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub(crate) struct SidebarState {
+    pub(crate) hidden: bool,
+    pub(crate) saved_collapsed: bool,
+    pub(crate) collapsed: BTreeSet<Option<PathBuf>>,
+}
+
+impl SidebarState {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -185,6 +205,16 @@ mod tests {
         let workspace = Workspace {
             active: 1,
             recent: Vec::new(),
+            layout: Some(Pane::split(
+                crate::pane_layout::Axis::Horizontal,
+                Pane::Terminal(0),
+                Pane::Terminal(1),
+            )),
+            sidebar: SidebarState {
+                hidden: true,
+                saved_collapsed: true,
+                collapsed: BTreeSet::from([None]),
+            },
             tabs: vec![
                 TabLocation {
                     directory: current.clone(),
@@ -250,6 +280,8 @@ mod tests {
             tabs,
             active: 2,
             recent: Vec::new(),
+            layout: None,
+            sidebar: SidebarState::default(),
         };
         assert_eq!(
             Workspace::decode(&serde_json::to_string(&workspace).unwrap())

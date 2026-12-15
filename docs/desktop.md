@@ -25,9 +25,10 @@ unverified.
 - The CLI captures its current directory before launching the window.
   Help/version options exit without opening a desktop window.
 
-Each tab has its own shell, scrollback, and terminal state. With no saved
-tabs, Keybred opens a shell in the launch directory. Background tabs
-keep running.
+Each terminal tab has its own process, scrollback, and terminal state.
+The Projects sidebar lists the tabs. A pane displays one terminal.
+With no saved tabs, Keybred opens a shell in the launch directory.
+Hidden terminals keep running.
 Closing a tab terminates its shell, and a shell that exits closes its tab.
 Closing the final tab closes the window. Keybred saves the window's normal
 size and its maximized or fullscreen state in `window.conf` alongside
@@ -46,8 +47,9 @@ directory at shutdown. When that directory is unavailable, Keybred uses
 the tab's starting folder. If a saved folder no longer exists, it tries
 the project root, then the new launch folder. Shell tabs start fresh
 shells. Agent tabs resume saved conversations as described under
-[Controls](#controls). Split panes and keeping terminal processes alive
-after the app closes remain open. Input messages may be up to one MiB.
+[Controls](#controls). Keybred restores the pane arrangement and sidebar
+visibility with the workspace. Closing the app ends local terminal
+processes. Input messages may be up to one MiB.
 
 ## Controls
 
@@ -63,8 +65,12 @@ after the app closes remain open. Input messages may be up to one MiB.
 | Ctrl+Shift+T / + button | Open the project picker for a new tab |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
-| Ctrl+, | Open Recent terminals |
-| Ctrl+Shift+W / × button | Close a terminal tab |
+| Ctrl+, | Find open terminals or reopen one from History |
+| Ctrl+Alt+P | Navigate the project sidebar with the keyboard |
+| Ctrl+Alt+B | Show or hide the project sidebar |
+| Ctrl+Alt+L | Choose a pane layout |
+| Ctrl+Alt+W / Hide | Hide the focused pane and keep its terminal running |
+| Ctrl+Shift+W / × button | End a terminal |
 | Ctrl+Shift+Q | Open the quit confirmation |
 | Mouse wheel | Scroll history; send arrows in an alternate screen |
 
@@ -84,10 +90,26 @@ terminal palettes, including any project tint. Once the dropdown closes,
 press Enter to save or Escape to restore the saved theme.
 Follow System is the default and updates when the desktop theme changes.
 
-**Recent terminals** lists your open tabs and up to 50 closed terminals
-in order of last use. Select an entry with the arrow keys and press
-Enter. Open entries switch to the running terminal. Closed entries open
-a new tab in the remembered folder and resume any saved agent conversation.
+The **Projects** sidebar lists projects with open terminals first, then
+saved projects with no open terminals. Collapse a project to hide its
+terminal rows. The project still shows when an agent needs input. Select a
+saved project to open a terminal there. From **Ctrl+Alt+P**, use Up and
+Down to navigate, Enter to activate a row, Tab for placement options on a
+terminal, and Escape to return to the focused pane.
+
+**Recent terminals** opens on **Open**, even for terminals hidden in the
+workspace layout. Type to filter by project, directory, provider, or
+terminal label. Use Up and Down to select, Enter to switch, or Tab to
+place the selected terminal. Left and Right switch between Open and
+**History**. History keeps up to 50 closed terminals and can reopen their
+folders or resume saved conversations.
+
+Use the sidebar’s **⋯** menu to show a running terminal to the right of or
+below the focused pane, or to replace that pane. You can also drag a live
+terminal from the sidebar onto the right or bottom edge of another pane.
+**Layout** arranges visible panes as a main pane with a stack, a grid, or
+the active pane only. Each pane identifies its project and terminal. The
+outlined pane receives keyboard input.
 
 **Recent agent sessions** reads local Codex and Claude Code history and
 lists up to 200 sessions, newest activity first. Use the arrow keys and
@@ -112,7 +134,8 @@ same launcher. Keybred saves the roots in `projects.json` alongside
 original directory without saving a project.
 
 Agent launchers use the installed `codex` and `claude` commands on
-Keybred's PATH. Agent tabs show the provider icon before the tab title.
+Keybred's PATH. The sidebar shows the provider icon before each agent
+terminal's name.
 Keybred restores Codex and Claude Code tabs in their saved folders using each
 tab's own conversation ID, even when several tabs share a folder. The agent
 keeps the conversation history. Keybred saves the agent type and ID with the
@@ -132,20 +155,20 @@ pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
 after the server is running. If a standalone Codex process already owns
 the conversation, exit it before reopening the tab.
 
-Agent tabs show an arc for **Working**, a check mark for **Response ready**,
-and a warning triangle for **Needs input**. Hover over the tab to see the
-provider name and current status. **Response ready** marks a finished turn
-in a terminal you haven't visited. **Needs input** marks a reported
-permission request or interactive question. Visiting a terminal clears
-its response badge and leaves outstanding prompts visible.
+The sidebar shows an arc for **Working**, a check mark for **Response
+ready**, and a warning triangle for **Needs input**. Hover over the
+provider icon to see its name and current status. **Response ready** marks
+a finished turn in a terminal you haven't visited. **Needs input** marks
+a reported permission request or interactive question. Visiting a terminal
+clears its response badge and leaves outstanding prompts visible.
 
 Codex reports activity through its terminal protocol. Claude Code uses
 hooks configured for terminals launched from the project picker. Your
 agent version and hook settings determine which prompts are reported.
 
 Keybred assigns new projects an unused color from a palette of 24. The
-color follows the project across restarts and marks its tabs, picker
-entry and terminal. **Project appearance** lets you change the color
+color follows the project across restarts and marks its sidebar group,
+picker entry and terminal. **Project appearance** lets you change the color
 and optionally override the global font family, size and line height.
 Open it from **Terminal settings** or with Ctrl+Alt+Shift+S in a project
 tab. Saving applies the project appearance to every open tab for that

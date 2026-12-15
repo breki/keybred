@@ -35,6 +35,7 @@ use self::window::TerminalWindow;
 use self::window_placement::WindowPlacement;
 use self::window_state::MIN_WINDOW_SIZE;
 use crate::agent_activity::{AgentActivity, Badge};
+use crate::pane_layout::Pane;
 use crate::preferences::{
     DEFAULT_LINE_HEIGHT, InterfacePreferences, LineHeight, RowMetrics,
     TerminalPreferences, adjust_line_height, adjust_size,
@@ -47,7 +48,7 @@ use crate::terminal::{
     TerminalModel, TerminalTheme, encode_key, grid_dimensions, input_action,
 };
 use crate::workspace::{
-    RecentTerminals, TabLocation, Workspace, workspace_path,
+    RecentTerminals, SidebarState, TabLocation, Workspace, workspace_path,
 };
 
 const RESIZE_BORDER: f32 = 6.;
@@ -211,6 +212,8 @@ struct InitialTabs {
     tabs: Vec<(Shell, TabLocation)>,
     active: usize,
     recent: RecentTerminals,
+    layout: Pane,
+    sidebar: SidebarState,
 }
 
 impl InitialTabs {
@@ -219,6 +222,8 @@ impl InitialTabs {
             tabs: vec![(shell, location)],
             active: 0,
             recent: RecentTerminals::restore(Vec::new(), &[Some(1)], 1),
+            layout: Pane::Terminal(1),
+            sidebar: SidebarState::default(),
         }
     }
 
@@ -268,8 +273,28 @@ impl InitialTabs {
             );
             initial.recent =
                 RecentTerminals::restore(workspace.recent, &restored_ids, 1);
+            initial.sidebar = workspace.sidebar;
             Ok(initial)
         } else {
+            let mut seen = std::collections::HashSet::new();
+            let layout = workspace
+                .layout
+                .as_ref()
+                .and_then(|layout| {
+                    layout.remap(&mut |index| {
+                        restored_ids
+                            .get(index)
+                            .copied()
+                            .flatten()
+                            .filter(|id| seen.insert(*id))
+                    })
+                })
+                .unwrap_or(Pane::Terminal(active + 1));
+            if !layout.contains(active + 1)
+                && let Some(id) = layout.ids().next()
+            {
+                active = id - 1;
+            }
             let recent = RecentTerminals::restore(
                 workspace.recent,
                 &restored_ids,
@@ -279,6 +304,8 @@ impl InitialTabs {
                 tabs,
                 active,
                 recent,
+                layout,
+                sidebar: workspace.sidebar,
             })
         }
     }
