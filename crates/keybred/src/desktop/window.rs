@@ -822,9 +822,11 @@ impl Render for TerminalWindow {
                 )
             }))
             .child(self.render_work_area(window, cx))
-            .children(self.status_bar.as_ref().map(|bar| {
-                bar.render(self.tabs.active_id(), interface.pixels(), colors)
-            }))
+            .children(
+                self.status_bar
+                    .as_ref()
+                    .map(|bar| bar.render(self, interface.pixels(), colors)),
+            )
             .children(self.render_project_picker(window, cx))
             .children(self.render_recent(cx))
             .children(self.render_session_picker(cx))

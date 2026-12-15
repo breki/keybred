@@ -121,8 +121,8 @@ transcript focused, press F or click **Follow** to resume and clear the
 selection. The transcript starts with the latest 200 blocks. Click
 **Load older** or press Shift+Page Up to pause following and reveal up
 to 200 earlier blocks without moving your reading position. Resuming
-**Follow** returns to the latest 200. Each block shows its recorded time
-in UTC when available.
+**Follow** returns to the latest 200. Each block with a timestamp shows
+the recorded time in your system time zone, with its UTC offset.
 
 Use Up and Down to select a block, Shift+Up or Shift+Down to extend,
 and Ctrl+A to select the whole transcript. Ctrl+Shift+C copies the
@@ -131,13 +131,17 @@ selection, including speaker names. Both copy plain text with labels for
 images. Escape or Tab returns to the terminal.
 
 Tool calls and subagent invocations appear as collapsed activity rows.
-Select one and press Enter, or click it, to see the recorded input and
-output. Run tools shows readable results, errors, and the recorded wall
-time when available. For recorded JSON output, press R on the selected
-activity or click **Raw JSON** in its details. Press R again or click
-**Readable output** to switch back. Copy includes the displayed details
-while the row is expanded. Long details are shown as previews. The
-activity comes from the current session's log.
+Select one and press Enter, or click it, to see its details. Run tools
+shows readable results with the exit status and wall time when available.
+**Terminal interaction** shows output retrieved from a running command or
+the result of sending it input. Wall time is the duration recorded for
+the tool, such as a wait for terminal output.
+
+For recorded JSON output, press R on the selected activity or click
+**Raw JSON** to see the result metadata and tool input. Press R again or
+click **Readable output** to switch back. Copy includes the displayed
+details while the row is expanded. Long details are shown as previews.
+The activity comes from the current session's log.
 Agent messages and activity appear in left-aligned bubbles. Your messages
 appear in right-aligned bubbles. Command rows show the command and recorded
 exit code when available.
@@ -305,14 +309,18 @@ and descenders can extend into adjacent rows. Settings shows the effective
 row height in pixels. Previously saved pixel spacing is converted using
 the loaded font and size.
 
-The status bar shows the active terminal’s Git branch and whether the
-worktree has changes, including staged and untracked files. It also shows
-the branch’s status against its configured upstream, using the last
-state your local Git repository knows about. Fetching updates the
-comparison. The status bar shows commit counts when ahead or behind,
-and indicates when the upstream is unconfigured or unavailable.
-On the right,
-it shows system-wide CPU and RAM usage and the percentage used on the
+The status bar shows the active terminal’s Git branch and counts of
+staged, modified, untracked, and deleted items. A file can appear in
+multiple counts, and Git can group an untracked directory into one item.
+Added and removed line counts combine staged and unstaged diffs.
+The ↑ and ↓ counts show how many commits the branch is ahead of or
+behind its configured upstream.
+The comparison uses local Git data, which updates when you fetch. The
+bar indicates when the upstream is unconfigured or unavailable.
+
+The status bar also shows how many terminals are open, including hidden
+terminals, with separate counts for Claude Code and Codex. It shows
+system-wide CPU and RAM usage and the percentage used on the
 filesystem containing the terminal’s directory. On Linux it follows the
 terminal process’s working directory. On Windows and macOS it uses the
 directory where the tab started.

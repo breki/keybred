@@ -57,4 +57,12 @@
 - [x] Show Git push status for the active terminal's branch in the
   status bar. Indicate whether it is up to date, ahead, behind, or
   diverged from its upstream, and show when no upstream is configured.
-- [ ] Display live transcript timestamps in the user's local time zone.
+- [x] Display live transcript timestamps in the user's local time zone.
+- [x] Show detailed Git status for the active terminal, following
+  Kozmotic's status line. Show color-coded counts for staged, modified,
+  untracked, and deleted items, plus added and removed lines across
+  staged and unstaged changes. Show separate ↑ push and ↓ pull commit
+  counts against the configured upstream, using locally known Git data.
+- [x] Show the total number of open terminals in the status bar, with
+  separate counts for Claude Code and Codex terminals. Include terminals
+  that are open but hidden from the current pane layout.

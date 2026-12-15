@@ -13,6 +13,7 @@ use gpui::{
     ParentElement, Render, StatefulInteractiveElement, StrikethroughStyle,
     Styled, StyledText, WeakEntity, Window, div, img, list, px, relative, rgb,
 };
+use jiff::{Timestamp, tz::TimeZone};
 
 use crate::pane_layout::Axis;
 use crate::session::TabProgram;
@@ -25,6 +26,27 @@ use super::{Action, Tab, Tabs, TerminalWindow, panes, settings};
 use crate::desktop::{TerminalView, UiColors, ui_colors};
 
 const HISTORY_PAGE_SIZE: usize = 200;
+
+fn timestamp_label(time: Timestamp, zone: &TimeZone) -> gpui::SharedString {
+    time.to_zoned_datetime(zone.clone())
+        .strftime("%Y-%m-%d %H:%M:%S %:z")
+        .to_string()
+        .into()
+}
+
+#[test]
+fn timestamps_use_the_offset_at_the_recorded_instant() {
+    let zone = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let label = |date: &str| timestamp_label(date.parse().unwrap(), &zone);
+    assert_eq!(
+        label("2026-01-02T03:04:05Z").as_str(),
+        "2026-01-01 22:04:05 -05:00",
+    );
+    assert_eq!(
+        label("2026-07-02T03:04:05Z").as_str(),
+        "2026-07-01 23:04:05 -04:00",
+    );
+}
 
 fn prepend_rows(list: &ListState, count: usize) {
     let top = list.logical_scroll_top();
@@ -141,7 +163,6 @@ impl Activity {
     fn details(&self) -> impl Iterator<Item = (&'static str, &str)> {
         [
             ("Command", self.command.as_deref().unwrap_or("")),
-            ("Input", self.input.as_str()),
             if self.raw {
                 (
                     "Raw JSON",
@@ -156,6 +177,14 @@ impl Activity {
                     self.result.as_ref().map_or("", |result| &result.output),
                 )
             },
+            (
+                "Tool input",
+                if self.raw || !self.has_raw_output() {
+                    self.input.as_str()
+                } else {
+                    ""
+                },
+            ),
         ]
         .into_iter()
         .filter(|(_, text)| self.expanded && !text.is_empty())
@@ -216,13 +245,47 @@ impl Activity {
                     .child(div().font(monospace.clone()).child(text.to_owned()))
             }))
             .when(self.expanded && self.details().next().is_none(), |div| {
-                div.child(
-                    gpui::div()
-                        .text_color(rgb(colors.muted))
-                        .child("No details recorded"),
-                )
+                div.child(gpui::div().text_color(rgb(colors.muted)).child(
+                    if self.has_raw_output() {
+                        "No output"
+                    } else {
+                        "No details recorded"
+                    },
+                ))
             })
     }
+}
+
+#[test]
+fn terminal_output_keeps_script_input_and_metadata_in_the_raw_view() {
+    let mut activity = Activity {
+        title: "Terminal interaction".into(),
+        input: "poll script".into(),
+        command: None,
+        result: Some(ToolResult {
+            output: "main -> main\n".into(),
+            failed: false,
+            status: Some("Succeeded".into()),
+            wall_time: Some(0.0),
+            raw_json: Some(r#"{"exit_code":0}"#.into()),
+        }),
+        expanded: true,
+        raw: false,
+    };
+    assert_eq!(activity.status(), "Succeeded");
+    assert_eq!(activity.wall_time().as_deref(), Some("Wall time: 0 s"));
+    assert_eq!(
+        activity.details().collect::<Vec<_>>(),
+        [("Output", "main -> main\n")],
+    );
+    activity.raw = true;
+    assert_eq!(
+        activity.details().collect::<Vec<_>>(),
+        [
+            ("Raw JSON", r#"{"exit_code":0}"#),
+            ("Tool input", "poll script")
+        ],
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -279,6 +342,7 @@ impl TranscriptPanel {
         let source = parent.clone();
         let executor = cx.background_executor().clone();
         let watch = cx.spawn(async move |panel, cx| {
+            let zone = executor.spawn(async { TimeZone::system() }).await;
             let mut reader = TranscriptReader::default();
             let directory = std::sync::Arc::new(directory);
             loop {
@@ -314,7 +378,7 @@ impl TranscriptPanel {
                 reader = next_reader;
                 let delay = if update.more { 30 } else { 650 };
                 if panel
-                    .update(cx, |panel, cx| panel.apply(update, cx))
+                    .update(cx, |panel, cx| panel.apply(update, &zone, cx))
                     .is_err()
                 {
                     break;
@@ -341,7 +405,12 @@ impl TranscriptPanel {
         }
     }
 
-    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+    fn apply(
+        &mut self,
+        update: Update,
+        zone: &TimeZone,
+        cx: &mut Context<Self>,
+    ) {
         let catching_up = self.history_start.is_none();
         if !update.reset
             && update.messages.is_empty()
@@ -364,11 +433,8 @@ impl TranscriptPanel {
         }
         self.status = update.status;
         for message in update.messages {
-            let timestamp = message.timestamp.map(|time| {
-                gpui::SharedString::from(
-                    time.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
-                )
-            });
+            let timestamp =
+                message.timestamp.map(|time| timestamp_label(time, zone));
             let mut continuation = message.key.is_some()
                 && message.key == self.last_message_key
                 && self.rows.last().is_some_and(|row| {
@@ -431,6 +497,7 @@ impl TranscriptPanel {
                         .activity
                         .as_mut()
                         .expect("tool call index points to an activity row");
+                    activity.raw &= result.raw_json.is_some();
                     activity.result = Some(result);
                     self.remeasure_activity(index);
                     return false;

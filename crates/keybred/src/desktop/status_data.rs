@@ -17,8 +17,31 @@ pub(super) struct StatusData {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct GitStatus {
-    pub(super) worktree: String,
-    pub(super) push: Option<String>,
+    pub(super) branch: String,
+    pub(super) files: GitFiles,
+    pub(super) lines: Option<DiffLines>,
+    pub(super) upstream: Option<Upstream>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct GitFiles {
+    pub(super) staged: usize,
+    pub(super) modified: usize,
+    pub(super) untracked: usize,
+    pub(super) deleted: usize,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct DiffLines {
+    pub(super) added: u64,
+    pub(super) removed: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Upstream {
+    Unconfigured,
+    Unavailable,
+    Tracked { ahead: u64, behind: u64 },
 }
 
 #[derive(Default)]
@@ -87,7 +110,28 @@ fn percentage(used: u64, total: u64) -> Option<u8> {
 
 fn git_status(directory: &Path) -> Option<GitStatus> {
     let path = std::env::var_os("PATH")?;
-    let mut command = Command::new(find_git(&path)?);
+    let git = find_git(&path)?;
+    let mut status = parse_git_status(&run_git(
+        &git,
+        directory,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--ahead-behind",
+            "--untracked-files=normal",
+        ],
+    )?)?;
+    let files = &status.files;
+    if files.staged > 0 || files.modified > 0 || files.deleted > 0 {
+        status.lines = diff_lines(&git, directory);
+    }
+    Some(status)
+}
+
+fn run_git(git: &Path, directory: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut command = Command::new(git);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -100,24 +144,56 @@ fn git_status(directory: &Path) -> Option<GitStatus> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_COMMON_DIR")
         .env_remove("GIT_INDEX_FILE")
-        .args([
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--ahead-behind",
-            "--untracked-files=normal",
-        ])
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
+        .args(args)
         .output()
         .ok()?;
-    output
-        .status
-        .success()
-        .then(|| parse_git_status(&output.stdout))
-        .flatten()
+    output.status.success().then_some(output.stdout)
+}
+
+fn diff_lines(git: &Path, directory: &Path) -> Option<DiffLines> {
+    let mut args = vec![
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-relative",
+        "--",
+    ];
+    let unstaged = run_git(git, directory, &args)?;
+    args.insert(1, "--cached");
+    let staged = run_git(git, directory, &args)?;
+    let mut lines = DiffLines::default();
+    for output in [&unstaged, &staged] {
+        add_numstat(output, &mut lines);
+    }
+    Some(lines)
+}
+
+fn add_numstat(output: &[u8], lines: &mut DiffLines) {
+    let mut records = output.split(|byte| *byte == 0);
+    while let Some(record) = records.next() {
+        let mut fields = record.splitn(3, |byte| *byte == b'\t');
+        let (Some(added), Some(removed), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if path.is_empty() {
+            // In -z mode renames and copies carry two separate path records.
+            records.nth(1);
+        }
+        if let (Some(added), Some(removed)) = (count(added), count(removed)) {
+            lines.added = lines.added.saturating_add(added);
+            lines.removed = lines.removed.saturating_add(removed);
+        }
+    }
+}
+
+fn count(value: &[u8]) -> Option<u64> {
+    std::str::from_utf8(value).ok()?.parse().ok()
 }
 
 fn find_git(path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
@@ -129,41 +205,50 @@ fn parse_git_status(output: &[u8]) -> Option<GitStatus> {
     let mut branch = None;
     let mut upstream = false;
     let mut divergence = None;
-    let mut modified = false;
-    for record in output
-        .split(|byte| *byte == 0)
-        .filter(|record| !record.is_empty())
-    {
+    let mut files = GitFiles::default();
+    let mut records = output.split(|byte| *byte == 0);
+    while let Some(record) = records.next() {
         if let Some(head) = record.strip_prefix(b"# branch.head ") {
             branch = Some(String::from_utf8_lossy(head));
         } else if record.starts_with(b"# branch.upstream ") {
             upstream = true;
         } else if let Some(counts) = record.strip_prefix(b"# branch.ab ") {
             divergence = branch_counts(counts);
-        } else if !record.starts_with(b"# ") {
-            modified = true;
-            break;
+        } else {
+            match record {
+                [b'?', b' ', ..] => files.untracked += 1,
+                [b'u', b' ', ..] => files.modified += 1,
+                [kind @ (b'1' | b'2'), b' ', index, worktree, b' ', ..] => {
+                    files.staged += usize::from(*index != b'.');
+                    files.modified +=
+                        usize::from(!matches!(worktree, b'.' | b'D'));
+                    files.deleted +=
+                        usize::from(*index == b'D' || *worktree == b'D');
+                    if *kind == b'2' {
+                        records.next();
+                    }
+                }
+                _ => {}
+            }
         }
     }
     let branch = branch?;
-    let state = if modified { "Modified" } else { "Clean" };
-    if branch == "(detached)" {
-        return Some(GitStatus {
-            worktree: format!("Git detached HEAD · {state}"),
-            push: None,
-        });
-    }
-    let push = match (upstream, divergence) {
-        (false, _) => "No upstream".into(),
-        (true, None) => "Upstream unavailable".into(),
-        (true, Some((0, 0))) => "Up to date".into(),
-        (true, Some((ahead, 0))) => format!("Ahead {ahead}"),
-        (true, Some((0, behind))) => format!("Behind {behind}"),
-        (true, Some((ahead, behind))) => format!("Diverged ↑{ahead} ↓{behind}"),
-    };
+    let detached = branch == "(detached)";
     Some(GitStatus {
-        worktree: format!("Git {branch} · {state}"),
-        push: Some(push),
+        branch: if detached {
+            "detached HEAD".into()
+        } else {
+            branch.into_owned()
+        },
+        files,
+        lines: None,
+        upstream: (!detached).then_some(match (upstream, divergence) {
+            (false, _) => Upstream::Unconfigured,
+            (true, None) => Upstream::Unavailable,
+            (true, Some((ahead, behind))) => {
+                Upstream::Tracked { ahead, behind }
+            }
+        }),
     })
 }
 
@@ -183,16 +268,40 @@ mod tests {
     fn reports_push_status_against_the_local_upstream_ref() {
         let branch = "# branch.head main\0# branch.upstream origin/main\0";
         for (header, expected) in [
-            ("# branch.ab +0 -0\0", "Up to date"),
-            ("# branch.ab +2 -0\0", "Ahead 2"),
-            ("# branch.ab +0 -3\0", "Behind 3"),
-            ("# branch.ab +2 -3\0", "Diverged ↑2 ↓3"),
-            ("", "Upstream unavailable"),
+            (
+                "# branch.ab +0 -0\0",
+                Upstream::Tracked {
+                    ahead: 0,
+                    behind: 0,
+                },
+            ),
+            (
+                "# branch.ab +2 -0\0",
+                Upstream::Tracked {
+                    ahead: 2,
+                    behind: 0,
+                },
+            ),
+            (
+                "# branch.ab +0 -3\0",
+                Upstream::Tracked {
+                    ahead: 0,
+                    behind: 3,
+                },
+            ),
+            (
+                "# branch.ab +2 -3\0",
+                Upstream::Tracked {
+                    ahead: 2,
+                    behind: 3,
+                },
+            ),
+            ("", Upstream::Unavailable),
         ] {
             let porcelain = format!("{branch}{header}? file\0");
             let status = parse_git_status(porcelain.as_bytes()).unwrap();
-            assert_eq!(status.worktree, "Git main · Modified");
-            assert_eq!(status.push.as_deref(), Some(expected));
+            assert_eq!(status.branch, "main");
+            assert_eq!(status.upstream, Some(expected));
         }
     }
 
@@ -206,14 +315,15 @@ mod tests {
     fn git_labels_cover_clean_dirty_and_detached_worktrees() {
         let detached =
             parse_git_status(b"# branch.head (detached)\0? file\0").unwrap();
-        assert_eq!(detached.worktree, "Git detached HEAD · Modified");
-        assert_eq!(detached.push, None);
+        assert_eq!(detached.branch, "detached HEAD");
+        assert_eq!(detached.files.untracked, 1);
+        assert_eq!(detached.upstream, None);
         let unborn = parse_git_status(
             b"# branch.oid (initial)\0# branch.head work\0? file\0",
         )
         .unwrap();
-        assert_eq!(unborn.worktree, "Git work · Modified");
-        assert_eq!(unborn.push.as_deref(), Some("No upstream"));
+        assert_eq!(unborn.branch, "work");
+        assert_eq!(unborn.upstream, Some(Upstream::Unconfigured));
         assert_eq!(parse_git_status(b""), None);
     }
 
@@ -228,10 +338,10 @@ mod tests {
             .output()
             .unwrap();
         assert!(initialized.status.success());
-        assert_eq!(git_status(path).unwrap().worktree, "Git sample · Clean");
+        assert_eq!(git_status(path).unwrap().files, GitFiles::default());
         std::fs::write(path.join("new.txt"), "sample").unwrap();
         let values = StatusSampler::default().sample(path);
-        assert_eq!(values.git.unwrap().worktree, "Git sample · Modified");
+        assert_eq!(values.git.unwrap().files.untracked, 1);
         assert_eq!(values.cpu, None);
         #[cfg(unix)]
         assert!(values.disk.is_some_and(|usage| usage <= 100));
@@ -242,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_ahead_count_from_git_without_a_network_remote() {
+    fn samples_git_counts_and_line_totals_without_a_network_remote() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path();
         let git = |args: &[&str]| {
@@ -268,14 +378,78 @@ mod tests {
             );
         };
         git(&["init", "--quiet", "--initial-branch=sample"]);
-        git(&["commit", "--quiet", "--allow-empty", "-m", "starting point"]);
+        std::fs::write(path.join("tracked.txt"), "base\n").unwrap();
+        std::fs::write(path.join("deleted.txt"), "one\ntwo\n").unwrap();
+        git(&["add", "--", "tracked.txt", "deleted.txt"]);
+        git(&["commit", "--quiet", "-m", "starting point"]);
         git(&["branch", "tracking"]);
         git(&["branch", "--set-upstream-to=tracking"]);
         assert_eq!(
-            git_status(path).unwrap().push.as_deref(),
-            Some("Up to date")
+            git_status(path).unwrap().upstream,
+            Some(Upstream::Tracked {
+                ahead: 0,
+                behind: 0
+            })
         );
         git(&["commit", "--quiet", "--allow-empty", "-m", "local commit"]);
-        assert_eq!(git_status(path).unwrap().push.as_deref(), Some("Ahead 1"));
+        std::fs::write(path.join("tracked.txt"), "base\nstaged\n").unwrap();
+        git(&["add", "--", "tracked.txt"]);
+        std::fs::write(path.join("tracked.txt"), "base\nstaged\nunstaged\n")
+            .unwrap();
+        std::fs::remove_file(path.join("deleted.txt")).unwrap();
+        std::fs::write(path.join("new.txt"), "untracked\n").unwrap();
+        let status = git_status(path).unwrap();
+        assert_eq!(
+            status.upstream,
+            Some(Upstream::Tracked {
+                ahead: 1,
+                behind: 0
+            })
+        );
+        assert_eq!(
+            status.files,
+            GitFiles {
+                staged: 1,
+                modified: 1,
+                untracked: 1,
+                deleted: 1
+            }
+        );
+        assert_eq!(
+            status.lines,
+            Some(DiffLines {
+                added: 2,
+                removed: 2
+            })
+        );
+    }
+
+    #[test]
+    fn rename_paths_are_not_parsed_as_file_counts_or_line_totals() {
+        let status = parse_git_status(
+            b"# branch.head main\0\x32 R. renamed\0? old filename\0? actual untracked\0u UU conflict\0",
+        ).unwrap();
+        assert_eq!(
+            status.files,
+            GitFiles {
+                staged: 1,
+                modified: 1,
+                untracked: 1,
+                deleted: 0
+            }
+        );
+
+        let mut lines = DiffLines::default();
+        add_numstat(
+            b"2\t3\t\0\x39\t9\told\0new\0-\t-\timage.png\0\x31\t4\tnormal\0",
+            &mut lines,
+        );
+        assert_eq!(
+            lines,
+            DiffLines {
+                added: 3,
+                removed: 7
+            }
+        );
     }
 }

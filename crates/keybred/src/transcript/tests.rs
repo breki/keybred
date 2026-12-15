@@ -572,9 +572,56 @@ fn codex_exec_formats_command_and_unwraps_shell_output() {
     assert!(matches!(
         result.blocks[0].activity.as_deref(),
         Some(ToolEvent::Result { result, .. })
-            if result.failed && result.output == "Exit 2\ncheck failed\n"
-                && result.status.as_deref() == Some("Exit 2")
+            if result.failed && result.output == "check failed\n"
+                && result.status.as_deref() == Some("Failed · exit 2")
                 && result.wall_time == Some(0.3)
+                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
+    ));
+}
+
+#[test]
+fn codex_write_stdin_uses_terminal_interaction_title() {
+    let call = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call","call_id":"send","name":"exec",
+        "input":r#"text(await tools.write_stdin({session_id:123,chars:"yes\n"}))"#
+    }});
+    let call = message(TabProgram::Codex, &call).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { title, .. }) if title == "Terminal interaction"
+    ));
+}
+
+#[test]
+fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
+    let call = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call","call_id":"poll","name":"exec",
+        "input":r#"text(await tools.write_stdin({session_id:123,chars:"",yield_time_ms:1000}))"#
+    }});
+    let call = message(TabProgram::Codex, &call).unwrap();
+    assert!(matches!(
+        call.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Call { title, .. }) if title == "Terminal interaction"
+    ));
+
+    let stdout = "To example.org:project.git\n   old..new  main -> main\n";
+    let shell = json!({
+        "chunk_id": "test", "exit_code": 0, "wall_time_seconds": 0.00004,
+        "original_token_count": 20, "output": stdout,
+    });
+    let result = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","call_id":"poll",
+        "output":[
+            {"type":"input_text","text":"Script completed\nWall time: 0.0 seconds\nOutput:\n"},
+            {"type":"input_text","text":shell.to_string()}
+        ]
+    }});
+    let result = message(TabProgram::Codex, &result).unwrap();
+    assert!(matches!(
+        result.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if !result.failed && result.output == stdout
+                && result.status.as_deref() == Some("Succeeded")
                 && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
     ));
 }

@@ -75,6 +75,9 @@ fn call(id: &Value, name: &Value, input: &Value) -> Option<ToolEvent> {
         .filter(|command| !command.trim().is_empty())
         .map(|command| preview(&command, PREVIEW_BYTES));
     let title = match name {
+        _ if execution::is_terminal_interaction(name, input) => {
+            "Terminal interaction"
+        }
         _ if command.is_some() => "Run command",
         "exec" => "Run tools",
         "Agent" | "Task" | "spawn_agent" => "Launch subagent",

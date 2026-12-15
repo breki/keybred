@@ -18,13 +18,26 @@ pub(super) fn command(name: &str, input: &Value) -> Option<String> {
     input[field].as_str().map(str::to_owned)
 }
 
-fn script_command(script: &str) -> Option<String> {
+pub(super) fn is_terminal_interaction(name: &str, input: &Value) -> bool {
+    name == "write_stdin"
+        || name == "exec"
+            && input.as_str().and_then(script_body).is_some_and(|script| {
+                script.starts_with("text(await tools.write_stdin(")
+                    || script.starts_with("text((await tools.write_stdin(")
+            })
+}
+
+fn script_body(script: &str) -> Option<&str> {
     let script = script.trim_start();
-    let script = if script.starts_with("// @exec:") {
-        script.split_once('\n')?.1.trim_start()
+    if script.starts_with("// @exec:") {
+        Some(script.split_once('\n')?.1.trim_start())
     } else {
-        script
-    };
+        Some(script)
+    }
+}
+
+fn script_command(script: &str) -> Option<String> {
+    let script = script_body(script)?;
     let args = [
         "text(await tools.exec_command(",
         "text((await tools.exec_command(",
@@ -82,7 +95,7 @@ pub(super) fn output(text: &str) -> Option<Output> {
     let mut formatted = String::new();
     if let Some(value) = structured(body) {
         output.raw_json = Some(body.to_owned());
-        readable(&value, &mut output, &mut formatted);
+        readable(&value, &mut output, &mut formatted, false);
     } else {
         for line in body.split_inclusive('\n') {
             if let Some(value) = structured(line) {
@@ -90,7 +103,7 @@ pub(super) fn output(text: &str) -> Option<Output> {
                     output.raw_json = Some(body.to_owned());
                 }
                 let start = formatted.len();
-                readable(&value, &mut output, &mut formatted);
+                readable(&value, &mut output, &mut formatted, true);
                 if line.ends_with('\n') && !formatted[start..].ends_with('\n') {
                     formatted.push('\n');
                 }
@@ -111,31 +124,41 @@ fn structured(text: &str) -> Option<Value> {
     (value.is_array() || value.is_object()).then_some(value)
 }
 
-fn readable(value: &Value, output: &mut Output, formatted: &mut String) {
+fn readable(
+    value: &Value,
+    output: &mut Output,
+    formatted: &mut String,
+    show_caption: bool,
+) {
     if let Value::Array(items) = value {
         for (index, item) in items.iter().enumerate() {
             if index > 0 {
                 formatted.push_str("\n\n");
             }
-            read_result(item, output, formatted);
+            read_result(item, output, formatted, true);
         }
     } else {
-        read_result(value, output, formatted);
+        read_result(value, output, formatted, show_caption);
     }
 }
 
-fn read_result(value: &Value, output: &mut Output, formatted: &mut String) {
+fn read_result(
+    value: &Value,
+    output: &mut Output,
+    formatted: &mut String,
+    show_caption: bool,
+) {
     // Unwrap a fulfilled result only when it contains a shell record.
     // Other status fields belong to the displayed data.
     if let Some(inner) = value
         .as_object()
         .filter(|fields| fields.len() == 2 && value["status"] == "fulfilled")
         .and_then(|fields| fields.get("value"))
-        && read_shell(inner, output, formatted)
+        && read_shell(inner, output, formatted, show_caption)
     {
         return;
     }
-    if !read_shell(value, output, formatted) {
+    if !read_shell(value, output, formatted, show_caption) {
         read_data(value, formatted);
     }
 }
@@ -144,6 +167,7 @@ fn read_shell(
     value: &Value,
     output: &mut Output,
     formatted: &mut String,
+    show_caption: bool,
 ) -> bool {
     if value["chunk_id"].is_string()
         && let Some(text) = value["output"].as_str()
@@ -154,18 +178,29 @@ fn read_shell(
                 .as_f64()
                 .filter(|seconds| *seconds >= 0.)
         });
-        let status = match exit {
-            Some(code) => format!("Exit {code}"),
-            None if value["session_id"].is_number() => "Running".into(),
-            None => "Result".into(),
+        let (status, failed) = match exit {
+            Some(0) => ("Succeeded".into(), false),
+            Some(code) => (format!("Failed · exit {code}"), true),
+            None if value["session_id"].is_number() => {
+                ("Running".into(), false)
+            }
+            None => ("Result".into(), false),
         };
-        if !output.failed {
-            output.status = Some(status.clone());
+        if show_caption {
+            if let Some(code) = exit {
+                let _ = write!(formatted, "Exit {code}");
+            } else {
+                formatted.push_str(&status);
+            }
+            if !text.is_empty() {
+                formatted.push('\n');
+            }
         }
-        output.failed |= exit.is_some_and(|code| code != 0);
-        formatted.push_str(&status);
+        if !output.failed {
+            output.status = Some(status);
+        }
+        output.failed |= failed;
         if !text.is_empty() {
-            formatted.push('\n');
             formatted.push_str(text);
         }
         true
@@ -255,7 +290,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(shell.status.as_deref(), Some("Running"));
-        assert_eq!(shell.text, "Running\nwaiting");
+        assert_eq!(shell.text, "waiting");
         assert!(shell.raw_json.is_some());
         assert!(
             output("Script completed\ncontent produced by the command")

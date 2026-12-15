@@ -60,6 +60,10 @@ and this project adheres to
   Copy terminal selection is also available in Quick Actions.
 - Show the active Git branch’s push status in the status bar, including ahead
   and behind counts against the configured upstream.
+- Show detailed Git status in the status bar with staged, modified, untracked,
+  and deleted counts, added and removed lines, and separate push and pull
+  counts. Show total open terminals and separate counts for Claude Code and
+  Codex.
 
 ### Changed
 
@@ -89,6 +93,9 @@ and this project adheres to
 - Navigate the Open Tab dialog with Tab and the arrow keys, with visible focus
   throughout project selection and terminal launch. Resize the dialog with the
   keyboard or by dragging the resize handle.
+- Show live transcript timestamps in local time. Present terminal tool output as
+  readable text with status and recorded wall time, and make the tool input and
+  raw JSON available on demand.
 
 ### Fixed
 

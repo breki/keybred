@@ -2,14 +2,40 @@
 
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{Context, Div, ParentElement, Pixels, Styled, Task, div, px, rgb};
 
-use crate::desktop::status_data::{StatusData, StatusSampler};
-use crate::session::Session;
+use crate::desktop::status_data::{
+    GitStatus, StatusData, StatusSampler, Upstream,
+};
+use crate::session::{Session, TabProgram};
 
+use super::super::UiColors;
 use super::TerminalWindow;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct TerminalCounts {
+    open: usize,
+    claude: usize,
+    codex: usize,
+}
+
+impl FromIterator<TabProgram> for TerminalCounts {
+    fn from_iter<T: IntoIterator<Item = TabProgram>>(programs: T) -> Self {
+        let mut counts = Self::default();
+        for program in programs {
+            counts.open += 1;
+            match program {
+                TabProgram::Claude => counts.claude += 1,
+                TabProgram::Codex => counts.codex += 1,
+                TabProgram::Shell => {}
+            }
+        }
+        counts
+    }
+}
 
 pub(super) struct StatusBar {
     tab: Option<usize>,
@@ -69,10 +95,17 @@ impl StatusBar {
 
     pub(super) fn render(
         &self,
-        active_tab: Option<usize>,
+        view: &TerminalWindow,
         text_size: Pixels,
-        colors: super::super::UiColors,
+        colors: UiColors,
     ) -> Div {
+        let active_tab = view.tabs.active_id();
+        let counts: TerminalCounts = view
+            .tabs
+            .entries()
+            .iter()
+            .map(|(_, tab)| tab.program)
+            .collect();
         let git = (self.tab == active_tab)
             .then_some(self.data.git.as_ref())
             .flatten();
@@ -90,36 +123,122 @@ impl StatusBar {
             .bg(rgb(colors.panel))
             .border_t_1()
             .border_color(rgb(colors.border))
-            .child(git.map_or_else(
-                || div().flex_1(),
-                |git| {
+            .child(
+                git.map_or_else(
+                    || div().flex_1(),
+                    |git| git_details(git, colors),
+                ),
+            )
+            .child(
+                div()
+                    .ml_auto()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_x(px(12.))
+                    .child(
+                        div().flex().flex_wrap().gap_x(px(6.)).children(
+                            [
+                                format!("{} open", counts.open),
+                                format!("Claude {}", counts.claude),
+                                format!("Codex {}", counts.codex),
+                            ]
+                            .map(|text| div().whitespace_nowrap().child(text)),
+                        ),
+                    )
+                    .children(
+                        [
+                            metric("CPU", self.data.cpu.as_deref()),
+                            metric("RAM", self.data.ram),
+                            metric("Disk", disk),
+                        ]
+                        .map(|text| div().whitespace_nowrap().child(text)),
+                    ),
+            )
+    }
+}
+
+fn git_details(git: &GitStatus, colors: UiColors) -> Div {
+    let files = &git.files;
+    let counts = [
+        (files.staged, "staged", colors.success),
+        (files.modified, "mod", colors.attention),
+        (files.untracked, "new", colors.accent),
+        (files.deleted, "del", colors.error),
+    ];
+    let clean = counts.iter().all(|(count, _, _)| *count == 0);
+    div()
+        .flex()
+        .flex_1()
+        .flex_basis(px(280.))
+        .min_w_0()
+        .flex_wrap()
+        .gap_x(px(8.))
+        .child(
+            div()
+                .min_w_0()
+                .max_w(px(180.))
+                .truncate()
+                .child(format!("Git {}", git.branch)),
+        )
+        .when(clean, |bar| bar.child(status_text("Clean", colors.muted)))
+        .children(counts.into_iter().filter(|(count, _, _)| *count > 0).map(
+            |(count, suffix, color)| {
+                status_text(format!("{count}{suffix}"), color)
+            },
+        ))
+        .children(
+            git.lines
+                .as_ref()
+                .filter(|lines| lines.added > 0 || lines.removed > 0)
+                .map(|lines| {
                     div()
                         .flex()
-                        .flex_1()
-                        .flex_basis(px(200.))
-                        .min_w_0()
-                        .gap_2()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .text_ellipsis()
-                                .child(git.worktree.clone()),
-                        )
-                        .children(git.push.as_ref().map(|push| {
-                            div()
-                                .flex_none()
-                                .text_color(rgb(colors.muted))
-                                .child(push.clone())
-                        }))
-                },
-            ))
-            .child(div().ml_auto().flex().flex_none().gap(px(12.)).children([
-                metric("CPU", self.data.cpu.as_deref()),
-                metric("RAM", self.data.ram),
-                metric("Disk", disk),
-            ]))
-    }
+                        .child(status_text(
+                            format!("+{}", lines.added),
+                            colors.success,
+                        ))
+                        .child(status_text("/", colors.muted))
+                        .child(status_text(
+                            format!("−{}", lines.removed),
+                            colors.error,
+                        ))
+                }),
+        )
+        .children(git.upstream.as_ref().map(|upstream| {
+            match upstream {
+                Upstream::Unconfigured => {
+                    status_text("No upstream", colors.muted)
+                }
+                Upstream::Unavailable => {
+                    status_text("Upstream unavailable", colors.muted)
+                }
+                Upstream::Tracked {
+                    ahead: 0,
+                    behind: 0,
+                } => status_text("Up to date", colors.muted),
+                Upstream::Tracked { ahead, behind } => div()
+                    .flex()
+                    .gap_1()
+                    .when(*ahead > 0, |row| {
+                        row.child(status_text(
+                            format!("↑{ahead}"),
+                            colors.success,
+                        ))
+                    })
+                    .when(*behind > 0, |row| {
+                        row.child(status_text(
+                            format!("↓{behind}"),
+                            colors.error,
+                        ))
+                    }),
+            }
+        }))
+}
+
+fn status_text(text: impl gpui::IntoElement, color: u32) -> Div {
+    div().whitespace_nowrap().text_color(rgb(color)).child(text)
 }
 
 fn metric(label: &str, value: Option<impl std::fmt::Display>) -> String {
@@ -127,4 +246,24 @@ fn metric(label: &str, value: Option<impl std::fmt::Display>) -> String {
         || format!("{label} —"),
         |value| format!("{label} {value}%"),
     )
+}
+
+#[test]
+fn terminal_counts_include_shells_and_both_agents() {
+    let counts: TerminalCounts = [
+        TabProgram::Shell,
+        TabProgram::Claude,
+        TabProgram::Codex,
+        TabProgram::Codex,
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        counts,
+        TerminalCounts {
+            open: 4,
+            claude: 1,
+            codex: 2
+        }
+    );
 }
