@@ -63,9 +63,8 @@
   untracked, and deleted items, plus added and removed lines across
   staged and unstaged changes. Show separate ↑ push and ↓ pull commit
   counts against the configured upstream, using locally known Git data.
-- [x] Show the total number of open terminals in the status bar, with
-  separate counts for Claude Code and Codex terminals. Include terminals
-  that are open but hidden from the current pane layout.
+- [x] Show separate counts for Claude Code and Codex in the status bar
+  using provider icons. Include hidden agent terminals and omit shells.
 - [x] Right-align each live transcript timestamp within its block.
 - [x] Add an action and keyboard shortcut to switch to the previously
   focused open terminal. Repeating the shortcut toggles between the two
@@ -73,3 +72,28 @@
 - [x] Show the link cursor when hovering over a terminal URL. Keep
   Ctrl+click as the gesture that opens it.
 - [x] Add simple visual separators between status bar items.
+- [ ] Add a search field to the worktree picker. Filter by branch name
+  or directory as the user types, and keep the results keyboard navigable.
+- [x] Cache the last known Git status for each terminal's working directory.
+  Show it immediately when switching to an open terminal with a cached
+  sample and refresh it in the background.
+- [x] Give the Recent Terminals dialog a larger default size. Let users
+  resize and maximize Keybred's in-app dialogs, then restore their previous
+  size, using either the keyboard or the mouse.
+- [ ] Show model and context usage for the active Claude Code or Codex
+  terminal directly in Keybred's status bar. Include account quota
+  usage and reset times where available. Verify how Keybred can obtain
+  structured data from existing sessions. Evaluate [Claude Code's
+  status line data] as a potential source while preserving the user's
+  existing setup, and evaluate the [Codex App Server] for Codex.
+  Label unavailable values.
+- [ ] Replace the agent activity icons after reviewing six options each
+  for Working, Response ready, and Needs input at toolbar size.
+- [ ] Move transcript timestamps to the bottom of each balloon. Show
+  local time without a timezone label or offset. Include the date only
+  when the message falls on a different local day.
+- [ ] Use different background colors for transcript balloons based on
+  message type, with readable text in both themes.
+
+[Claude Code's status line data]: https://code.claude.com/docs/en/statusline
+[Codex App Server]: https://learn.chatgpt.com/docs/app-server

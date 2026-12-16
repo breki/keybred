@@ -63,8 +63,8 @@ and this project adheres to
   and behind counts against the configured upstream.
 - Show detailed Git status in the status bar with staged, modified, untracked,
   and deleted counts, added and removed lines, and separate push and pull
-  counts. Show total open terminals and separate counts for Claude Code and
-  Codex.
+  counts. Show separate open-terminal counts next to the Claude Code and Codex
+  icons.
 - Switch between the two most recently focused open terminals with
   Ctrl+Alt+Comma or Quick Actions.
 - Launch and resume agent terminals with project environments from mise, direnv,
@@ -73,6 +73,8 @@ and this project adheres to
 - Open a Shell or live Transcript beside each Claude Code or Codex session.
   Resize the shared split by keyboard or mouse, hide the shell while it runs,
   and restore the pane selection, size, and orientation on restart.
+- Resize, maximize, or restore Keybred dialogs by keyboard or mouse. Recent
+  Terminals opens in a larger dialog by default.
 
 ### Changed
 
@@ -113,6 +115,8 @@ and this project adheres to
   and Remove Project dialogs.
 - Show a link cursor over terminal URLs and keep Ctrl+click to open them.
   Separate Git, terminal, and system status items with thin dividers.
+- Improve the contrast of agent session pane tabs and use Ctrl+Alt+1 for Shell
+  and Ctrl+Alt+2 for Transcript.
 
 ### Fixed
 
@@ -131,6 +135,8 @@ and this project adheres to
   session identity for tab restore.
 - Allow tighter terminal line heights, preserve readable project colors, and
   keep the quit dialog buttons inside the dialog.
+- Keep the last sampled Git status visible when returning to an open terminal
+  while the status bar refreshes it in the background.
 
 ### Removed
 

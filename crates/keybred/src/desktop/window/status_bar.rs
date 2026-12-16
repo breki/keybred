@@ -1,9 +1,12 @@
 //! Status bar rendering and sampling lifecycle.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use gpui::prelude::FluentBuilder;
-use gpui::{Context, Div, ParentElement, Pixels, Styled, Task, div, px, rgb};
+use gpui::{
+    Context, Div, InteractiveElement, ParentElement, Pixels, Styled, Task, div,
+    px, rgb,
+};
 
 use crate::desktop::status_data::{
     GitStatus, StatusData, StatusSampler, Upstream,
@@ -11,22 +14,20 @@ use crate::desktop::status_data::{
 use crate::session::{Session, TabProgram};
 
 use super::super::UiColors;
-use super::TerminalWindow;
+use super::{TerminalWindow, with_provider_icon};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default, PartialEq, Eq)]
-struct TerminalCounts {
-    open: usize,
+struct AgentCounts {
     claude: usize,
     codex: usize,
 }
 
-impl FromIterator<TabProgram> for TerminalCounts {
+impl FromIterator<TabProgram> for AgentCounts {
     fn from_iter<T: IntoIterator<Item = TabProgram>>(programs: T) -> Self {
         let mut counts = Self::default();
         for program in programs {
-            counts.open += 1;
             match program {
                 TabProgram::Claude => counts.claude += 1,
                 TabProgram::Codex => counts.codex += 1,
@@ -38,9 +39,53 @@ impl FromIterator<TabProgram> for TerminalCounts {
 }
 
 pub(super) struct StatusBar {
-    tab: Option<usize>,
-    data: StatusData,
+    cache: StatusCache,
     _poller: Task<()>,
+}
+
+#[derive(Default)]
+struct StatusCache {
+    tabs: BTreeMap<usize, TabStatus>,
+    cpu: Option<String>,
+    ram: Option<u8>,
+}
+
+#[derive(PartialEq, Eq)]
+struct TabStatus {
+    git: Option<GitStatus>,
+    disk: Option<u8>,
+}
+
+impl StatusCache {
+    fn update(
+        &mut self,
+        sampled: Option<usize>,
+        active: Option<usize>,
+        data: StatusData,
+    ) -> bool {
+        let StatusData {
+            git,
+            cpu,
+            ram,
+            disk,
+        } = data;
+        let system_changed = self.cpu != cpu || self.ram != ram;
+        self.cpu = cpu;
+        self.ram = ram;
+        let status = TabStatus { git, disk };
+        let tab_changed = sampled.is_some_and(|id| {
+            if self.tabs.get(&id) == Some(&status) {
+                return false;
+            }
+            self.tabs.insert(id, status);
+            true
+        });
+        system_changed || (tab_changed && sampled == active)
+    }
+
+    fn tab(&self, id: Option<usize>) -> Option<&TabStatus> {
+        self.tabs.get(&id?)
+    }
 }
 
 impl StatusBar {
@@ -71,11 +116,11 @@ impl StatusBar {
                 sampler = next;
                 if entity
                     .update(cx, |view, cx| {
+                        let live_id = view.tab(id).map(|_| id);
+                        let active = view.tabs.active_id();
                         if let Some(bar) = &mut view.status_bar
-                            && (bar.tab != Some(id) || bar.data != data)
+                            && bar.cache.update(live_id, active, data)
                         {
-                            bar.tab = Some(id);
-                            bar.data = data;
                             cx.notify();
                         }
                     })
@@ -87,10 +132,13 @@ impl StatusBar {
             }
         });
         Self {
-            tab: None,
-            data: StatusData::default(),
+            cache: StatusCache::default(),
             _poller: poller,
         }
+    }
+
+    pub(super) fn remove(&mut self, id: usize) {
+        self.cache.tabs.remove(&id);
     }
 
     pub(super) fn render(
@@ -99,20 +147,37 @@ impl StatusBar {
         text_size: Pixels,
         colors: UiColors,
     ) -> Div {
-        let active_tab = view.tabs.active_id();
-        let counts: TerminalCounts = view
+        let status = self.cache.tab(view.tabs.active_id());
+        let counts: AgentCounts = view
             .tabs
             .entries()
             .iter()
             .map(|(_, tab)| tab.program)
-            .chain(view.auxiliary.values().filter_map(|auxiliary| {
-                auxiliary.shell().map(|_| TabProgram::Shell)
-            }))
             .collect();
-        let git = (self.tab == active_tab)
-            .then_some(self.data.git.as_ref())
-            .flatten();
-        let disk = (self.tab == active_tab).then_some(self.data.disk).flatten();
+        let git = status.and_then(|status| status.git.as_ref());
+        let disk = status.and_then(|status| status.disk);
+        let agents = [
+            (TabProgram::Claude, counts.claude),
+            (TabProgram::Codex, counts.codex),
+        ]
+        .map(|(program, count)| {
+            div().child(
+                with_provider_icon(
+                    div().id(program.label()).flex().items_center().gap_1(),
+                    program,
+                    None,
+                    text_size,
+                    colors,
+                )
+                .child(count.to_string()),
+            )
+        });
+        let metrics = [
+            metric("CPU", self.cache.cpu.as_deref()),
+            metric("RAM", self.cache.ram),
+            metric("Disk", disk),
+        ]
+        .map(|text| div().whitespace_nowrap().child(text));
         div()
             .flex()
             .flex_none()
@@ -141,15 +206,7 @@ impl StatusBar {
                     .justify_end()
                     .gap_x(px(6.))
                     .children(separated(
-                        [
-                            format!("{} open", counts.open),
-                            format!("Claude {}", counts.claude),
-                            format!("Codex {}", counts.codex),
-                            metric("CPU", self.data.cpu.as_deref()),
-                            metric("RAM", self.data.ram),
-                            metric("Disk", disk),
-                        ]
-                        .map(|text| div().whitespace_nowrap().child(text)),
+                        agents.into_iter().chain(metrics),
                         colors.border,
                     )),
             )
@@ -241,6 +298,33 @@ fn metric(label: &str, value: Option<impl std::fmt::Display>) -> String {
 }
 
 #[test]
+fn cached_git_status_follows_the_active_terminal() {
+    let data = |branch: &str| StatusData {
+        git: Some(GitStatus {
+            branch: branch.into(),
+            files: crate::desktop::status_data::GitFiles::default(),
+            lines: None,
+            upstream: None,
+        }),
+        ..StatusData::default()
+    };
+    let mut cache = StatusCache::default();
+    assert!(cache.update(Some(1), Some(1), data("first")));
+    assert!(cache.update(Some(2), Some(2), data("second")));
+    assert!(!cache.update(Some(2), Some(1), data("second-updated")));
+    assert!(!cache.update(None, Some(1), data("closed")));
+    let branch = |id| {
+        cache
+            .tab(Some(id))
+            .and_then(|status| status.git.as_ref())
+            .map(|git| git.branch.as_str())
+    };
+    assert_eq!(branch(1), Some("first"));
+    assert_eq!(branch(2), Some("second-updated"));
+    assert_eq!(branch(3), None);
+}
+
+#[test]
 fn status_items_get_a_divider_only_after_the_first_item() {
     let borders = separated([div(), div(), div()], 0)
         .map(|mut item| item.style().border_widths.left.is_some())
@@ -249,8 +333,8 @@ fn status_items_get_a_divider_only_after_the_first_item() {
 }
 
 #[test]
-fn terminal_counts_include_shells_and_both_agents() {
-    let counts: TerminalCounts = [
+fn terminal_counts_ignore_shells_and_count_both_agents() {
+    let counts: AgentCounts = [
         TabProgram::Shell,
         TabProgram::Claude,
         TabProgram::Codex,
@@ -260,8 +344,13 @@ fn terminal_counts_include_shells_and_both_agents() {
     .collect();
     assert_eq!(
         counts,
-        TerminalCounts {
-            open: 4,
+        [TabProgram::Claude, TabProgram::Codex, TabProgram::Codex]
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(
+        counts,
+        AgentCounts {
             claude: 1,
             codex: 2
         }

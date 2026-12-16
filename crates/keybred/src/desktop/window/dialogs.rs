@@ -1,0 +1,182 @@
+//! Dialog sizes and keyboard routing for the workspace overlays.
+
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    Context, Div, InteractiveElement, IntoElement, KeyDownEvent, Pixels,
+    SharedString, Size, Window, px, size,
+};
+
+use super::super::dialog::{DialogSize, Frame, Resize};
+use super::TerminalWindow;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Kind {
+    OpenTab,
+    Recent,
+    Sessions,
+    Quit,
+    Layout,
+    QuickActions,
+    RemoveProject,
+    AgentLaunch,
+}
+
+impl Kind {
+    pub(super) fn default_size(self) -> Size<Pixels> {
+        let (width, height) = match self {
+            Self::OpenTab => (560., 500.),
+            Self::Recent => (760., 560.),
+            Self::Sessions => (660., 520.),
+            Self::Quit | Self::RemoveProject | Self::AgentLaunch => {
+                (460., 264.)
+            }
+            Self::Layout => (360., 280.),
+            Self::QuickActions => (580., 440.),
+        };
+        size(px(width), px(height))
+    }
+}
+
+impl TerminalWindow {
+    fn open_dialogs(&self) -> impl DoubleEndedIterator<Item = Kind> {
+        [
+            (self.agent_launch.is_some(), Kind::AgentLaunch),
+            (self.remove_project_dialog.is_some(), Kind::RemoveProject),
+            (self.quick_actions.is_some(), Kind::QuickActions),
+            (self.pane_menu.is_some(), Kind::Layout),
+            (self.session_picker.is_some(), Kind::Sessions),
+            (self.recent_dialog.is_some(), Kind::Recent),
+            (self.quit_dialog.is_some(), Kind::Quit),
+            (self.project_picker.is_some(), Kind::OpenTab),
+        ]
+        .into_iter()
+        .filter_map(|(open, kind)| open.then_some(kind))
+    }
+
+    fn active_dialog(&self) -> Option<Kind> {
+        self.open_dialogs().next()
+    }
+
+    pub(super) fn render_dialogs<'a>(
+        &'a self,
+        window: &'a Window,
+        cx: &'a Context<Self>,
+    ) -> impl Iterator<Item = Div> + 'a {
+        self.open_dialogs()
+            .rev()
+            .filter_map(move |kind| match kind {
+                Kind::AgentLaunch => self.render_agent_launch(cx),
+                Kind::RemoveProject => self.render_remove_project(cx),
+                Kind::QuickActions => self.render_quick_actions(cx),
+                Kind::Layout => self.render_pane_menu(cx),
+                Kind::Sessions => self.render_session_picker(cx),
+                Kind::Recent => self.render_recent(cx),
+                Kind::Quit => self.render_quit_dialog(cx),
+                Kind::OpenTab => self.render_project_picker(window, cx),
+            })
+    }
+
+    pub(super) fn handle_dialog_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let current = self.active_dialog();
+        if let (Some(kind), Some(action)) =
+            (current, DialogSize::key(&event.keystroke))
+        {
+            if !event.is_held || !matches!(action, Resize::Toggle) {
+                self.resize_dialog(kind, action, window.viewport_size(), cx);
+            }
+            return true;
+        }
+        if matches!(current, None | Some(Kind::OpenTab))
+            && self.shell_directory.is_some()
+            && super::Action::Quit.matches(&event.keystroke)
+        {
+            if !event.is_held {
+                self.open_quit(cx);
+            }
+            return true;
+        }
+        match current {
+            Some(Kind::AgentLaunch) => {
+                return self.agent_launch_key(event, window, cx);
+            }
+            Some(Kind::RemoveProject) => {
+                return self.handle_remove_project_key(event, cx);
+            }
+            Some(Kind::Quit) => return self.handle_quit_key(event, window, cx),
+            Some(Kind::QuickActions) => {
+                self.quick_actions_key(event, window, cx);
+            }
+            Some(Kind::Layout) => self.pane_menu_key(event, window, cx),
+            Some(Kind::Sessions) => self.session_picker_key(event, window, cx),
+            Some(Kind::Recent) => self.recent_key(event, window, cx),
+            Some(Kind::OpenTab) => {
+                self.project_picker_key(&event.keystroke, window, cx);
+            }
+            None => return false,
+        }
+        true
+    }
+
+    pub(super) fn dialog_state(&self, kind: Kind) -> DialogSize {
+        self.dialog_sizes.get(&kind).copied().unwrap_or_default()
+    }
+
+    pub(super) fn resize_dialog(
+        &mut self,
+        kind: Kind,
+        action: Resize,
+        viewport: Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.dialog_sizes.entry(kind).or_default().apply(
+            action,
+            kind.default_size(),
+            viewport,
+        );
+        cx.notify();
+    }
+
+    pub(super) fn dialog(
+        &self,
+        kind: Kind,
+        title: impl Into<SharedString>,
+        body: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> Div {
+        let focus = self
+            .project_picker
+            .as_ref()
+            .filter(|_| kind == Kind::OpenTab);
+        Frame {
+            target: kind,
+            title: title.into(),
+            state: self.dialog_state(kind),
+            default: kind.default_size(),
+            text_size: self.interface_style(cx).pixels(),
+            grip_focused: focus.is_some_and(
+                super::project_picker::ProjectPicker::resize_focused,
+            ),
+        }
+        .render(body, cx, |view, kind, action, viewport, cx| {
+            if view.active_dialog() != Some(kind) {
+                return;
+            }
+            if kind == Kind::OpenTab
+                && let Some(picker) = &mut view.project_picker
+                && action.is_none()
+            {
+                picker.focus_resize();
+                cx.notify();
+            }
+            if let Some(action) = action {
+                view.resize_dialog(kind, action, viewport, cx);
+            }
+        })
+        .when_some(focus, |overlay, picker| overlay.track_focus(picker.focus()))
+    }
+}

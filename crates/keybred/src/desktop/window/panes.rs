@@ -457,54 +457,35 @@ impl TerminalWindow {
                 ["Main pane and stack", "Grid", "Active pane only"],
             ),
         };
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(rgba(0x11_11_1b_cc))
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .child(
-                    div()
-                        .w(px(270.))
-                        .p(px(12.))
-                        .rounded_md()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .bg(rgb(colors.panel))
-                        .text_color(rgb(colors.foreground))
-                        .child(title)
-                        .children(items.into_iter().enumerate().map(
-                            |(index, item)| {
-                                settings::key_button(
-                                    cx,
-                                    ("pane-menu-item", index),
-                                    item,
-                                    "Enter when selected",
-                                )
-                                .w_full()
-                                .bg(rgb(if index == menu.selected {
-                                    colors.selected
-                                } else {
-                                    colors.panel
-                                }))
-                                .on_click(
-                                    cx.listener(move |view, _, window, cx| {
-                                        view.activate_pane_menu(
-                                            index, window, cx,
-                                        );
-                                    }),
-                                )
-                            },
-                        )),
-                ),
-        )
+        let body = div()
+            .id("pane-menu-items")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_3()
+            .gap_1()
+            .children(items.into_iter().enumerate().map(|(index, item)| {
+                settings::key_button(
+                    cx,
+                    ("pane-menu-item", index),
+                    item,
+                    "Enter when selected",
+                )
+                .w_full()
+                .bg(rgb(if index == menu.selected {
+                    colors.selected
+                } else {
+                    colors.panel
+                }))
+                .on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        view.activate_pane_menu(index, window, cx);
+                    },
+                ))
+            }));
+        Some(self.dialog(super::dialogs::Kind::Layout, title, body, cx))
     }
 }
 

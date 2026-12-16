@@ -2,9 +2,8 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Div, FocusHandle, InteractiveElement, KeyDownEvent, MouseButton,
-    ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    div, px, rgb, rgba,
+    Context, Div, FocusHandle, InteractiveElement, KeyDownEvent, ParentElement,
+    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, rgb,
 };
 
 use super::{Action, Tab, TerminalWindow, settings, ui_colors};
@@ -314,62 +313,44 @@ impl TerminalWindow {
         let colors = ui_colors(cx);
         let actions = self.matching_actions(dialog, cx);
         let selected = dialog.selected.min(actions.len().saturating_sub(1));
+        let body = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap_2()
+            .p_4()
+            .child(
+                div()
+                    .bg(rgb(colors.background))
+                    .rounded_md()
+                    .p_2()
+                    .when(dialog.query.is_empty(), |div| {
+                        div.text_color(rgb(colors.muted))
+                    })
+                    .when(dialog.replace_query, |div| {
+                        div.bg(rgb(colors.selected))
+                    })
+                    .child(if dialog.query.is_empty() {
+                        "Search actions".into()
+                    } else {
+                        dialog.query.clone()
+                    }),
+            )
+            .child(Self::render_action_results(dialog, actions, selected, cx))
+            .child(
+                div()
+                    .text_color(rgb(colors.muted))
+                    .child("↑ ↓ Select · Enter Run · Esc Close"),
+            );
         Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(rgba(0x11_11_1b_cc))
-                .flex()
-                .justify_center()
-                .items_center()
-                .p_3()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .child(
-                    div()
-                        .id("quick-actions")
-                        .track_focus(&dialog.focus)
-                        .w_full()
-                        .max_w(px(580.))
-                        .max_h_full()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .p_4()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(rgb(colors.border))
-                        .bg(rgb(colors.panel))
-                        .text_color(rgb(colors.foreground))
-                        .child(
-                            div()
-                                .bg(rgb(colors.background))
-                                .rounded_md()
-                                .p_2()
-                                .when(dialog.query.is_empty(), |div| {
-                                    div.text_color(rgb(colors.muted))
-                                })
-                                .when(dialog.replace_query, |div| {
-                                    div.bg(rgb(colors.selected))
-                                })
-                                .child(if dialog.query.is_empty() {
-                                    "Search actions".into()
-                                } else {
-                                    dialog.query.clone()
-                                }),
-                        )
-                        .child(Self::render_action_results(
-                            dialog, actions, selected, cx,
-                        ))
-                        .child(
-                            div()
-                                .text_color(rgb(colors.muted))
-                                .child("↑ ↓ Select · Enter Run · Esc Close"),
-                        ),
-                ),
+            self.dialog(
+                super::dialogs::Kind::QuickActions,
+                "Quick Actions",
+                body,
+                cx,
+            )
+            .track_focus(&dialog.focus),
         )
     }
 
@@ -386,7 +367,7 @@ impl TerminalWindow {
             .flex_col()
             .gap_1()
             .min_h_0()
-            .max_h(px(345.))
+            .flex_1()
             .overflow_y_scroll()
             .track_scroll(&dialog.scroll)
             .when(actions.is_empty(), |div| div.child("No matching actions"))

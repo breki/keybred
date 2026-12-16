@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    Context, Div, InteractiveElement, KeyDownEvent, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb, rgba,
+    Context, Div, KeyDownEvent, ParentElement, StatefulInteractiveElement,
+    Styled, Window, div, rgb,
 };
 
 use crate::desktop::Shell;
@@ -142,26 +142,12 @@ impl TerminalWindow {
     ) -> Option<Div> {
         let colors = ui_colors(cx);
         match self.agent_launch.as_ref()? {
-            AgentLaunch::Preparing => Some(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(rgba(0x11_11_1b_cc))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        div()
-                            .rounded_lg()
-                            .p(px(16.))
-                            .bg(rgb(colors.panel))
-                            .child("Preparing the agent terminal…"),
-                    ),
-            ),
+            AgentLaunch::Preparing => Some(self.dialog(
+                super::dialogs::Kind::AgentLaunch,
+                "Preparing agent terminal",
+                div().p_4().child("Resolving the project environment…"),
+                cx,
+            )),
             AgentLaunch::Approval {
                 path,
                 shell_selected,
@@ -176,7 +162,7 @@ impl TerminalWindow {
                 };
                 Some(self.confirmation_dialog(
                     cx,
-                    "direnv-approval-body",
+                    super::dialogs::Kind::AgentLaunch,
                     "Direnv approval required",
                     format!(
                         "Review {} and run direnv allow in its folder. Then open the agent terminal again.",

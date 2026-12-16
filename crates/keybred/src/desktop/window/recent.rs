@@ -3,9 +3,8 @@
 use super::super::ui_colors;
 
 use gpui::{
-    Context, Div, InteractiveElement, KeyDownEvent, MouseButton, ParentElement,
+    Context, Div, InteractiveElement, KeyDownEvent, ParentElement,
     ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rgb,
-    rgba,
 };
 
 use crate::projects::project_name;
@@ -292,33 +291,18 @@ impl TerminalWindow {
     pub(super) fn render_recent(&self, cx: &Context<Self>) -> Option<Div> {
         let colors = ui_colors(cx);
         let dialog = self.recent_dialog.as_ref()?;
-        Some(div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x11_11_1b_cc))
+        let body = div()
             .flex()
-            .items_center()
-            .justify_center()
-            .p(px(12.))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div()
-                .w_full()
-                .max_w(px(560.))
-                .max_h_full()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .p(px(16.))
-                .rounded_lg()
-                .bg(rgb(colors.panel))
-                .text_color(rgb(colors.foreground))
-                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Recent terminals"))
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap(px(12.))
+            .p(px(16.))
                 .child(Self::recent_filters(dialog, cx))
                 .child(div()
                     .id("recent-terminals")
                     .min_h_0()
-                    .max_h(px(320.))
+                    .flex_1()
                     .overflow_y_scroll()
                     .track_scroll(&dialog.scroll)
                     .children(self.matching_recent(dialog).into_iter().enumerate().filter_map(|(row, (index, entry))| {
@@ -350,7 +334,13 @@ impl TerminalWindow {
                 }))
                 .child(div().text_color(rgb(colors.muted))
                     .child("↑ ↓ Select · ← → Change view · Enter Open · Tab Place · Esc Close"))
-            ))
+        ;
+        Some(self.dialog(
+            super::dialogs::Kind::Recent,
+            "Recent terminals",
+            body,
+            cx,
+        ))
     }
 }
 

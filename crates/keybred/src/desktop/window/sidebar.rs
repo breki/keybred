@@ -677,7 +677,7 @@ impl TerminalWindow {
         };
         Some(self.confirmation_dialog(
             cx,
-            "remove-project-confirmation-body",
+            super::dialogs::Kind::RemoveProject,
             format!("Remove {} from Keybred?", project_name(&dialog.root)),
             "Files and Git worktrees are preserved. Open terminals keep running under Ungrouped.",
             dialog.error.as_deref(),

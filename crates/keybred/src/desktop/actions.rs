@@ -91,9 +91,9 @@ impl Action {
             Self::ResizeSidebar => ("Resize Projects sidebar", "Ctrl+Alt+R"),
             Self::Layout => ("Choose pane layout", "Ctrl+Alt+Shift+L"),
             Self::HidePane => ("Hide active pane", "Ctrl+Alt+W"),
-            Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+V"),
+            Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+2"),
             Self::AuxiliaryShell => {
-                ("Show or hide session shell", "Ctrl+Alt+Shift+V")
+                ("Show or hide session shell", "Ctrl+Alt+1")
             }
             Self::FocusAuxiliary => (
                 "Switch focus between agent and auxiliary pane",
@@ -199,6 +199,22 @@ mod tests {
             action.matches(&Keystroke::parse("ctrl-alt-r").unwrap())
                 && action.matches_query("resize projects sidebar")
         }));
+    }
+
+    #[test]
+    fn auxiliary_panes_use_adjacent_number_shortcuts() {
+        for (action, binding) in [
+            (Action::AuxiliaryShell, "ctrl-alt-1"),
+            (Action::Transcript, "ctrl-alt-2"),
+        ] {
+            assert!(action.matches(&Keystroke::parse(binding).unwrap()));
+        }
+        for old_binding in ["ctrl-alt-v", "ctrl-alt-shift-v"] {
+            let key = Keystroke::parse(old_binding).unwrap();
+            assert!(
+                !Action::SEARCHABLE.iter().any(|action| action.matches(&key))
+            );
+        }
     }
 
     #[test]

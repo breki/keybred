@@ -10,6 +10,8 @@ actions and does not reserve unrelated terminal keys.
 |---|---|---|
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
+| Toggle the agent session shell | Ctrl+Alt+1 | ActivateTerminalToolWindow |
+| Toggle the live transcript | Ctrl+Alt+2 | |
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Next terminal tab | Ctrl+Tab | NextTab |

@@ -86,7 +86,7 @@ impl TerminalWindow {
         };
         Some(self.confirmation_dialog(
             cx,
-            "quit-confirmation-body",
+            super::dialogs::Kind::Quit,
             "Quit Keybred?",
             "Running terminals will close. Keybred will reopen your tabs and resume saved agent conversations when it can.",
             dialog.error.as_deref(),

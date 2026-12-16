@@ -363,6 +363,8 @@ impl TerminalWindow {
         let colors = ui_colors(cx);
         let auxiliary = self.auxiliary.get(&id);
         let button = |pane, action, label| {
+            let selected =
+                auxiliary.is_some_and(|aux| aux.visible == Some(pane));
             settings::action_button(
                 cx,
                 (
@@ -376,10 +378,17 @@ impl TerminalWindow {
                 label,
                 action,
             )
-            .when(
-                auxiliary.is_some_and(|aux| aux.visible == Some(pane)),
-                |button| button.bg(rgb(colors.selected)),
-            )
+            .bg(rgb(if selected {
+                colors.selected
+            } else {
+                colors.raised
+            }))
+            .border_1()
+            .border_color(rgb(if selected {
+                colors.accent
+            } else {
+                colors.border
+            }))
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.toggle_auxiliary(id, pane, window, cx);
             }))
@@ -391,7 +400,11 @@ impl TerminalWindow {
             .flex_wrap()
             .gap_1()
             .px_2()
+            .py_1()
+            .border_t_1()
+            .border_color(rgb(colors.border))
             .bg(rgb(colors.panel))
+            .text_color(rgb(colors.foreground))
             .child(button(
                 AuxiliaryPane::Transcript,
                 Action::Transcript,

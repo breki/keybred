@@ -14,6 +14,7 @@ use alacritty_terminal::vi_mode::ViMotion;
 mod actions;
 pub mod benchmark;
 mod colors;
+mod dialog;
 mod icons;
 mod settings;
 mod status_data;
@@ -759,10 +760,14 @@ impl TerminalView {
     fn key(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.settings_size_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if actions::Action::CopySelection.matches(stroke)
             && self.copy_selection_available()
         {
@@ -975,7 +980,6 @@ impl Render for TerminalView {
         let session = self.session.clone();
         let dimensions = self.dimensions.clone();
         let paint_cache = self.paint_cache.clone();
-        let panel = self.render_settings(cx);
         let colors = ui_colors(cx);
         div()
             .id("terminal-surface")
@@ -1067,7 +1071,6 @@ impl Render for TerminalView {
                     .copy_mode()
                     .map(|mode| copy_mode_hint(mode, colors)),
             )
-            .children(panel)
     }
 }
 

@@ -6,8 +6,9 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, Font, FontFeatures, InteractiveElement, IntoElement,
-    Keystroke, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled,
-    TextSystem, div, font, px, relative, rgb, rgba,
+    Keystroke, ParentElement, Pixels, ScrollHandle, Size,
+    StatefulInteractiveElement, Styled, TextSystem, Window, div, font, px,
+    relative, rgb, size,
 };
 
 use crate::preferences::{
@@ -98,6 +99,7 @@ const SIZE_PRESETS: [u16; 16] =
     [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36];
 
 pub(super) struct Panel {
+    dialog_size: super::dialog::DialogSize,
     original: Appearance,
     families: Vec<Font>,
     index: usize,
@@ -112,6 +114,10 @@ pub(super) struct Panel {
     error: Option<String>,
     project_color: Option<ProjectColor>,
     override_font: bool,
+}
+
+fn settings_size() -> Size<Pixels> {
+    size(px(660.), px(510.))
 }
 
 impl Panel {
@@ -272,6 +278,7 @@ impl TerminalView {
             })
             .collect();
         let mut panel = Panel {
+            dialog_size: super::dialog::DialogSize::default(),
             size_entry: SizeEntry::new(draft.size),
             group: Group::Appearance,
             interface: self.interface.clone(),
@@ -736,8 +743,30 @@ impl TerminalView {
         true
     }
 
+    pub(super) fn settings_size_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use super::dialog::{DialogSize, Resize};
+        let (Some(panel), Some(action)) =
+            (&mut self.settings, DialogSize::key(&event.keystroke))
+        else {
+            return false;
+        };
+        if !event.is_held || !matches!(action, Resize::Toggle) {
+            panel.dialog_size.apply(
+                action,
+                settings_size(),
+                window.viewport_size(),
+            );
+            cx.notify();
+        }
+        true
+    }
+
     pub(super) fn render_settings(&self, cx: &Context<Self>) -> Option<Div> {
-        let colors = ui_colors(cx);
         let panel = self.settings.as_ref()?;
         let project_name = self
             .project
@@ -749,37 +778,32 @@ impl TerminalView {
         };
         let text_size = panel.interface.pixels();
         let editor = div()
-            .w_full()
-            .max_w(px(660.))
-            .max_h_full()
-            .bg(rgb(colors.panel))
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(colors.border))
+            .flex_1()
+            .min_h_0()
             .flex()
-            .text_color(rgb(colors.foreground))
             .child(Self::settings_sidebar(panel, cx))
-            .child(self.settings_page(
-                panel,
-                &title,
-                project_name.is_some(),
-                cx,
-            ));
+            .child(self.settings_page(panel, project_name.is_some(), cx));
         Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(rgba(0x11_11_1b_a0))
-                .p(px(6.))
-                .text_size(text_size)
-                .when_some(panel.interface.family.clone(), |div, family| {
-                    div.font_family(family)
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(editor),
+            super::dialog::Frame {
+                target: (),
+                state: panel.dialog_size,
+                default: settings_size(),
+                text_size,
+                title: title.into(),
+                grip_focused: false,
+            }
+            .render(editor, cx, |view, (), action, viewport, cx| {
+                if let (Some(panel), Some(action)) =
+                    (&mut view.settings, action)
+                {
+                    panel.dialog_size.apply(action, settings_size(), viewport);
+                    cx.notify();
+                }
+            })
+            .text_size(text_size)
+            .when_some(panel.interface.family.clone(), |div, family| {
+                div.font_family(family)
+            }),
         )
     }
 
@@ -839,7 +863,6 @@ impl TerminalView {
     fn settings_page(
         &self,
         panel: &Panel,
-        title: &str,
         has_project: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -890,11 +913,6 @@ impl TerminalView {
             .gap(px(12.))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title.to_owned()),
-            )
             .child(page)
             .children(panel.error.as_ref().map(|error| {
                 div().text_color(rgb(colors.error)).child(error.clone())

@@ -8,9 +8,8 @@ use crate::session::TabLaunch;
 use crate::session_catalog::{self, SessionSummary};
 use crate::workspace::TabLocation;
 use gpui::{
-    Context, Div, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, Window,
-    div, px, rgb, rgba,
+    Context, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use super::{TerminalWindow, settings};
@@ -213,7 +212,7 @@ impl TerminalWindow {
             Some(sessions) => div()
                 .id("agent-session-results")
                 .min_h_0()
-                .max_h(px(420.))
+                .flex_1()
                 .overflow_y_scroll()
                 .track_scroll(&picker.scroll)
                 .children(sessions.iter().enumerate().map(
@@ -242,49 +241,28 @@ impl TerminalWindow {
                 ))
                 .into_any_element(),
         };
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .occlude()
-                .bg(rgba(0x11_11_1b_cc))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(12.))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(620.))
-                        .max_h_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .p(px(16.))
-                        .rounded_lg()
-                        .bg(rgb(colors.panel))
-                        .text_color(rgb(colors.foreground))
-                        .child(
-                            div()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("Recent agent sessions"),
-                        )
-                        .child(content)
-                        .children(picker.error.as_ref().map(|error| {
-                            div()
-                                .text_color(rgb(colors.error))
-                                .child(error.clone())
-                        }))
-                        .child(
-                            div()
-                                .text_color(rgb(colors.muted))
-                                .child("↑ ↓ Select · Enter Open · Esc Close"),
-                        ),
-                ),
-        )
+        let body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap_3()
+            .p_4()
+            .child(content)
+            .children(picker.error.as_ref().map(|error| {
+                div().text_color(rgb(colors.error)).child(error.clone())
+            }))
+            .child(
+                div()
+                    .text_color(rgb(colors.muted))
+                    .child("↑ ↓ Select · Enter Open · Esc Close"),
+            );
+        Some(self.dialog(
+            super::dialogs::Kind::Sessions,
+            "Recent agent sessions",
+            body,
+            cx,
+        ))
     }
 }
 

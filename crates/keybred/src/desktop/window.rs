@@ -7,6 +7,7 @@ use std::sync::Arc;
 mod agent_launch;
 mod auxiliary;
 mod confirmation;
+mod dialogs;
 mod live_view;
 mod panes;
 mod project_picker;
@@ -142,6 +143,7 @@ pub(super) struct TerminalWindow {
     tabs: Tabs<Tab>,
     layout: Pane,
     auxiliary: BTreeMap<usize, Auxiliary>,
+    dialog_sizes: BTreeMap<dialogs::Kind, super::dialog::DialogSize>,
     sidebar: SidebarState,
     sidebar_selection: Option<sidebar::Target>,
     agent_launch: Option<agent_launch::AgentLaunch>,
@@ -168,6 +170,19 @@ pub(super) struct TerminalWindow {
 }
 
 impl TerminalWindow {
+    fn open_titlebar_settings(
+        &mut self,
+        _: &gpui::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar_selection = None;
+        self.focus_active(window, cx);
+        if let Some(terminal) = self.active() {
+            terminal.update(cx, TerminalView::open_settings);
+        }
+    }
+
     pub(super) fn new(
         initial: InitialTabs,
         appearance: Appearance,
@@ -251,6 +266,7 @@ impl TerminalWindow {
             tabs,
             layout: initial.layout,
             auxiliary: BTreeMap::new(),
+            dialog_sizes: BTreeMap::new(),
             sidebar: initial.sidebar,
             sidebar_selection: None,
             agent_launch: None,
@@ -599,6 +615,9 @@ impl TerminalWindow {
             self.recent.close(id, tab.snapshot(cx));
         }
         if self.tabs.remove(id) {
+            if let Some(status) = &mut self.status_bar {
+                status.remove(id);
+            }
             self.session_titles.remove(&id);
             let layout = self.layout.without(id);
             if self.active().is_none() {
@@ -654,47 +673,7 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
-        if self.agent_launch_key(event, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        if self.handle_remove_project_key(event, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        if self.quick_actions.is_some() {
-            self.quick_actions_key(event, window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.pane_menu.is_some() {
-            self.pane_menu_key(event, window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.session_picker.is_some() {
-            self.session_picker_key(event, window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.recent_dialog.is_some() {
-            self.recent_key(event, window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.handle_quit_key(event, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        if self.shell_directory.is_some() && Action::Quit.matches(stroke) {
-            if !event.is_held {
-                self.open_quit(cx);
-            }
-            cx.stop_propagation();
-            return;
-        }
-        if self.project_picker.is_some() {
-            self.project_picker_key(stroke, window, cx);
+        if self.handle_dialog_key(event, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -811,6 +790,12 @@ impl Render for TerminalWindow {
             window.set_client_inset(px(RESIZE_BORDER));
         }
         let interface = self.interface_style(cx).clone();
+        let settings = self
+            .focused_auxiliary_shell(window, cx)
+            .or_else(|| self.active().cloned())
+            .and_then(|terminal| {
+                terminal.update(cx, |terminal, cx| terminal.render_settings(cx))
+            });
         div()
             .relative()
             .size_full()
@@ -861,16 +846,7 @@ impl Render for TerminalWindow {
                         "Settings",
                         Action::Settings,
                     )
-                    .on_click(cx.listener(
-                        |view, _, _, cx| {
-                            view.sidebar_selection = None;
-                            cx.notify();
-                            if let Some(terminal) = view.active() {
-                                terminal
-                                    .update(cx, TerminalView::open_settings);
-                            }
-                        },
-                    )),
+                    .on_click(cx.listener(Self::open_titlebar_settings)),
                     chrome_button(colors, "close", "×", move |window, cx| {
                         let _ = view.update(cx, |view, cx| {
                             view.save_before_close(window, cx);
@@ -885,13 +861,7 @@ impl Render for TerminalWindow {
                     .as_ref()
                     .map(|bar| bar.render(self, interface.pixels(), colors)),
             )
-            .children(self.render_project_picker(window, cx))
-            .children(self.render_recent(cx))
-            .children(self.render_session_picker(cx))
-            .children(self.render_quit_dialog(cx))
-            .children(self.render_pane_menu(cx))
-            .children(self.render_quick_actions(cx))
-            .children(self.render_remove_project(cx))
-            .children(self.render_agent_launch(cx))
+            .children(settings)
+            .children(self.render_dialogs(window, cx))
     }
 }

@@ -3,15 +3,14 @@
 use super::super::ui_colors;
 
 use std::borrow::Cow;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, CursorStyle, Div, FocusHandle, InteractiveElement,
-    IntoElement, Keystroke, MouseButton, ParentElement, PathPromptOptions,
-    Pixels, Point, Render, ScrollHandle, Size, StatefulInteractiveElement,
-    Styled, Task, Window, div, point, px, rgb, rgba, size,
+    Context, Div, FocusHandle, InteractiveElement, IntoElement, Keystroke,
+    ParentElement, PathPromptOptions, Pixels, ScrollHandle,
+    StatefulInteractiveElement, Styled, Task, Window, div, point, px, rgb,
+    rgba,
 };
 
 use crate::projects::{
@@ -21,12 +20,12 @@ use crate::projects::{
 use crate::session::{TabLaunch, TabProgram};
 use crate::workspace::TabLocation;
 
-use super::{TerminalWindow, settings};
+use super::super::dialog::DialogSize;
+use super::{TerminalWindow, dialogs::Kind, settings};
 
 pub(super) struct ProjectPicker {
     focus: FocusHandle,
     control: Control,
-    size: Size<Pixels>,
     body_scroll: ScrollHandle,
     scroll: ScrollHandle,
     worktree_scroll: ScrollHandle,
@@ -86,47 +85,19 @@ enum BodySection {
     Error,
 }
 
-#[derive(Default)]
-struct ResizePicker(Cell<Point<Pixels>>);
-
-impl ResizePicker {
-    fn size_at(
-        &self,
-        position: Point<Pixels>,
-        viewport: Size<Pixels>,
-    ) -> Size<Pixels> {
-        // A centered dialog moves each edge by half the size change.
-        let half = position - self.0.get();
-        picker_size(viewport, size(half.x * 2., half.y * 2.))
-    }
-}
-
-impl Render for ResizePicker {
-    fn render(
-        &mut self,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> impl gpui::IntoElement {
-        div()
-    }
-}
-
-fn picker_size(
-    viewport: Size<Pixels>,
-    requested: Size<Pixels>,
-) -> Size<Pixels> {
-    let available = |size: Pixels| (size - px(48.)).max(px(1.));
-    let fit = |requested: Pixels, viewport: Pixels, minimum: Pixels| {
-        let maximum = available(viewport);
-        requested.clamp(minimum.min(maximum), maximum)
-    };
-    size(
-        fit(requested.width, viewport.width, px(340.)),
-        fit(requested.height, viewport.height, px(250.)),
-    )
-}
-
 impl ProjectPicker {
+    pub(super) fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    pub(super) fn resize_focused(&self) -> bool {
+        self.control == Control::Resize
+    }
+
+    pub(super) fn focus_resize(&mut self) {
+        self.focus_control(Control::Resize);
+    }
+
     fn repeat_agent(&self) -> Option<&RepeatAgent> {
         match &self.form {
             Form::Launch { repeat, .. } => repeat.as_ref(),
@@ -354,7 +325,6 @@ impl TerminalWindow {
         let mut picker = ProjectPicker {
             focus,
             control: Control::Input,
-            size: size(px(560.), px(500.)),
             body_scroll: ScrollHandle::new(),
             scroll: ScrollHandle::new(),
             worktree_scroll: ScrollHandle::new(),
@@ -573,7 +543,7 @@ impl TerminalWindow {
                     self.activate_picker_control(window, cx);
                 }
                 "left" | "right" | "up" | "down" => {
-                    self.project_picker_arrow(key, window);
+                    self.project_picker_arrow(key, window, cx);
                 }
                 "backspace" if picker.control == Control::Input => {
                     picker.edit(None);
@@ -591,7 +561,12 @@ impl TerminalWindow {
         cx.notify();
     }
 
-    fn project_picker_arrow(&mut self, key: &str, window: &Window) {
+    fn project_picker_arrow(
+        &mut self,
+        key: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(picker) = &mut self.project_picker else {
             return;
         };
@@ -626,15 +601,14 @@ impl TerminalWindow {
                 picker.step_choice(forward, TabProgram::ALL.len());
             }
             Control::Resize => {
-                let viewport = window.viewport_size();
-                let current = picker_size(viewport, picker.size);
-                let delta = if forward { px(24.) } else { px(-24.) };
-                let requested = if horizontal {
-                    size(current.width + delta, current.height)
-                } else {
-                    size(current.width, current.height + delta)
-                };
-                picker.size = picker_size(viewport, requested);
+                if let Some(action) = DialogSize::arrow(key) {
+                    self.resize_dialog(
+                        Kind::OpenTab,
+                        action,
+                        window.viewport_size(),
+                        cx,
+                    );
+                }
             }
             _ => {}
         }
@@ -904,14 +878,17 @@ impl TerminalWindow {
         let colors = ui_colors(cx);
         let picker = self.project_picker.as_ref()?;
         let launch_directory = self.shell_directory.as_deref()?;
-        let dialog_size = picker_size(window.viewport_size(), picker.size);
+        let dialog_size = self
+            .dialog_state(Kind::OpenTab)
+            .fit(Kind::OpenTab.default_size(), window.viewport_size());
         let text_size = self.interface_style(cx).pixels();
-        let footer_height = text_size + px(18.);
-        // The card uses 24px of padding, a 2px border and an 8px gap.
         let body_height =
-            (dialog_size.height - footer_height - px(34.)).max(px(1.));
+            (super::super::dialog::body_height(dialog_size.height, text_size)
+                - text_size
+                - px(36.))
+            .max(px(1.));
         let show_details = body_height >= text_size * 3.;
-        let (heading, placeholder) = Self::picker_heading(picker, cx);
+        let (title, placeholder) = Self::picker_heading(picker);
         let list = match picker.form {
             Form::Select => self.project_choices(
                 picker,
@@ -925,7 +902,7 @@ impl TerminalWindow {
             }
             Form::Add => div(),
         };
-        // The heading is item zero. Keep later items in BodySection order.
+        // The first item keeps later items in BodySection order.
         let body = div()
             .id("open-tab-body")
             .flex()
@@ -935,7 +912,17 @@ impl TerminalWindow {
             .gap_2()
             .overflow_y_scroll()
             .track_scroll(&picker.body_scroll)
-            .child(heading)
+            .child(
+                div().flex_none().children(match &picker.form {
+                    Form::Launch { root, .. } => Some(
+                        div()
+                            .truncate()
+                            .text_color(rgb(colors.muted))
+                            .child(root.display().to_string()),
+                    ),
+                    _ => None,
+                }),
+            )
             .child(if picker.repeat_agent().is_none() {
                 Self::picker_input(picker, placeholder, cx).into_any_element()
             } else {
@@ -948,47 +935,31 @@ impl TerminalWindow {
                 div().text_color(rgb(colors.error)).child(message.clone())
             }));
         let card = div()
-            .id("open-tab-card")
-            .w(dialog_size.width)
-            .h(dialog_size.height)
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap(px(8.))
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(colors.border))
-            .bg(rgb(colors.panel))
-            .text_color(rgb(colors.foreground))
             .line_height(text_size + px(8.))
             .p(px(12.))
             .child(body)
             .child(
-                Self::resize_footer(picker, dialog_size, cx).h(footer_height),
+                div()
+                    .flex_none()
+                    .truncate()
+                    .text_color(rgb(colors.muted))
+                    .child(if picker.resize_focused() {
+                        "← → Width · ↑ ↓ Height"
+                    } else {
+                        "Tab to move · Arrows to choose · Enter to activate"
+                    }),
             );
 
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .justify_center()
-                .items_center()
-                .p(px(16.))
-                .bg(rgba(0x11_11_1b_cc))
-                .track_focus(&picker.focus)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .child(card),
-        )
+        Some(self.dialog(Kind::OpenTab, title, card, cx))
     }
 
-    fn picker_heading(
-        picker: &ProjectPicker,
-        cx: &Context<Self>,
-    ) -> (Div, &'static str) {
-        let colors = ui_colors(cx);
-        let (title, placeholder) = match &picker.form {
+    fn picker_heading(picker: &ProjectPicker) -> (String, &'static str) {
+        match &picker.form {
             Form::Add => ("Add project".into(), "Folder path"),
             Form::Select => ("Open project".into(), "Search projects"),
             Form::Launch { root, .. } => picker.repeat_agent().map_or_else(
@@ -1009,25 +980,7 @@ impl TerminalWindow {
                     )
                 },
             ),
-        };
-        let heading = div()
-            .flex_none()
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .children(match &picker.form {
-                Form::Launch { root, .. } => Some(
-                    div()
-                        .truncate()
-                        .text_color(rgb(colors.muted))
-                        .child(root.to_string_lossy().into_owned()),
-                ),
-                _ => None,
-            });
-        (heading, placeholder)
+        }
     }
 
     fn picker_input(
@@ -1188,75 +1141,6 @@ impl TerminalWindow {
             )
     }
 
-    fn resize_footer(
-        picker: &ProjectPicker,
-        dialog_size: Size<Pixels>,
-        cx: &Context<Self>,
-    ) -> Div {
-        let colors = ui_colors(cx);
-        let grip = picker.outline(
-            settings::key_button(
-                cx,
-                "open-tab-resize",
-                "Resize ↘",
-                "Arrow keys when focused",
-            )
-            .cursor(CursorStyle::ResizeUpLeftDownRight)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(picker) = &mut view.project_picker {
-                    picker.focus_control(Control::Resize);
-                    cx.notify();
-                }
-            }))
-            .on_drag(ResizePicker::default(), move |drag, _, window, cx| {
-                let pointer = window.mouse_position();
-                drag.0.set(
-                    pointer
-                        - point(
-                            dialog_size.width / 2.,
-                            dialog_size.height / 2.,
-                        ),
-                );
-                cx.new(|_| ResizePicker::default())
-            })
-            .on_drag_move(cx.listener(
-                |view,
-                 event: &gpui::DragMoveEvent<ResizePicker>,
-                 window,
-                 cx| {
-                    if let Some(picker) = &mut view.project_picker {
-                        picker.size = event.drag(cx).size_at(
-                            event.event.position,
-                            window.viewport_size(),
-                        );
-                        picker.focus_control(Control::Resize);
-                        cx.notify();
-                    }
-                },
-            )),
-            Control::Resize,
-            colors.accent,
-        );
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_color(rgb(colors.muted))
-                    .child(if picker.control == Control::Resize {
-                        "← → Width · ↑ ↓ Height"
-                    } else {
-                        "Tab to move · Arrows to choose · Enter to activate"
-                    }),
-            )
-            .child(grip.flex_none())
-    }
     fn worktree_choices(
         picker: &ProjectPicker,
         height: Pixels,

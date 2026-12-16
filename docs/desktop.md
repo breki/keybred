@@ -62,8 +62,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+click | Open a terminal web link in the default browser |
 | Ctrl+Shift+A | Search and run a Keybred action |
-| Ctrl+Alt+V | Toggle the active agent session’s transcript pane |
-| Ctrl+Alt+Shift+V | Toggle the active agent session’s shell pane |
+| Ctrl+Alt+1 | Toggle the active agent session’s shell pane |
+| Ctrl+Alt+2 | Toggle the active agent session’s transcript pane |
 | Ctrl+Alt+F | Switch focus between the agent and its visible auxiliary pane |
 | Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
 | Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
@@ -83,6 +83,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+W / Hide | Hide the active workspace pane and keep its terminals running |
 | Ctrl+Shift+W / × button | End the active workspace terminal and its auxiliary shell |
 | Ctrl+Shift+Q | Open the quit confirmation |
+| Alt+Arrow keys | Resize the open dialog |
+| Ctrl+Alt+M | Maximize or restore the open dialog |
 | Left-button drag | Select terminal text for copying with Ctrl+Shift+C |
 | Mouse wheel | Scroll history; send arrows in an alternate screen |
 
@@ -204,6 +206,10 @@ Enter to confirm. Escape cancels the dialog.
 Removing a project preserves its files and Git worktrees. Its running
 terminals move to **Ungrouped**.
 
+In Keybred's in-app dialogs, use **Maximize** or **Restore** in the header,
+or press Ctrl+Alt+M. Drag the bottom-right **Resize** handle or use
+Alt+Arrow keys to adjust the size.
+
 **Recent terminals** opens on **Open**, even for terminals hidden in the
 workspace layout. Type to filter by project, directory, provider, or
 terminal label. Use Up and Down to select, Enter to switch, or Tab to
@@ -232,9 +238,9 @@ cache stores file metadata, session IDs, titles, folders and activity
 times. Keybred refreshes it when you open the picker.
 
 Open the new-tab project picker with Ctrl+O. Tab and Shift+Tab move
-between its fields, lists and buttons. A border marks keyboard focus.
-Use the arrow keys within a list and Enter to activate the focused
-choice or button.
+between its form controls and **Resize** handle. A border marks keyboard
+focus. Use the arrow keys within a list and Enter to activate the focused
+choice or button. Press Ctrl+Alt+M to maximize or restore the picker.
 Focus **Resize** and use Left or Right to change the width and Up or Down
 to change the height. You can also drag the **Resize** handle with the
 mouse.
@@ -366,13 +372,16 @@ The ↑ and ↓ counts show how many commits the branch is ahead of or
 behind its configured upstream.
 The comparison uses local Git data, which updates when you fetch. The
 bar indicates when the upstream is unconfigured or unavailable.
+When you switch to an open terminal with a cached Git sample, the bar
+shows that sample while it refreshes in the background. A terminal needs
+its first sample before the bar can show its Git status.
 
-The status bar also shows how many terminals are open, including hidden
-terminals, with separate counts for Claude Code and Codex. It shows
-system-wide CPU and RAM usage and the percentage used on the
-filesystem containing the terminal’s directory. On Linux it follows the
-terminal process’s working directory. On Windows and macOS it uses the
-directory where the tab started.
+The status bar shows separate counts for open Claude Code and Codex
+terminals next to their provider icons. Hidden agent terminals count
+toward these numbers. It shows system-wide CPU and RAM usage and the
+percentage used on the filesystem containing the terminal’s directory.
+On Linux it follows the terminal process’s working directory. On Windows
+and macOS it uses the directory where the tab started.
 
 ## Development and evidence
 
