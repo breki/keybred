@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -147,13 +148,38 @@ fn failure(
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct SessionChild(Arc<Mutex<Box<dyn Child + Send + Sync>>>);
+
+impl SessionChild {
+    fn stop(&self) -> Result<(), SessionError> {
+        let mut child = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let status = child
+            .try_wait()
+            .map_err(|error| failure("check agent process", error))?;
+        if status.is_none() {
+            if let Err(error) = child.kill()
+                && child.try_wait().ok().flatten().is_none()
+            {
+                return Err(failure("stop agent", error));
+            }
+            child
+                .wait()
+                .map_err(|error| failure("wait for agent exit", error))?;
+        }
+        Ok(())
+    }
+}
+
 /// One PTY and its shell. Dropping it terminates and reaps the shell.
 pub struct Session {
     master: Box<dyn MasterPty + Send>,
     input: flume::Sender<Vec<u8>>,
-    child: Option<Box<dyn Child + Send + Sync>>,
+    child: SessionChild,
     agent: Option<AgentTracking>,
-    restored_agent: bool,
 }
 
 impl Session {
@@ -183,6 +209,15 @@ impl Session {
         launch: TabLaunch,
         directory: &Path,
         deadline: Instant,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        Self::start_tab_replacing(launch, directory, deadline, None)
+    }
+
+    pub(crate) fn start_tab_replacing(
+        launch: TabLaunch,
+        directory: &Path,
+        deadline: Instant,
+        previous: Option<SessionChild>,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         let program = launch.program();
         let resume = match launch {
@@ -253,10 +288,12 @@ impl Session {
         }
         #[cfg(not(target_os = "windows"))]
         command.args(args);
+        if let Some(previous) = previous {
+            previous.stop()?;
+        }
         let (mut session, output) =
             Self::start_command(command, directory, "start agent")?;
         session.agent = Some(tracking);
-        session.restored_agent = resume.is_some();
         Ok((session, output))
     }
 
@@ -268,8 +305,8 @@ impl Session {
         self.agent.as_ref().map(AgentTracking::program)
     }
 
-    pub(crate) fn restored_agent(&self) -> bool {
-        self.restored_agent
+    pub(crate) fn child(&self) -> SessionChild {
+        self.child.clone()
     }
 
     fn start_command(
@@ -301,9 +338,8 @@ impl Session {
         let session = Self {
             master: pair.master,
             input,
-            child: Some(child),
+            child: SessionChild(Arc::new(Mutex::new(child))),
             agent: None,
-            restored_agent: false,
         };
         let errors = output.clone();
         thread::Builder::new()
@@ -379,7 +415,7 @@ impl Session {
     }
 
     pub(crate) fn process_id(&self) -> Option<u32> {
-        self.child.as_ref()?.process_id()
+        self.child.0.try_lock().ok()?.process_id()
     }
 
     pub(crate) fn process_working_directory(pid: u32) -> Option<PathBuf> {
@@ -407,13 +443,18 @@ fn pty_size(columns: u16, rows: u16) -> PtySize {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            if child.try_wait().ok().flatten().is_none() {
-                let _ = child.kill();
-            }
-            thread::spawn(move || {
-                let _ = child.wait();
-            });
+        let Ok(mut process) = self.child.0.try_lock() else {
+            // A restart is already stopping and reaping this process.
+            return;
+        };
+        if process.try_wait().ok().flatten().is_none() {
+            let _ = process.kill();
         }
+        let child = self.child.clone();
+        thread::spawn(move || {
+            if let Ok(mut process) = child.0.lock() {
+                let _ = process.wait();
+            }
+        });
     }
 }

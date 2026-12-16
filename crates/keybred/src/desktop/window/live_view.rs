@@ -97,6 +97,17 @@ impl LiveView {
         Self { panel }
     }
 
+    pub(super) fn replace_terminal(
+        &self,
+        terminal: Entity<TerminalView>,
+        cx: &mut App,
+    ) {
+        self.panel.update(cx, |panel, cx| {
+            panel.terminal = terminal;
+            cx.notify();
+        });
+    }
+
     pub(super) fn render(&self) -> impl IntoElement {
         self.panel.clone()
     }
@@ -1117,6 +1128,7 @@ impl TranscriptPanel {
         &self,
         index: usize,
         panel: WeakEntity<Self>,
+        window: &Window,
         cx: &App,
     ) -> impl IntoElement {
         let row = &self.rows[index];
@@ -1194,7 +1206,12 @@ impl TranscriptPanel {
                     ))
                     .children(self.raw_output_button(row, index, raw_panel, cx))
                     .children(timestamp.map(|label| {
+                        let message_size = window
+                            .text_style()
+                            .font_size
+                            .to_pixels(window.rem_size());
                         div()
+                            .text_size(message_size * 0.85)
                             .text_right()
                             .text_color(rgb(timestamp_color))
                             .child(label)
@@ -1346,8 +1363,8 @@ impl Render for TranscriptPanel {
             .when_else(self.list.item_count() == 0, |div| {
                 div.child(gpui::div().p_3().text_color(rgb(colors.muted)).child(empty))
             }, |div| {
-                div.child(list(self.list.clone(), move |index, _, cx| {
-                    panel.read_with(cx, |view, cx| view.render_row(view.history_start.unwrap_or_default() + index, panel.clone(), cx).into_any_element())
+                div.child(list(self.list.clone(), move |index, window, cx| {
+                    panel.read_with(cx, |view, cx| view.render_row(view.history_start.unwrap_or_default() + index, panel.clone(), window, cx).into_any_element())
                         .unwrap_or_else(|_| gpui::div().into_any_element())
                 }).flex_1().min_h_0())
             })

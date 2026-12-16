@@ -75,6 +75,8 @@ and this project adheres to
   and restore the pane selection, size, and orientation on restart.
 - Resize, maximize, or restore Keybred dialogs by keyboard or mouse. Recent
   Terminals opens in a larger dialog by default.
+- Search worktrees by branch or directory and restart Claude Code or Codex in
+  its existing terminal, resuming when the session ID is available.
 
 ### Changed
 
@@ -120,6 +122,8 @@ and this project adheres to
 - Show local timestamps at the bottom of transcript balloons. Keep the date for
   other days, collapse repeated timestamps in the same second, and distinguish
   user, agent, and activity backgrounds.
+- Use a smaller font for live transcript timestamps that scales with the
+  interface font.
 
 ### Fixed
 
@@ -143,6 +147,8 @@ and this project adheres to
 - Decode Codex command replies with or without a colon after Wall time. Show
   running commands with no output yet and show completed terminal output without
   the JSON wrapper.
+- Keep Open Project and worktree picker labels visible in resized dialogs and
+  use the platform font for Auto interface typography.
 
 ### Removed
 

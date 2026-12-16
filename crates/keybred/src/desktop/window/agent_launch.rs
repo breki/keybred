@@ -8,7 +8,9 @@ use gpui::{
 };
 
 use crate::desktop::Shell;
-use crate::session::{Session, SessionError, TabLaunch, TabProgram};
+use crate::session::{
+    Session, SessionChild, SessionError, TabLaunch, TabProgram,
+};
 use crate::workspace::TabLocation;
 
 use super::{TerminalWindow, settings, ui_colors};
@@ -23,10 +25,101 @@ pub(super) enum AgentLaunch {
 }
 
 impl TerminalWindow {
+    pub(super) fn restart_agent(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.tabs.active_id() else {
+            return;
+        };
+        let Some(tab) = self.tab(id) else { return };
+        let Some(program) = tab.agent_program() else {
+            return;
+        };
+        if self.agent_launch.is_some() {
+            return;
+        }
+        let terminal = tab.view.clone();
+        let mut location = tab.location.clone();
+        location.agent =
+            tab.agent_session(cx).filter(|agent| agent.id.is_some());
+        let launch = location
+            .agent
+            .map_or(TabLaunch::New(program), TabLaunch::Resume);
+        let previous = terminal.read(cx).session.child();
+        self.launch_terminal_replacing(
+            launch,
+            location.directory.clone(),
+            Some(previous),
+            window,
+            cx,
+            move |view, result, window, cx| {
+                let Some(tab) = view.tabs.get_mut(id) else {
+                    return;
+                };
+                let shell = match result {
+                    Ok(shell) => shell,
+                    Err(error) => {
+                        tab.view.update(cx, |terminal, cx| {
+                            terminal.status = Some(format!(
+                                "Could not restart the agent: {error}"
+                            ));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                };
+                *tab = Self::make_tab(
+                    shell,
+                    location,
+                    (&view.appearance, &view.interface),
+                    None,
+                    view.preferences_path.as_deref(),
+                    &view.projects,
+                    cx,
+                );
+                let terminal = tab.view.clone();
+                if let Some(auxiliary) = view.auxiliary.get(&id) {
+                    auxiliary.replace_agent_view(terminal.clone(), cx);
+                }
+                Self::observe(
+                    id,
+                    &terminal,
+                    super::TerminalRole::Main,
+                    window,
+                    cx,
+                );
+                if view.tabs.active_id() == Some(id) {
+                    view.focus_active(window, cx);
+                }
+            },
+        );
+    }
+
     pub(super) fn launch_terminal(
         &mut self,
         launch: TabLaunch,
         directory: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        finish: impl FnOnce(
+            &mut Self,
+            Result<Shell, SessionError>,
+            &mut Window,
+            &mut Context<Self>,
+        ) + 'static,
+    ) {
+        self.launch_terminal_replacing(
+            launch, directory, None, window, cx, finish,
+        );
+    }
+
+    fn launch_terminal_replacing(
+        &mut self,
+        launch: TabLaunch,
+        directory: PathBuf,
+        previous: Option<SessionChild>,
         window: &mut Window,
         cx: &mut Context<Self>,
         finish: impl FnOnce(
@@ -45,9 +138,14 @@ impl TerminalWindow {
         }
         self.agent_launch = Some(AgentLaunch::Preparing);
         cx.notify();
-        let launch = cx
-            .background_executor()
-            .spawn(async move { Session::start_tab(launch, &directory) });
+        let launch = cx.background_executor().spawn(async move {
+            Session::start_tab_replacing(
+                launch,
+                &directory,
+                Session::environment_deadline(),
+                previous,
+            )
+        });
         let view = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {

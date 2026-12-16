@@ -72,7 +72,7 @@
 - [x] Show the link cursor when hovering over a terminal URL. Keep
   Ctrl+click as the gesture that opens it.
 - [x] Add simple visual separators between status bar items.
-- [ ] Add a search field to the worktree picker. Filter by branch name
+- [x] Add a search field to the worktree picker. Filter by branch name
   or directory as the user types, and keep the results keyboard navigable.
 - [x] Cache the last known Git status for each terminal's working directory.
   Show it immediately when switching to an open terminal with a cached
@@ -97,6 +97,12 @@
   before comparing.
 - [x] Use different background colors for transcript balloons based on
   message type, with readable text in both themes.
+- [x] Add a keyboard-accessible **Restart agent** action for Codex and
+  Claude Code terminals. Relaunch the agent in the same terminal and
+  working directory, resuming the conversation when possible. This
+  should work after a CLI update asks the user to restart.
+- [x] Render transcript timestamps in a smaller font than the message
+  text while keeping them readable in both themes.
 
 [Claude Code's status line data]: https://code.claude.com/docs/en/statusline
 [Codex App Server]: https://learn.chatgpt.com/docs/app-server

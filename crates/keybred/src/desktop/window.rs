@@ -153,6 +153,7 @@ pub(super) struct TerminalWindow {
     quick_actions: Option<QuickActions>,
     appearance: Appearance,
     interface: InterfacePreferences,
+    default_interface_family: Option<gpui::SharedString>,
     preferences_path: Option<PathBuf>,
     shell_directory: Option<PathBuf>,
     projects: Projects,
@@ -247,21 +248,9 @@ impl TerminalWindow {
         if let Some(tab) = tabs.active() {
             tab.view.read(cx).focus.focus(window);
         }
-        // Make the icon available for the first paint, even before activation.
-        let title_icon =
-            matches!(window.window_decorations(), Decorations::Client { .. })
-                .then(|| {
-                    gpui::Image::from_bytes(
-                        gpui::ImageFormat::Png,
-                        icons::KEYBRED.to_vec(),
-                    )
-                    .to_image_data(cx.svg_renderer())
-                    .inspect_err(|error| {
-                        eprintln!("load Keybred icon: {error}");
-                    })
-                    .ok()
-                })
-                .flatten();
+        let title_icon = load_title_icon(window, cx);
+        let default_interface_family =
+            default_interface_family(cx.text_system());
         let mut view = Self {
             tabs,
             layout: initial.layout,
@@ -276,6 +265,7 @@ impl TerminalWindow {
             quick_actions: None,
             appearance,
             interface,
+            default_interface_family,
             preferences_path,
             shell_directory,
             projects,
@@ -777,6 +767,45 @@ impl From<Badge> for TabBadge {
     }
 }
 
+fn load_title_icon(
+    window: &Window,
+    cx: &gpui::App,
+) -> Option<Arc<gpui::RenderImage>> {
+    if !matches!(window.window_decorations(), Decorations::Client { .. }) {
+        return None;
+    }
+    // Load before the first paint so it appears even before activation.
+    gpui::Image::from_bytes(gpui::ImageFormat::Png, icons::KEYBRED.to_vec())
+        .to_image_data(cx.svg_renderer())
+        .inspect_err(|error| eprintln!("load Keybred icon: {error}"))
+        .ok()
+}
+
+fn default_interface_family(
+    system: &gpui::TextSystem,
+) -> Option<gpui::SharedString> {
+    let default = system.resolve_font(&gpui::TextStyle::default().font());
+    let preferred = system.get_font_for_id(default).map(|font| font.family);
+    // Some platform fallback families resolve every weight to the same face.
+    preferred
+        .iter()
+        .cloned()
+        .chain(
+            ["DejaVu Sans", "Noto Sans", "Arial"].map(gpui::SharedString::from),
+        )
+        .find(|family| {
+            let mut font = gpui::font(family.clone());
+            let regular = system.resolve_font(&font);
+            font.weight = gpui::FontWeight::BOLD;
+            let bold = system.resolve_font(&font);
+            font.weight = gpui::FontWeight::NORMAL;
+            font.style = gpui::FontStyle::Italic;
+            let italic = system.resolve_font(&font);
+            regular != bold && regular != italic
+        })
+        .or(preferred)
+}
+
 impl Render for TerminalWindow {
     fn render(
         &mut self,
@@ -790,6 +819,11 @@ impl Render for TerminalWindow {
             window.set_client_inset(px(RESIZE_BORDER));
         }
         let interface = self.interface_style(cx).clone();
+        let text_size = interface.pixels();
+        let font_family = interface
+            .family
+            .map(Into::into)
+            .or_else(|| self.default_interface_family.clone());
         let settings = self
             .focused_auxiliary_shell(window, cx)
             .or_else(|| self.active().cloned())
@@ -803,10 +837,8 @@ impl Render for TerminalWindow {
             .flex_col()
             .overflow_hidden()
             .bg(rgb(colors.background))
-            .text_size(interface.pixels())
-            .when_some(interface.family.clone(), |div, family| {
-                div.font_family(family)
-            })
+            .text_size(text_size)
+            .when_some(font_family, Styled::font_family)
             .when(client, |div| div.p(px(RESIZE_BORDER)))
             .capture_key_down(cx.listener(Self::shortcuts))
             .on_mouse_down(
@@ -838,7 +870,7 @@ impl Render for TerminalWindow {
                 titlebar(
                     self.label,
                     self.title_icon.clone(),
-                    interface.pixels(),
+                    text_size,
                     colors,
                     settings::action_button(
                         cx,
@@ -859,7 +891,7 @@ impl Render for TerminalWindow {
             .children(
                 self.status_bar
                     .as_ref()
-                    .map(|bar| bar.render(self, interface.pixels(), colors)),
+                    .map(|bar| bar.render(self, text_size, colors)),
             )
             .children(settings)
             .children(self.render_dialogs(window, cx))

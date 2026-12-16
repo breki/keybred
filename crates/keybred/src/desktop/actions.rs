@@ -9,6 +9,7 @@ pub(super) enum Action {
     QuickActions,
     NewTerminal,
     NewAgentSession,
+    RestartAgent,
     RecentTerminals,
     RecentSessions,
     NextTerminal,
@@ -37,6 +38,7 @@ impl Action {
     pub(super) const SEARCHABLE: &[Self] = &[
         Self::NewTerminal,
         Self::NewAgentSession,
+        Self::RestartAgent,
         Self::RecentTerminals,
         Self::RecentSessions,
         Self::NextTerminal,
@@ -68,6 +70,7 @@ impl Action {
             Self::NewAgentSession => {
                 ("New session with the current agent", "Ctrl+Shift+T")
             }
+            Self::RestartAgent => ("Restart agent", "Ctrl+Alt+Shift+E"),
             Self::RecentTerminals => ("Recent terminals", "Ctrl+,"),
             Self::RecentSessions => {
                 ("Recent agent sessions", "Ctrl+Alt+Shift+T")

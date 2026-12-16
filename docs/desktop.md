@@ -72,6 +72,7 @@ processes. Input messages may be up to one MiB.
 | Ctrl+O / + button | Open the project picker from the workspace |
 | Ctrl+O inside the picker’s folder steps | Browse for a starting folder or project root |
 | Ctrl+Shift+T | Start a new session with the active agent and project |
+| Ctrl+Alt+Shift+E | Restart the active agent in its existing terminal |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
 | Ctrl+, | Find open terminals or reopen one from History |
@@ -258,16 +259,24 @@ Enter to start the selected program in the tab.
 
 From a Claude Code or Codex terminal, press Ctrl+Shift+T to start another
 session with the same agent and project. When multiple worktrees are
-available, choose one with the arrow keys and press Enter. Otherwise the
+available, type in **Search worktrees**, then use Down and Up to choose
+a result and press Enter. Otherwise the
 new session starts in the active agent's starting folder. In a shell
 terminal, Ctrl+Shift+T goes to the running program.
 
 For a project folder containing linked Git worktrees, Keybred lists their
-folders and branch names automatically. Use Left and Right or click a
-worktree to choose the starting folder. Keybred waits for discovery
+folders and branch names automatically. Tab to **Search worktrees** to
+filter by branch or directory. Use the arrow keys or click a worktree to
+choose the starting folder. Keybred waits for discovery
 before opening the default folder. It selects the primary checkout when
 it is inside the project and uses the project root when no worktrees are
 found. You can type or browse to any subfolder while discovery runs.
+
+After an agent CLI update, press Ctrl+Alt+Shift+E or select **Restart
+agent** in Quick Actions. Keybred stops the current agent process and
+clears its terminal scrollback. The agent starts again in the same pane
+and starting folder, resuming the conversation when its session ID is
+available. If the ID is unavailable, it starts a fresh conversation.
 
 **Add project…** accepts a typed or pasted folder path. You can also use
 **Browse…** (Ctrl+O) to select the root. Saving the project opens the
@@ -294,9 +303,10 @@ error, and retains the saved conversation.
 
 Keybred reads the conversation ID from Codex's terminal title using a
 per-command title setting. Keybred assigns new Claude Code tabs an ID at
-launch and uses its session hook to track conversation changes. If Keybred
-has no ID on restart, it opens the agent's resume picker. In Codex that
-picker includes conversations from other folders. Tabs saved by older
+launch and uses its session hook to track conversation changes. When
+restoring a saved workspace, an agent tab without a session ID opens the
+agent's resume picker. In Codex that picker includes conversations from
+other folders. Tabs saved by older
 versions without agent information reopen as shells.
 
 When a local Codex background server is available, Keybred opens new and

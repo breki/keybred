@@ -32,6 +32,7 @@ pub(super) struct ProjectPicker {
     program_scroll: ScrollHandle,
     action_scroll: ScrollHandle,
     worktrees: Vec<Worktree>,
+    worktree_search: WorktreeSearch,
     selected_worktree: Option<usize>,
     worktree_scan: Option<Task<()>>,
     finding_worktrees: bool,
@@ -41,6 +42,12 @@ pub(super) struct ProjectPicker {
     form: Form,
     browsing: bool,
     error: Option<String>,
+}
+
+#[derive(Default)]
+struct WorktreeSearch {
+    query: String,
+    select_all: bool,
 }
 
 struct RepeatAgent {
@@ -69,6 +76,7 @@ enum Control {
     Input,
     Projects,
     Worktrees,
+    WorktreeSearch,
     Program,
     Browse,
     Submit,
@@ -107,13 +115,14 @@ impl ProjectPicker {
 
     fn controls(&self) -> &'static [Control] {
         use Control::{
-            Back, Browse, Input, Program, Projects, Resize, Submit, Worktrees,
+            Back, Browse, Input, Program, Projects, Resize, Submit,
+            WorktreeSearch, Worktrees,
         };
         if self.repeat_agent().is_some() {
             return if self.worktrees.is_empty() {
                 &[Submit, Back, Resize]
             } else {
-                &[Worktrees, Submit, Back, Resize]
+                &[WorktreeSearch, Worktrees, Submit, Back, Resize]
             };
         }
         match self.form {
@@ -122,9 +131,16 @@ impl ProjectPicker {
             Form::Launch { .. } if self.worktrees.is_empty() => {
                 &[Input, Program, Browse, Submit, Back, Resize]
             }
-            Form::Launch { .. } => {
-                &[Input, Worktrees, Program, Browse, Submit, Back, Resize]
-            }
+            Form::Launch { .. } => &[
+                Input,
+                WorktreeSearch,
+                Worktrees,
+                Program,
+                Browse,
+                Submit,
+                Back,
+                Resize,
+            ],
         }
     }
 
@@ -136,9 +152,15 @@ impl ProjectPicker {
                 self.scroll.scroll_to_item(self.selected);
                 BodySection::List
             }
+            Control::WorktreeSearch => BodySection::List,
             Control::Worktrees => {
-                self.worktree_scroll
-                    .scroll_to_item(self.worktree_index().unwrap_or(0) + 1);
+                let selected = self.worktree_index();
+                self.worktree_scroll.scroll_to_item(
+                    self.filtered_worktrees()
+                        .iter()
+                        .position(|index| Some(*index) == selected)
+                        .unwrap_or(0),
+                );
                 BodySection::List
             }
             Control::Program => {
@@ -217,6 +239,7 @@ impl ProjectPicker {
     }
 
     fn edit(&mut self, text: Option<&str>) {
+        self.worktree_search = WorktreeSearch::default();
         self.selected_worktree = None;
         if std::mem::take(&mut self.select_all) {
             self.input.clear();
@@ -241,6 +264,7 @@ impl ProjectPicker {
         self.select_all = false;
         self.error = None;
         self.worktrees.clear();
+        self.worktree_search = WorktreeSearch::default();
         self.selected_worktree = None;
         self.worktree_scan = None;
         self.finding_worktrees = false;
@@ -264,20 +288,66 @@ impl ProjectPicker {
             self.selected_worktree = Some(index);
             self.select_all = true;
             self.error = None;
-            self.worktree_scroll.scroll_to_item(index + 1);
+        }
+    }
+
+    fn filtered_worktrees(&self) -> Vec<usize> {
+        let query = self.worktree_search.query.trim().to_lowercase();
+        self.worktrees
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tree)| {
+                (tree.path.to_string_lossy().to_lowercase().contains(&query)
+                    || tree.branch.as_ref().is_some_and(|branch| {
+                        branch.to_lowercase().contains(&query)
+                    }))
+                .then_some(index)
+            })
+            .collect()
+    }
+
+    fn edit_worktree_search(&mut self, text: Option<&str>) {
+        if std::mem::take(&mut self.worktree_search.select_all) {
+            self.worktree_search.query.clear();
+        } else if text.is_none() {
+            self.worktree_search.query.pop();
+        }
+        if let Some(text) = text {
+            self.worktree_search
+                .query
+                .extend(text.chars().filter(|ch| !ch.is_control()));
+        }
+        let matches = self.filtered_worktrees();
+        let selected = self.worktree_index();
+        let position = matches
+            .iter()
+            .position(|index| Some(*index) == selected)
+            .unwrap_or(0);
+        if let Some(&index) = matches.get(position) {
+            self.select_worktree(index);
+            self.worktree_scroll.scroll_to_item(position);
+        } else {
+            self.selected_worktree = None;
         }
     }
 
     fn step_worktree(&mut self, forward: bool) {
-        let current = self.worktree_index();
-        let index = current.map_or(0, |index| {
-            if forward {
-                (index + 1).min(self.worktrees.len() - 1)
-            } else {
-                index.saturating_sub(1)
-            }
-        });
-        self.select_worktree(index);
+        let matches = self.filtered_worktrees();
+        let selected = self.worktree_index();
+        let position = matches
+            .iter()
+            .position(|index| Some(*index) == selected)
+            .map_or(0, |position| {
+                if forward {
+                    (position + 1).min(matches.len() - 1)
+                } else {
+                    position.saturating_sub(1)
+                }
+            });
+        if let Some(&index) = matches.get(position) {
+            self.select_worktree(index);
+            self.worktree_scroll.scroll_to_item(position);
+        }
     }
 
     fn worktree_index(&self) -> Option<usize> {
@@ -331,6 +401,7 @@ impl TerminalWindow {
             program_scroll: ScrollHandle::new(),
             action_scroll: ScrollHandle::new(),
             worktrees: Vec::new(),
+            worktree_search: WorktreeSearch::default(),
             selected_worktree: None,
             worktree_scan: None,
             finding_worktrees: false,
@@ -438,7 +509,7 @@ impl TerminalWindow {
                 .map_or(0, |(index, _)| index);
             picker.worktrees = worktrees;
             picker.select_worktree(selected);
-            picker.focus_control(Control::Worktrees);
+            picker.focus_control(Control::WorktreeSearch);
             cx.notify();
         }
     }
@@ -510,6 +581,17 @@ impl TerminalWindow {
         let key = stroke.key.as_str();
         let modifiers = &stroke.modifiers;
         if (modifiers.control || modifiers.platform)
+            && picker.control == Control::WorktreeSearch
+            && matches!(key, "a" | "v")
+        {
+            if key == "a" {
+                picker.worktree_search.select_all = true;
+            } else if let Some(text) =
+                cx.read_from_clipboard().and_then(|item| item.text())
+            {
+                picker.edit_worktree_search(Some(&text));
+            }
+        } else if (modifiers.control || modifiers.platform)
             && picker.repeat_agent().is_none()
         {
             match key {
@@ -539,11 +621,24 @@ impl TerminalWindow {
                 "escape" => self.cancel_project_picker(window, cx),
                 "tab" => picker.step_focus(modifiers.shift),
                 "enter" => self.activate_picker_control(window, cx),
-                "space" if picker.control != Control::Input => {
+                "space"
+                    if !matches!(
+                        picker.control,
+                        Control::Input | Control::WorktreeSearch
+                    ) =>
+                {
                     self.activate_picker_control(window, cx);
                 }
                 "left" | "right" | "up" | "down" => {
                     self.project_picker_arrow(key, window, cx);
+                }
+                "backspace" if picker.control == Control::WorktreeSearch => {
+                    picker.edit_worktree_search(None);
+                }
+                _ if picker.control == Control::WorktreeSearch => {
+                    if let Some(text) = stroke.key_char.as_deref() {
+                        picker.edit_worktree_search(Some(text));
+                    }
                 }
                 "backspace" if picker.control == Control::Input => {
                     picker.edit(None);
@@ -596,6 +691,18 @@ impl TerminalWindow {
                     picker.step_choice(forward, length);
                 }
             }
+            Control::WorktreeSearch
+                if key == "down" && !picker.filtered_worktrees().is_empty() =>
+            {
+                picker.focus_control(Control::Worktrees);
+            }
+            Control::Worktrees
+                if key == "up"
+                    && picker.filtered_worktrees().first().copied()
+                        == picker.worktree_index() =>
+            {
+                picker.focus_control(Control::WorktreeSearch);
+            }
             Control::Worktrees => picker.step_worktree(forward),
             Control::Program => {
                 picker.step_choice(forward, TabProgram::ALL.len());
@@ -625,11 +732,19 @@ impl TerminalWindow {
         match picker.control {
             Control::Back => self.cancel_project_picker(window, cx),
             Control::Browse => self.browse_for_project(window, cx),
-            Control::Worktrees if picker.repeat_agent().is_some() => {
+            Control::WorktreeSearch | Control::Worktrees
+                if picker.filtered_worktrees().is_empty() => {}
+            Control::WorktreeSearch | Control::Worktrees
+                if picker.repeat_agent().is_some() =>
+            {
                 self.launch_project(window, cx);
             }
-            Control::Worktrees => {
-                picker.select_worktree(picker.worktree_index().unwrap_or(0));
+            Control::WorktreeSearch | Control::Worktrees => {
+                picker.select_worktree(
+                    picker
+                        .worktree_index()
+                        .unwrap_or_else(|| picker.filtered_worktrees()[0]),
+                );
                 picker.focus_control(Control::Program);
             }
             Control::Resize => {}
@@ -709,7 +824,10 @@ impl TerminalWindow {
         let Form::Launch { root, .. } = &picker.form else {
             return;
         };
-        if picker.finding_worktrees && picker.input.is_empty() {
+        if (picker.finding_worktrees && picker.input.is_empty())
+            || (!picker.worktree_search.query.is_empty()
+                && picker.filtered_worktrees().is_empty())
+        {
             return;
         }
         let worktree = picker
@@ -854,6 +972,7 @@ impl TerminalWindow {
                 match project_launch_directory(root, path) {
                     Ok(directory) => {
                         picker.input = directory.to_string_lossy().into_owned();
+                        picker.worktree_search = WorktreeSearch::default();
                         picker.selected_worktree = None;
                         picker.select_all = true;
                         picker.error = None;
@@ -916,7 +1035,7 @@ impl TerminalWindow {
                 div().flex_none().children(match &picker.form {
                     Form::Launch { root, .. } => Some(
                         div()
-                            .truncate()
+                            .min_w_0()
                             .text_color(rgb(colors.muted))
                             .child(root.display().to_string()),
                     ),
@@ -946,7 +1065,8 @@ impl TerminalWindow {
             .child(
                 div()
                     .flex_none()
-                    .truncate()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
                     .text_color(rgb(colors.muted))
                     .child(if picker.resize_focused() {
                         "← → Width · ↑ ↓ Height"
@@ -1003,7 +1123,9 @@ impl TerminalWindow {
             div()
                 .id("open-tab-input")
                 .flex_none()
-                .truncate()
+                // The text can be measured before the scrolling body has a width.
+                .whitespace_nowrap()
+                .overflow_hidden()
                 .rounded_md()
                 .bg(rgb(colors.background))
                 .px(px(10.))
@@ -1034,7 +1156,8 @@ impl TerminalWindow {
             picker.outline(
                 settings::key_button(cx, id, label, shortcut)
                     .max_w_full()
-                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
                     .on_click(cx.listener(move |view, _, window, cx| {
                         if let Some(picker) = &mut view.project_picker {
                             picker.focus_control(control);
@@ -1115,7 +1238,8 @@ impl TerminalWindow {
                             program.label(),
                         )
                         .max_w_full()
-                        .text_ellipsis(),
+                        .whitespace_nowrap()
+                        .overflow_hidden(),
                         program.label(),
                         "Arrow keys when focused",
                     )
@@ -1141,6 +1265,43 @@ impl TerminalWindow {
             )
     }
 
+    fn worktree_search_field(
+        picker: &ProjectPicker,
+        cx: &Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let colors = ui_colors(cx);
+        picker.outline(
+            div()
+                .id("worktree-search")
+                .bg(rgb(colors.background))
+                .rounded_md()
+                .p_2()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(if picker.worktree_search.query.is_empty() {
+                    div()
+                        .text_color(rgb(colors.muted))
+                        .child("Search worktrees")
+                } else {
+                    div()
+                        .when(
+                            picker.control == Control::WorktreeSearch
+                                && picker.worktree_search.select_all,
+                            |div| div.bg(rgb(colors.hover)),
+                        )
+                        .child(picker.worktree_search.query.clone())
+                })
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(picker) = &mut view.project_picker {
+                        picker.focus_control(Control::WorktreeSearch);
+                        cx.notify();
+                    }
+                })),
+            Control::WorktreeSearch,
+            colors.accent,
+        )
+    }
+
     fn worktree_choices(
         picker: &ProjectPicker,
         height: Pixels,
@@ -1157,18 +1318,26 @@ impl TerminalWindow {
             return div();
         }
         let focused = picker.worktree_index().unwrap_or(0);
-        div().flex().flex_col().flex_none().gap_1().child(
-            div()
-                .id("worktree-choices")
-                .flex()
-                .flex_col()
-                .gap_1()
-                .max_h(height)
-                .overflow_y_scroll()
-                .track_scroll(&picker.worktree_scroll)
-                .child(div().text_color(rgb(colors.muted)).child("Worktrees"))
-                .children(picker.worktrees.iter().enumerate().map(
-                    |(index, tree)| {
+        let matches = picker.filtered_worktrees();
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .child(div().text_color(rgb(colors.muted)).child("Worktrees"))
+            .child(Self::worktree_search_field(picker, cx))
+            .when(matches.is_empty(), |div| div.child("No matching worktrees"))
+            .child(
+                div()
+                    .id("worktree-choices")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_h(height)
+                    .overflow_y_scroll()
+                    .track_scroll(&picker.worktree_scroll)
+                    .children(matches.into_iter().map(|index| {
+                        let tree = &picker.worktrees[index];
                         let folder = picker.worktree_folder(tree);
                         let selected = picker.selected_worktree == Some(index)
                             || (picker.selected_worktree.is_none()
@@ -1182,7 +1351,7 @@ impl TerminalWindow {
                             settings::button(
                                 cx,
                                 ("project-worktree", index),
-                                div().truncate().child(name),
+                                div().min_w_0().child(name),
                             ),
                             "Select worktree",
                             "Enter when focused",
@@ -1192,7 +1361,7 @@ impl TerminalWindow {
                             tree.branch.as_ref().filter(|_| show_details).map(
                                 |branch| {
                                     div()
-                                        .truncate()
+                                        .min_w_0()
                                         .text_color(rgb(colors.muted))
                                         .child(branch.clone())
                                 },
@@ -1214,9 +1383,8 @@ impl TerminalWindow {
                         } else {
                             button.border_1().border_color(rgba(0))
                         }
-                    },
-                )),
-        )
+                    })),
+            )
     }
 
     fn project_choices(
@@ -1276,7 +1444,6 @@ impl TerminalWindow {
                                         .child(
                                             div()
                                                 .min_w_0()
-                                                .truncate()
                                                 .child(name.into_owned()),
                                         ),
                                 ),
@@ -1298,7 +1465,7 @@ impl TerminalWindow {
                             .children(path.filter(|_| show_details).map(
                                 |path| {
                                     div()
-                                        .truncate()
+                                        .min_w_0()
                                         .text_color(rgb(colors.muted))
                                         .child(
                                             path.to_string_lossy().into_owned(),

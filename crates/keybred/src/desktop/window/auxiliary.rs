@@ -46,6 +46,16 @@ impl Auxiliary {
         }
     }
 
+    pub(super) fn replace_agent_view(
+        &self,
+        terminal: Entity<TerminalView>,
+        cx: &mut App,
+    ) {
+        if let Some(transcript) = &self.transcript {
+            transcript.replace_terminal(terminal, cx);
+        }
+    }
+
     pub(super) fn snapshot(&self, cx: &App) -> AuxiliaryState {
         AuxiliaryState {
             axis: self.axis,

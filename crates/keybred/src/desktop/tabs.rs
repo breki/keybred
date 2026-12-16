@@ -64,6 +64,11 @@ impl<T> Tabs<T> {
         true
     }
 
+    pub(super) fn get_mut(&mut self, id: usize) -> Option<&mut T> {
+        let index = self.index(id)?;
+        Some(&mut self.entries[index].1)
+    }
+
     pub(super) fn remove(&mut self, id: usize) -> bool {
         let Some(index) = self.index(id) else {
             return false;

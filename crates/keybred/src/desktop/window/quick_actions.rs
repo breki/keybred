@@ -89,7 +89,9 @@ impl TerminalWindow {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
             }),
-            Action::Transcript | Action::AuxiliaryShell => {
+            Action::Transcript
+            | Action::AuxiliaryShell
+            | Action::RestartAgent => {
                 active.and_then(Tab::agent_program).is_some()
             }
             Action::FocusAuxiliary
@@ -161,6 +163,7 @@ impl TerminalWindow {
             Action::QuickActions => self.open_quick_actions(window, cx),
             Action::NewTerminal => self.open_project_picker(window, cx),
             Action::NewAgentSession => self.open_another_agent(window, cx),
+            Action::RestartAgent => self.restart_agent(window, cx),
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
             Action::NextTerminal | Action::PreviousTerminal => {

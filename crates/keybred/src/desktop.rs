@@ -522,15 +522,16 @@ impl TerminalView {
                                     view.status = Some(error);
                                 }
                                 Output::Closed => {
-                                    if view.session.restored_agent() {
+                                    if view.session.agent_program().is_some() {
                                         if let Some(activity) = &mut view.activity {
                                             activity.reset();
                                         }
                                         cx.emit(TerminalEvent::ActivityChanged);
-                                        view.status = Some(
-                                            "The agent exited. Review its output or close this tab."
-                                                .into(),
-                                        );
+                                        let action = actions::Action::RestartAgent;
+                                        view.status = Some(format!(
+                                            "The agent exited. Use {} ({}) to restart it.",
+                                            action.title(), action.shortcut(),
+                                        ));
                                         cx.notify();
                                     } else {
                                         cx.emit(TerminalEvent::Closed);

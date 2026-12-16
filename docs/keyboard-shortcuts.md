@@ -14,6 +14,7 @@ actions and does not reserve unrelated terminal keys.
 | Toggle the live transcript | Ctrl+Alt+2 | |
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
+| Restart the active agent | Ctrl+Alt+Shift+E | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
 | Switch to previous open terminal | Ctrl+Alt+, | |
