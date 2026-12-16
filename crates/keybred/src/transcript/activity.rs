@@ -7,6 +7,7 @@ mod execution;
 
 const PREVIEW_BYTES: usize = 8 * 1024;
 const PREVIEW_LINES: usize = 80;
+const RUNNING_STATUS: &str = "Running";
 
 pub(crate) enum ToolEvent {
     Call {
@@ -34,6 +35,12 @@ pub(crate) struct ToolResult {
     pub(crate) wall_time: Option<f64>,
     pub(crate) raw_json: Option<String>,
     pub(crate) edit_patch: Option<String>,
+}
+
+impl ToolResult {
+    pub(crate) fn is_running(&self) -> bool {
+        self.status.as_deref() == Some(RUNNING_STATUS)
+    }
 }
 
 impl ToolEvent {

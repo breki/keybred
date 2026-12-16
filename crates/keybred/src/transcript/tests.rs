@@ -644,6 +644,26 @@ fn codex_write_stdin_uses_terminal_interaction_title() {
 }
 
 #[test]
+fn codex_run_command_keeps_an_open_process_running() {
+    let response = json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","call_id":"shell_1",
+        "output":[{"type":"input_text","text":concat!(
+            "Script completed\nWall time 3.6 seconds\nOutput:\n\n",
+            r#"{"chunk_id":"test","wall_time_seconds":1.001,"session_id":42,"original_token_count":0,"exit_code":0,"output":""}"#
+        )}]
+    }});
+    let message = message(TabProgram::Codex, &response).unwrap();
+    assert!(matches!(
+        message.blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if !result.failed && result.output.is_empty()
+                && result.status.as_deref() == Some("Running")
+                && result.wall_time == Some(3.6)
+                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("session_id"))
+    ));
+}
+
+#[test]
 fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
     let call = json!({"type":"response_item","payload":{
         "type":"custom_tool_call","call_id":"poll","name":"exec",
@@ -663,7 +683,7 @@ fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
     let result = json!({"type":"response_item","payload":{
         "type":"custom_tool_call_output","call_id":"poll",
         "output":[
-            {"type":"input_text","text":"Script completed\nWall time: 0.0 seconds\nOutput:\n"},
+            {"type":"input_text","text":"Script completed\nWall time 0.6 seconds\nOutput:\n"},
             {"type":"input_text","text":shell.to_string()}
         ]
     }});
@@ -673,6 +693,7 @@ fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
         Some(ToolEvent::Result { result, .. })
             if !result.failed && result.output == stdout
                 && result.status.as_deref() == Some("Succeeded")
+                && result.wall_time == Some(0.6)
                 && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
     ));
 }

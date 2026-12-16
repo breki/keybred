@@ -146,8 +146,12 @@ transcript focused, press F or click **Follow** to resume and clear the
 selection. The transcript starts with the latest 200 blocks. Click
 **Load older** or press Shift+Page Up to pause following and reveal up
 to 200 earlier blocks without moving your reading position. Resuming
-**Follow** returns to the latest 200. Each block with a timestamp shows
-the recorded time in your system time zone, with its UTC offset.
+**Follow** returns to the latest 200. Transcript balloons show recorded
+timestamps at the bottom in local time. Messages from today show the
+time alone. Other days show the date and time. Consecutive balloons
+recorded in the same whole second share one visible timestamp. User
+messages, agent replies, and tool activity use distinct backgrounds in
+both themes.
 
 Use Up and Down to select a block, Shift+Up or Shift+Down to extend,
 and Ctrl+A to select the whole transcript. Ctrl+Shift+C copies the
@@ -159,8 +163,9 @@ Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see its details. Run tools
 shows readable results with the exit status and wall time when available.
 **Terminal interaction** shows output retrieved from a running command or
-the result of sending it input. Wall time is the duration recorded for
-the tool, such as a wait for terminal output.
+the result of sending it input. Wall time shows the recorded call
+duration. A call that starts or checks a background command can return
+while that command is still running.
 
 Claude Code Edit cards show the project-relative path when available and
 a diff. Bash cards show the command description when recorded and the
@@ -175,8 +180,8 @@ previews.
 
 The activity comes from the current session's log.
 Agent messages and activity appear in left-aligned bubbles. Your messages
-appear in right-aligned bubbles. Command rows show the command and recorded
-exit code when available.
+appear in right-aligned bubbles. Command rows show the command and readable
+status. **Raw JSON** includes the numeric exit code when recorded.
 
 The view shows messages as the agent writes them to disk. It renders
 Markdown and embedded PNG, JPEG, and WebP images. On Unix, relative image

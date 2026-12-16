@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
+use super::RUNNING_STATUS;
+
 pub(super) fn command(name: &str, input: &Value) -> Option<String> {
     let field = match name {
         "Bash" => "command",
@@ -80,7 +82,10 @@ pub(super) fn output(text: &str) -> Option<Output> {
     if !running && heading != "Script completed" {
         return None;
     }
-    let (elapsed, rest) = rest.strip_prefix("Wall time: ")?.split_once('\n')?;
+    let (timing, rest) = rest.split_once('\n')?;
+    let elapsed = timing
+        .strip_prefix("Wall time: ")
+        .or_else(|| timing.strip_prefix("Wall time "))?;
     let body = rest.strip_prefix("Output:\n")?.trim_start_matches('\n');
     let mut output = Output {
         text: String::new(),
@@ -113,7 +118,7 @@ pub(super) fn output(text: &str) -> Option<Output> {
         }
     }
     if running && !output.failed {
-        output.status = Some("Running".into());
+        output.status = Some(RUNNING_STATUS.into());
     }
     output.text = formatted;
     Some(output)
@@ -172,7 +177,11 @@ fn read_shell(
     if value["chunk_id"].is_string()
         && let Some(text) = value["output"].as_str()
     {
-        let exit = value["exit_code"].as_i64();
+        let has_session = value["session_id"].is_number();
+        // A live session can report zero before the process has exited.
+        let exit = value["exit_code"]
+            .as_i64()
+            .filter(|&code| code != 0 || !has_session);
         output.wall_time = output.wall_time.or_else(|| {
             value["wall_time_seconds"]
                 .as_f64()
@@ -181,9 +190,7 @@ fn read_shell(
         let (status, failed) = match exit {
             Some(0) => ("Succeeded".into(), false),
             Some(code) => (format!("Failed · exit {code}"), true),
-            None if value["session_id"].is_number() => {
-                ("Running".into(), false)
-            }
+            None if has_session => (RUNNING_STATUS.into(), false),
             None => ("Result".into(), false),
         };
         if show_caption {

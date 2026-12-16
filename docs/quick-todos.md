@@ -28,7 +28,7 @@
 - [x] Initially render only the most recent blocks in a transcript. Offer
   a keyboard-accessible way to load older blocks in batches and keep
   the current reading position.
-- [x] Show the recorded timestamp on each transcript block.
+- [x] Show recorded timestamps in the transcript.
 - [x] Format **Run tools** output for reading by highlighting results and
   errors and making raw JSON available on demand. Show the recorded wall
   time as a property of the activity block.
@@ -89,10 +89,13 @@
   Label unavailable values.
 - [ ] Replace the agent activity icons after reviewing six options each
   for Working, Response ready, and Needs input at toolbar size.
-- [ ] Move transcript timestamps to the bottom of each balloon. Show
+- [x] Move transcript timestamps to the bottom of each balloon. Show
   local time without a timezone label or offset. Include the date only
   when the message falls on a different local day.
-- [ ] Use different background colors for transcript balloons based on
+- [x] Show the timestamp once for consecutive transcript messages in
+  the same second. Round each recorded timestamp down to a whole second
+  before comparing.
+- [x] Use different background colors for transcript balloons based on
   message type, with readable text in both themes.
 
 [Claude Code's status line data]: https://code.claude.com/docs/en/statusline

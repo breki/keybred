@@ -117,6 +117,9 @@ and this project adheres to
   Separate Git, terminal, and system status items with thin dividers.
 - Improve the contrast of agent session pane tabs and use Ctrl+Alt+1 for Shell
   and Ctrl+Alt+2 for Transcript.
+- Show local timestamps at the bottom of transcript balloons. Keep the date for
+  other days, collapse repeated timestamps in the same second, and distinguish
+  user, agent, and activity backgrounds.
 
 ### Fixed
 
@@ -137,6 +140,9 @@ and this project adheres to
   keep the quit dialog buttons inside the dialog.
 - Keep the last sampled Git status visible when returning to an open terminal
   while the status bar refreshes it in the background.
+- Decode Codex command replies with or without a colon after Wall time. Show
+  running commands with no output yet and show completed terminal output without
+  the JSON wrapper.
 
 ### Removed
 

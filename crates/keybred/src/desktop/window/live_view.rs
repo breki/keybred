@@ -13,7 +13,7 @@ use gpui::{
     ParentElement, Render, StatefulInteractiveElement, StrikethroughStyle,
     Styled, StyledText, WeakEntity, Window, div, img, list, px, relative, rgb,
 };
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use crate::session::TabProgram;
 use crate::transcript::{
@@ -26,25 +26,36 @@ use crate::desktop::{TerminalView, UiColors, ui_colors};
 
 const HISTORY_PAGE_SIZE: usize = 200;
 
-fn timestamp_label(time: Timestamp, zone: &TimeZone) -> gpui::SharedString {
-    time.to_zoned_datetime(zone.clone())
-        .strftime("%Y-%m-%d %H:%M:%S %:z")
-        .to_string()
-        .into()
+struct TranscriptClock {
+    zone: TimeZone,
+    today: Date,
+}
+
+impl TranscriptClock {
+    fn label(&self, time: Timestamp) -> gpui::SharedString {
+        let local = time.to_zoned_datetime(self.zone.clone());
+        let format = if local.date() == self.today {
+            "%H:%M:%S"
+        } else {
+            "%Y-%m-%d %H:%M:%S"
+        };
+        local.strftime(format).to_string().into()
+    }
 }
 
 #[test]
-fn timestamps_use_the_offset_at_the_recorded_instant() {
-    let zone = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
-    let label = |date: &str| timestamp_label(date.parse().unwrap(), &zone);
+fn timestamps_use_local_day_and_historical_offset_without_displaying_the_zone()
+{
+    let clock = TranscriptClock {
+        zone: TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap(),
+        today: "2026-07-01".parse().unwrap(),
+    };
+    let label = |date: &str| clock.label(date.parse().unwrap());
     assert_eq!(
         label("2026-01-02T03:04:05Z").as_str(),
-        "2026-01-01 22:04:05 -05:00",
+        "2026-01-01 22:04:05",
     );
-    assert_eq!(
-        label("2026-07-02T03:04:05Z").as_str(),
-        "2026-07-01 23:04:05 -04:00",
-    );
+    assert_eq!(label("2026-07-02T03:04:05Z").as_str(), "23:04:05",);
 }
 
 fn prepend_rows(list: &ListState, count: usize) {
@@ -103,9 +114,87 @@ struct Row {
     role: Role,
     message: usize,
     first: bool,
-    timestamp: Option<gpui::SharedString>,
+    timestamp: Option<Timestamp>,
     block: Block,
     activity: Option<Box<Activity>>,
+}
+
+fn ends_balloon(rows: &[Row], index: usize) -> bool {
+    rows.get(index + 1)
+        .is_none_or(|next| next.message != rows[index].message)
+}
+
+fn balloon_timestamp(
+    rows: &[Row],
+    index: usize,
+    history_start: usize,
+) -> Option<Timestamp> {
+    let row = &rows[index];
+    let time = row.timestamp?;
+    if !ends_balloon(rows, index) {
+        return None;
+    }
+    let first =
+        rows[..index].partition_point(|row| row.message < rows[index].message);
+    let previous = first
+        .checked_sub(1)
+        .filter(|&previous| previous >= history_start)
+        .and_then(|previous| rows[previous].timestamp);
+    let second = |time: Timestamp| {
+        time.as_second() - i64::from(time.subsec_nanosecond() < 0)
+    };
+    (previous.map(second) != Some(second(time))).then_some(time)
+}
+
+fn balloon_background(role: Role, activity: bool, colors: UiColors) -> u32 {
+    match (role, activity) {
+        (_, true) => {
+            crate::terminal::mix_color(colors.raised, colors.attention, 14)
+        }
+        (Role::User, false) => colors.selected,
+        (Role::Assistant, false) => colors.raised,
+    }
+}
+
+#[test]
+fn balloon_timestamps_use_only_the_last_block_and_skip_matching_seconds() {
+    let rows = [
+        (0, "2026-07-01T22:04:05.001Z"),
+        (0, "2026-07-01T22:04:05.001Z"),
+        (1, "2026-07-01T22:04:05.999Z"),
+        (2, "2026-07-01T22:04:06Z"),
+        (3, "1969-12-31T23:59:59.999Z"),
+        (4, "1970-01-01T00:00:00.001Z"),
+    ]
+    .map(|(message, time)| Row {
+        role: Role::Assistant,
+        message,
+        first: true,
+        timestamp: Some(time.parse().unwrap()),
+        block: Block::default(),
+        activity: None,
+    });
+    assert_eq!(balloon_timestamp(&rows, 0, 0), None);
+    assert_eq!(balloon_timestamp(&rows, 1, 0), rows[1].timestamp);
+    assert_eq!(balloon_timestamp(&rows, 2, 0), None);
+    assert_eq!(balloon_timestamp(&rows, 2, 2), rows[2].timestamp);
+    assert_eq!(balloon_timestamp(&rows, 3, 0), rows[3].timestamp);
+    assert_eq!(balloon_timestamp(&rows, 4, 0), rows[4].timestamp);
+    assert_eq!(balloon_timestamp(&rows, 5, 0), rows[5].timestamp);
+}
+
+#[test]
+fn balloon_types_have_distinct_colors_in_both_themes() {
+    use crate::preferences::ThemePreference;
+    for theme in [ThemePreference::Light, ThemePreference::Dark] {
+        let colors = UiColors::resolve(theme, gpui::WindowAppearance::Dark);
+        let user = balloon_background(Role::User, false, colors);
+        let agent = balloon_background(Role::Assistant, false, colors);
+        let tool = balloon_background(Role::Assistant, true, colors);
+        assert_ne!(user, agent);
+        assert_ne!(agent, tool);
+        assert_ne!(user, tool);
+    }
 }
 
 #[derive(Default)]
@@ -235,8 +324,14 @@ impl Activity {
         .filter(|(_, text)| self.expanded && !text.is_empty())
     }
 
-    fn render(&self, colors: UiColors, monospace: &Font) -> Div {
+    fn render(
+        &self,
+        colors: UiColors,
+        background: u32,
+        monospace: &Font,
+    ) -> Div {
         let marker = if self.expanded { "▾" } else { "▸" };
+        let muted = crate::terminal::readable_text(colors.muted, background);
         div()
             .flex()
             .flex_col()
@@ -263,18 +358,20 @@ impl Activity {
                                     .as_ref()
                                     .is_some_and(|result| result.failed)
                                 {
-                                    colors.error
+                                    crate::terminal::readable_text(
+                                        colors.error,
+                                        background,
+                                    )
                                 } else {
-                                    colors.muted
+                                    muted
                                 },
                             ))
                             .child(self.status().to_owned()),
                     ),
             )
             .children(
-                self.wall_time().map(|time| {
-                    div().text_color(rgb(colors.muted)).child(time)
-                }),
+                self.wall_time()
+                    .map(|time| div().text_color(rgb(muted)).child(time)),
             )
             .when(!self.expanded, |div| {
                 div.children(self.command.as_deref().map(|command| {
@@ -286,19 +383,58 @@ impl Activity {
             .children(self.details().map(|(label, text)| {
                 div()
                     .min_w_0()
-                    .child(div().text_color(rgb(colors.muted)).child(label))
+                    .child(div().text_color(rgb(muted)).child(label))
                     .child(div().font(monospace.clone()).child(text.to_owned()))
             }))
-            .when(self.expanded && self.details().next().is_none(), |div| {
-                div.child(gpui::div().text_color(rgb(colors.muted)).child(
-                    if self.has_raw_details() {
-                        "No output"
-                    } else {
-                        "No details recorded"
-                    },
-                ))
-            })
+            .children(
+                self.output_placeholder()
+                    .map(|message| div().text_color(rgb(muted)).child(message)),
+            )
     }
+
+    fn output_placeholder(&self) -> Option<&'static str> {
+        if !self.expanded {
+            return None;
+        }
+        if !self.raw
+            && self.result.as_ref().is_some_and(|result| {
+                result.is_running() && result.output.is_empty()
+            })
+        {
+            return Some("No output yet");
+        }
+        self.details().next().is_none().then(|| {
+            if self.has_raw_details() {
+                "No output"
+            } else {
+                "No details recorded"
+            }
+        })
+    }
+}
+
+#[test]
+fn running_command_shows_no_output_yet_below_its_command() {
+    let mut activity = Activity {
+        command: Some("git status".into()),
+        expanded: true,
+        result: Some(ToolResult {
+            output: String::new(),
+            failed: false,
+            status: Some("Running".into()),
+            wall_time: None,
+            raw_json: Some("{}".into()),
+            edit_patch: None,
+        }),
+        ..Activity::default()
+    };
+    assert_eq!(activity.details().next(), Some(("Command", "git status")));
+    assert_eq!(activity.output_placeholder(), Some("No output yet"));
+    activity.raw = true;
+    assert_eq!(activity.output_placeholder(), None);
+    activity.raw = false;
+    activity.result.as_mut().unwrap().output = "First output".into();
+    assert_eq!(activity.output_placeholder(), None);
 }
 
 #[test]
@@ -441,6 +577,7 @@ struct TranscriptPanel {
     history_start: Option<usize>,
     following: bool,
     status: Status,
+    clock: Option<TranscriptClock>,
     generation: u64,
     _watch: gpui::Task<()>,
 }
@@ -528,6 +665,7 @@ impl TranscriptPanel {
             history_start: None,
             following: true,
             status: Status::default(),
+            clock: None,
             generation: 0,
             _watch: watch,
         }
@@ -539,15 +677,26 @@ impl TranscriptPanel {
         zone: &TimeZone,
         cx: &mut Context<Self>,
     ) {
+        let today = Timestamp::now().to_zoned_datetime(zone.clone()).date();
+        let day_changed =
+            self.clock.as_ref().is_none_or(|clock| clock.today != today);
         let catching_up = self.history_start.is_none();
         if !update.reset
             && update.messages.is_empty()
             && self.status == update.status
+            && !day_changed
             && !(catching_up
                 && !update.more
                 && update.status == Status::Following)
         {
             return;
+        }
+        if day_changed {
+            self.clock = Some(TranscriptClock {
+                zone: zone.clone(),
+                today,
+            });
+            self.remeasure_rows(0..self.list.item_count());
         }
         if update.reset {
             self.generation = self.generation.wrapping_add(1);
@@ -560,9 +709,8 @@ impl TranscriptPanel {
             self.history_start = None;
         }
         self.status = update.status;
+        let previous_last = self.rows.len().checked_sub(1);
         for message in update.messages {
-            let timestamp =
-                message.timestamp.map(|time| timestamp_label(time, zone));
             let mut continuation = message.key.is_some()
                 && message.key == self.last_message_key
                 && self.rows.last().is_some_and(|row| {
@@ -570,7 +718,7 @@ impl TranscriptPanel {
                 });
             for mut block in message.blocks {
                 if let Some(event) = block.activity.take() {
-                    if self.apply_activity(*event, timestamp.clone()) {
+                    if self.apply_activity(*event, message.timestamp) {
                         self.last_message_key = None;
                         continuation = false;
                     }
@@ -580,17 +728,28 @@ impl TranscriptPanel {
                     .rows
                     .last()
                     .map_or(0, |row| row.message + usize::from(!continuation));
+                let timestamp = self
+                    .rows
+                    .last()
+                    .filter(|_| continuation)
+                    .and_then(|row| row.timestamp)
+                    .or(message.timestamp);
                 self.rows.push(Row {
                     role: message.role,
                     message: index,
                     first: !continuation,
-                    timestamp: timestamp.clone(),
+                    timestamp,
                     block,
                     activity: None,
                 });
                 self.last_message_key.clone_from(&message.key);
                 continuation = true;
             }
+        }
+        if let Some(index) = previous_last
+            && !ends_balloon(&self.rows, index)
+        {
+            self.remeasure_row(index);
         }
         if self.history_start.is_none()
             && !update.more
@@ -610,7 +769,7 @@ impl TranscriptPanel {
     fn apply_activity(
         &mut self,
         event: ToolEvent,
-        timestamp: Option<gpui::SharedString>,
+        timestamp: Option<Timestamp>,
     ) -> bool {
         let (id, activity) = match event {
             ToolEvent::Call {
@@ -644,7 +803,7 @@ impl TranscriptPanel {
                         .as_mut()
                         .expect("tool call index points to an activity row");
                     activity.attach_result(result, self.program);
-                    self.remeasure_activity(index);
+                    self.remeasure_row(index);
                     return false;
                 }
                 let mut activity = Activity {
@@ -670,13 +829,25 @@ impl TranscriptPanel {
         true
     }
 
-    fn remeasure_activity(&self, index: usize) {
-        let Some(index) = self.visible_index(index) else {
+    fn remeasure_row(&self, index: usize) {
+        if let Some(index) = self.visible_index(index) {
+            self.remeasure_rows(index..index + 1);
+        }
+    }
+
+    fn remeasure_rows(&self, range: std::ops::Range<usize>) {
+        if range.is_empty() {
             return;
-        };
+        }
         let scroll = self.list.logical_scroll_top();
-        self.list.splice(index..index + 1, 1);
+        let count = range.len();
+        self.list.splice(range, count);
         self.list.scroll_to(scroll);
+    }
+
+    fn balloon_end(&self, index: usize) -> Option<usize> {
+        let message = self.rows.get(index)?.message;
+        Some(self.rows.partition_point(|row| row.message <= message) - 1)
     }
 
     fn visible_index(&self, index: usize) -> Option<usize> {
@@ -706,6 +877,11 @@ impl TranscriptPanel {
         }
         self.history_start = Some(recent);
         self.append_visible_rows();
+        if remove > 0
+            && let Some(index) = self.balloon_end(recent)
+        {
+            self.remeasure_row(index);
+        }
         self.scroll_to_latest();
     }
 
@@ -715,6 +891,9 @@ impl TranscriptPanel {
             self.following = false;
             self.history_start = Some(next);
             prepend_rows(&self.list, start - next);
+            if let Some(index) = self.balloon_end(start) {
+                self.remeasure_row(index);
+            }
         }
     }
 
@@ -724,7 +903,7 @@ impl TranscriptPanel {
         {
             self.following = false;
             activity.expanded = !activity.expanded;
-            self.remeasure_activity(index);
+            self.remeasure_row(index);
             self.list.scroll_to(ListOffset {
                 item_ix: visible,
                 offset_in_item: px(0.),
@@ -740,7 +919,7 @@ impl TranscriptPanel {
             self.following = false;
             activity.expanded = true;
             activity.raw = !activity.raw;
-            self.remeasure_activity(index);
+            self.remeasure_row(index);
         }
     }
 
@@ -945,14 +1124,12 @@ impl TranscriptPanel {
         let cache = self.terminal.read(cx).paint_cache.borrow();
         let monospace = &cache.appearance.font;
         let user = row.role == Role::User && row.activity.is_none();
-        let background = if user { colors.selected } else { colors.raised };
+        let background =
+            balloon_background(row.role, row.activity.is_some(), colors);
         let starts_bubble = row.first
             || row.activity.is_some()
             || self.history_start == Some(index);
-        let ends_bubble = self
-            .rows
-            .get(index + 1)
-            .is_none_or(|next| next.message != row.message);
+        let ends_bubble = ends_balloon(&self.rows, index);
         let selected = self
             .selection
             .is_some_and(|sel| sel.range().contains(&index));
@@ -960,6 +1137,14 @@ impl TranscriptPanel {
         let raw_panel = panel.clone();
         let timestamp_color =
             crate::terminal::readable_text(colors.muted, background);
+        let timestamp = self.clock.as_ref().and_then(|clock| {
+            balloon_timestamp(
+                &self.rows,
+                index,
+                self.history_start.unwrap_or_default(),
+            )
+            .map(|time| clock.label(time))
+        });
         div()
             .id(("transcript-row", index))
             .on_click(move |event, _, cx| {
@@ -985,6 +1170,10 @@ impl TranscriptPanel {
                     .px_2()
                     .py_1()
                     .bg(rgb(background))
+                    .text_color(rgb(crate::terminal::readable_text(
+                        colors.foreground,
+                        background,
+                    )))
                     .border_l_2()
                     .border_color(rgb(if selected {
                         colors.accent
@@ -993,27 +1182,23 @@ impl TranscriptPanel {
                     }))
                     .when(starts_bubble, Styled::rounded_t_lg)
                     .when(ends_bubble, Styled::rounded_b_lg)
-                    .child(
-                        div()
-                            .text_right()
-                            .text_color(rgb(timestamp_color))
-                            .child(
-                                row.timestamp.clone().unwrap_or_else(|| {
-                                    "Time unavailable".into()
-                                }),
-                            ),
-                    )
                     .child(row.activity.as_ref().map_or_else(
                         || {
                             render_block(
                                 &row.block, colors, background, monospace,
                             )
                         },
-                        |activity| activity.render(colors, monospace),
+                        |activity| {
+                            activity.render(colors, background, monospace)
+                        },
                     ))
-                    .children(
-                        self.raw_output_button(row, index, raw_panel, cx),
-                    ),
+                    .children(self.raw_output_button(row, index, raw_panel, cx))
+                    .children(timestamp.map(|label| {
+                        div()
+                            .text_right()
+                            .text_color(rgb(timestamp_color))
+                            .child(label)
+                    })),
             )
     }
     fn raw_output_button(
