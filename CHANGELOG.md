@@ -77,6 +77,8 @@ and this project adheres to
   Terminals opens in a larger dialog by default.
 - Search worktrees by branch or directory and restart Claude Code or Codex in
   its existing terminal, resuming when the session ID is available.
+- Show the active agent model, context usage, and recorded quota and reset times
+  in the status bar when available.
 
 ### Changed
 
@@ -99,7 +101,7 @@ and this project adheres to
   pane.
 - Keep live transcripts cached while their terminals are open, load older blocks
   in batches, and display recorded timestamps. Show readable tool results with
-  wall time and a raw JSON view when available.
+  wall time when available.
 - Use the configured app font size across the title bar, status bar, dialogs,
   and transcript labels. Add consistent icons to Settings, layout, and related
   actions alongside labels and shortcut tooltips.
@@ -107,11 +109,10 @@ and this project adheres to
   throughout project selection and terminal launch. Resize the dialog with the
   keyboard or by dragging the resize handle.
 - Show live transcript timestamps in local time. Present terminal tool output as
-  readable text with status and recorded wall time, and make the tool input and
-  raw JSON available on demand.
+  readable text with status and recorded wall time.
 - Show Claude Code Edit cards with file paths and compact diffs, and Bash cards
-  with descriptions, commands, and readable output. Keep raw tool details
-  available on demand and right-align transcript timestamps.
+  with descriptions, commands, and readable output. Right-align transcript
+  timestamps.
 - Use Ctrl+Alt+L to focus Projects, Ctrl+Alt+R to start resizing the sidebar,
   and Ctrl+Alt+Shift+L for pane layouts. Keep confirmation buttons inside Quit
   and Remove Project dialogs.
@@ -124,6 +125,11 @@ and this project adheres to
   user, agent, and activity backgrounds.
 - Use a smaller font for live transcript timestamps that scales with the
   interface font.
+- Use Ctrl+Shift+J to switch focus between an agent and its visible auxiliary
+  pane.
+- Distinguish transcript activity types and selected balloons with color, put
+  wall time in the footer, and show formatted activity details without raw JSON
+  controls.
 
 ### Fixed
 

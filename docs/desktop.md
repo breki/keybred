@@ -64,7 +64,7 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Shift+A | Search and run a Keybred action |
 | Ctrl+Alt+1 | Toggle the active agent session’s shell pane |
 | Ctrl+Alt+2 | Toggle the active agent session’s transcript pane |
-| Ctrl+Alt+F | Switch focus between the agent and its visible auxiliary pane |
+| Ctrl+Shift+J | Switch focus between the agent and its visible auxiliary pane |
 | Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
 | Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
 | Ctrl+Alt+S | Open terminal settings |
@@ -156,9 +156,11 @@ both themes.
 
 Use Up and Down to select a block, Shift+Up or Shift+Down to extend,
 and Ctrl+A to select the whole transcript. Ctrl+Shift+C copies the
-selected blocks. Ctrl+Shift+M copies whole messages that intersect the
-selection, including speaker names. Both copy plain text with labels for
-images. Escape or Tab returns to the terminal.
+selected blocks. The accent border marks those blocks, and the lighter
+background highlights the containing balloon. Ctrl+Shift+M copies
+whole messages that intersect the selection, including speaker names.
+Both copy plain text with labels for images. Escape or Tab returns to
+the terminal.
 
 Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see its details. Run tools
@@ -172,17 +174,16 @@ Claude Code Edit cards show the project-relative path when available and
 a diff. Bash cards show the command description when recorded and the
 command itself.
 
-Press R on the selected activity to inspect the recorded tool input and
-result. When expanded, supported rows show a **Raw details** button for
-Claude Code Edit and Bash or **Raw JSON** for decoded JSON output. Press
-R again or select **Readable output** to switch back. Copy includes the
+Expand an activity to read its formatted details. Copy includes the
 displayed details while the row is expanded. Long details are shown as
 previews.
 
 The activity comes from the current session's log.
 Agent messages and activity appear in left-aligned bubbles. Your messages
-appear in right-aligned bubbles. Command rows show the command and readable
-status. **Raw JSON** includes the numeric exit code when recorded.
+appear in right-aligned bubbles. Activity backgrounds distinguish run
+commands, tool batches, terminal interactions, and edits. Selecting a
+balloon lightens its background. Recorded wall time appears in the footer
+before the timestamp, separated by `|` when both are shown.
 
 The view shows messages as the agent writes them to disk. It renders
 Markdown and embedded PNG, JPEG, and WebP images. On Unix, relative image
@@ -397,6 +398,30 @@ toward these numbers. It shows system-wide CPU and RAM usage and the
 percentage used on the filesystem containing the terminal’s directory.
 On Linux it follows the terminal process’s working directory. On Windows
 and macOS it uses the directory where the tab started.
+
+For the active Codex terminal, the bar shows the last recorded model,
+context usage, and account quota windows with local reset times when
+available. Keybred reads these fields from the session's local log.
+For Claude Code, Keybred can read the last reported model from the
+conversation. To show context and quota too, pipe Claude's status-line
+data through Keybred before your existing status-line command. In
+Claude Code's settings JSON, prepend the helper to `statusLine.command`.
+For example, for an existing `~/.claude/statusline.sh` command:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "keybred --capture-agent-status | ~/.claude/statusline.sh"
+  }
+}
+```
+
+Use the full path to your Keybred executable if it is outside Claude's
+PATH. The helper forwards the status-line input and stores the metrics
+for the agent tab that received them. Outside Keybred it forwards the
+input as usual. A dash means no value was available. Quota values
+reflect the last report and expire when their reset time passes.
 
 ## Development and evidence
 

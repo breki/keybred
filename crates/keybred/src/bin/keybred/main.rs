@@ -11,6 +11,9 @@ struct Cli {
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args_os().skip(1);
     match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("--capture-agent-status") => {
+            return Ok(keybred::capture_agent_status()?);
+        }
         Some("--record-agent-session") => {
             return Ok(keybred::record_agent_session()?);
         }

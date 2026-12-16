@@ -6,12 +6,17 @@ document any difference. Keybred commands need to coexist with the shell
 and interactive programs, so an IDE binding is a reference for equivalent
 actions and does not reserve unrelated terminal keys.
 
+Choose shortcuts that are comfortable for ten-finger touch typing.
+Prefer chords users can press without looking at the keyboard or
+moving their hands far from the home row.
+
 | Keybred action | Shortcut | PyCharm action |
 |---|---|---|
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
 | Toggle the agent session shell | Ctrl+Alt+1 | ActivateTerminalToolWindow |
 | Toggle the live transcript | Ctrl+Alt+2 | |
+| Switch focus between the agent and its visible auxiliary pane | Ctrl+Shift+J | |
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Restart the active agent | Ctrl+Alt+Shift+E | |

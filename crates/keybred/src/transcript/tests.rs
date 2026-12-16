@@ -534,7 +534,6 @@ fn claude_edit_keeps_recorded_hunks() {
         Some(ToolEvent::Result { result, .. })
             if result.edit_patch.as_deref()
                 == Some(" context\n-old\n+new\n…\n+added elsewhere")
-                && result.raw_json.as_deref().is_some_and(|raw| raw.starts_with("[{"))
     ));
 }
 
@@ -626,7 +625,6 @@ fn codex_exec_formats_command_and_unwraps_shell_output() {
             if result.failed && result.output == "check failed\n"
                 && result.status.as_deref() == Some("Failed · exit 2")
                 && result.wall_time == Some(0.3)
-                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
     ));
 }
 
@@ -659,12 +657,11 @@ fn codex_run_command_keeps_an_open_process_running() {
             if !result.failed && result.output.is_empty()
                 && result.status.as_deref() == Some("Running")
                 && result.wall_time == Some(3.6)
-                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("session_id"))
     ));
 }
 
 #[test]
-fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
+fn codex_terminal_poll_shows_stdout_without_json_wrapper() {
     let call = json!({"type":"response_item","payload":{
         "type":"custom_tool_call","call_id":"poll","name":"exec",
         "input":r#"text(await tools.write_stdin({session_id:123,chars:"",yield_time_ms:1000}))"#
@@ -694,7 +691,6 @@ fn codex_terminal_poll_shows_stdout_and_keeps_raw_json() {
             if !result.failed && result.output == stdout
                 && result.status.as_deref() == Some("Succeeded")
                 && result.wall_time == Some(0.6)
-                && result.raw_json.as_deref().is_some_and(|raw| raw.contains("chunk_id"))
     ));
 }
 

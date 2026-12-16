@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
-pub(crate) use activity::{ClaudeCall, ToolEvent, ToolResult};
+pub(crate) use activity::{ClaudeCall, ToolEvent, ToolKind, ToolResult};
 
 use crate::agent_session::{AgentSession, CodexReference};
 use crate::session::TabProgram;
@@ -247,13 +247,13 @@ impl LogIdentity {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Checkpoint {
+pub(crate) struct Checkpoint {
     first: [u8; 32],
     last: [u8; 32],
 }
 
 impl Checkpoint {
-    fn read(file: &mut File, offset: u64) -> io::Result<Self> {
+    pub(crate) fn read(file: &mut File, offset: u64) -> io::Result<Self> {
         let mut sample = Self::default();
         let count = usize::try_from(offset.min(32)).unwrap_or_default();
         if count > 0 {
@@ -376,7 +376,7 @@ impl LogReader {
 }
 
 #[cfg(unix)]
-fn open_log(path: &Path) -> io::Result<File> {
+pub(crate) fn open_log(path: &Path) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags, open};
     Ok(File::from(open(
         path,
@@ -386,7 +386,7 @@ fn open_log(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(not(unix))]
-fn open_log(path: &Path) -> io::Result<File> {
+pub(crate) fn open_log(path: &Path) -> io::Result<File> {
     if std::fs::symlink_metadata(path)?.is_file() {
         File::open(path)
     } else {

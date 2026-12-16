@@ -1,11 +1,15 @@
 //! Status bar rendering and sampling lifecycle.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    time::Duration,
+};
 
+use crate::agent_status::{AgentStatus, AgentStatusReader, Limit};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Div, InteractiveElement, ParentElement, Pixels, Styled, Task, div,
-    px, rgb,
+    Context, Div, EntityId, InteractiveElement, ParentElement, Pixels, Styled,
+    Task, div, px, rgb,
 };
 
 use crate::desktop::status_data::{
@@ -46,6 +50,7 @@ pub(super) struct StatusBar {
 #[derive(Default)]
 struct StatusCache {
     tabs: BTreeMap<usize, TabStatus>,
+    agents: BTreeMap<usize, (EntityId, AgentStatus)>,
     cpu: Option<String>,
     ram: Option<u8>,
 }
@@ -93,35 +98,60 @@ impl StatusBar {
         let executor = cx.background_executor().clone();
         let poller = cx.spawn(async move |entity, cx| {
             let mut sampler = StatusSampler::default();
-            while let Ok(Some((id, pid, fallback))) =
+            let mut agent_readers = HashMap::<EntityId, AgentStatusReader>::new();
+            while let Ok(Some((id, terminal, pid, fallback, agent, live_agents))) =
                 entity.read_with(cx, |view, cx| {
                     let id = view.tabs.active_id()?;
                     let tab = view.tabs.active()?;
                     Some((
                         id,
+                        tab.view.entity_id(),
                         tab.view.read(cx).session.process_id(),
                         tab.location.directory.clone(),
+                        tab.agent_lookup(cx).filter(|_| tab.program != TabProgram::Shell),
+                        view.tabs.entries().iter()
+                            .filter(|(_, tab)| tab.program != TabProgram::Shell)
+                            .map(|(_, tab)| tab.view.entity_id())
+                            .collect::<HashSet<_>>(),
                     ))
                 })
             {
-                let (next, data) = executor
+                agent_readers.retain(|terminal, _| live_agents.contains(terminal));
+                let mut reader = agent_readers.remove(&terminal).unwrap_or_default();
+                let (next, reader, data, status) = executor
                     .spawn(async move {
                         let directory = pid
                             .and_then(Session::process_working_directory)
                             .unwrap_or(fallback);
                         let data = sampler.sample(&directory);
-                        (sampler, data)
+                        let status = agent.and_then(|lookup| {
+                            let state = lookup.probe.as_ref().and_then(crate::agent_session::AgentSessionProbe::state_dir).map(std::path::Path::to_owned);
+                            let agent = lookup.read()?;
+                            Some(reader.sample(agent, state.as_deref()))
+                        });
+                        (sampler, reader, data, status)
                     })
                     .await;
                 sampler = next;
+                if status.is_some() {
+                    agent_readers.insert(terminal, reader);
+                }
                 if entity
                     .update(cx, |view, cx| {
-                        let live_id = view.tab(id).map(|_| id);
+                        let live_id = view.tab(id).filter(|tab| tab.view.entity_id() == terminal).map(|_| id);
                         let active = view.tabs.active_id();
-                        if let Some(bar) = &mut view.status_bar
-                            && bar.cache.update(live_id, active, data)
-                        {
-                            cx.notify();
+                        if let Some(bar) = &mut view.status_bar {
+                            let mut changed = bar.cache.update(live_id, active, data);
+                            if live_id.is_some() && let Some(status) = status {
+                                let sample = (terminal, status);
+                                if bar.cache.agents.get(&id) != Some(&sample) {
+                                    bar.cache.agents.insert(id, sample);
+                                    changed |= active == Some(id);
+                                }
+                            }
+                            if changed {
+                                cx.notify();
+                            }
                         }
                     })
                     .is_err()
@@ -139,6 +169,7 @@ impl StatusBar {
 
     pub(super) fn remove(&mut self, id: usize) {
         self.cache.tabs.remove(&id);
+        self.cache.agents.remove(&id);
     }
 
     pub(super) fn render(
@@ -156,6 +187,16 @@ impl StatusBar {
             .collect();
         let git = status.and_then(|status| status.git.as_ref());
         let disk = status.and_then(|status| status.disk);
+        let current_agent = view.tabs.active_id().and_then(|id| {
+            let tab = view.tab(id)?;
+            (tab.program != TabProgram::Shell).then(|| {
+                self.cache
+                    .agents
+                    .get(&id)
+                    .filter(|(entity, _)| *entity == tab.view.entity_id())
+                    .map(|(_, status)| status)
+            })
+        });
         let agents = [
             (TabProgram::Claude, counts.claude),
             (TabProgram::Codex, counts.codex),
@@ -197,6 +238,7 @@ impl StatusBar {
                     |git| git_details(git, colors),
                 ),
             )
+            .children(current_agent.map(|status| agent_details(status, colors)))
             .child(
                 div()
                     .ml_auto()
@@ -211,6 +253,61 @@ impl StatusBar {
                     )),
             )
     }
+}
+
+fn agent_details(status: Option<&AgentStatus>, colors: UiColors) -> Div {
+    let model = status
+        .and_then(|status| status.model.as_deref())
+        .unwrap_or("Model —");
+    let context = status.and_then(|status| status.context).map_or_else(
+        || "Context —".to_owned(),
+        |used| format!("Context {used:.0}% used"),
+    );
+    let limits = status.map_or(&[][..], |status| status.limits.as_slice());
+    let items = [
+        div()
+            .min_w_0()
+            .max_w(px(180.))
+            .truncate()
+            .child(model.to_owned()),
+        status_text(context, colors.muted),
+    ];
+    div()
+        .flex()
+        .flex_wrap()
+        .min_w_0()
+        .gap_x(px(6.))
+        .children(separated(
+            items
+                .into_iter()
+                .chain(
+                    limits
+                        .is_empty()
+                        .then(|| status_text("Quota —", colors.muted)),
+                )
+                .chain(limits.iter().map(|limit| {
+                    status_text(quota_label(limit), colors.muted)
+                })),
+            colors.border,
+        ))
+}
+
+fn quota_label(limit: &Limit) -> String {
+    let label = match limit.minutes {
+        Some(minutes) if minutes > 0 && minutes % 1440 == 0 => {
+            format!("{}d", minutes / 1440)
+        }
+        Some(minutes) if minutes > 0 && minutes % 60 == 0 => {
+            format!("{}h", minutes / 60)
+        }
+        Some(minutes) => format!("{minutes}m"),
+        None => "Quota".into(),
+    };
+    let used = limit.used;
+    limit.reset_time().map_or_else(
+        || format!("{label} {used:.0}% used"),
+        |reset| format!("{label} {used:.0}% used · resets {reset}"),
+    )
 }
 
 fn git_details(git: &GitStatus, colors: UiColors) -> Div {

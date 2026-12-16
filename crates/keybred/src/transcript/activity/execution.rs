@@ -73,7 +73,6 @@ pub(super) struct Output {
     pub(super) status: Option<String>,
     pub(super) failed: bool,
     pub(super) wall_time: Option<f64>,
-    pub(super) raw_json: Option<String>,
 }
 
 pub(super) fn output(text: &str) -> Option<Output> {
@@ -95,18 +94,13 @@ pub(super) fn output(text: &str) -> Option<Output> {
             .strip_suffix(" seconds")
             .and_then(|seconds| seconds.parse::<f64>().ok())
             .filter(|seconds| seconds.is_finite() && *seconds >= 0.),
-        raw_json: None,
     };
     let mut formatted = String::new();
     if let Some(value) = structured(body) {
-        output.raw_json = Some(body.to_owned());
         readable(&value, &mut output, &mut formatted, false);
     } else {
         for line in body.split_inclusive('\n') {
             if let Some(value) = structured(line) {
-                if output.raw_json.is_none() {
-                    output.raw_json = Some(body.to_owned());
-                }
                 let start = formatted.len();
                 readable(&value, &mut output, &mut formatted, true);
                 if line.ends_with('\n') && !formatted[start..].ends_with('\n') {
@@ -285,7 +279,6 @@ mod tests {
         assert_eq!(completed.text, "hello\n");
         assert_eq!(completed.status, None);
         assert_eq!(completed.wall_time, Some(0.3));
-        assert!(completed.raw_json.is_none());
         let pending = output(
             "Script running with cell ID abc\nWall time: 1 seconds\nOutput:\n",
         )
@@ -298,14 +291,13 @@ mod tests {
         .unwrap();
         assert_eq!(shell.status.as_deref(), Some("Running"));
         assert_eq!(shell.text, "waiting");
-        assert!(shell.raw_json.is_some());
         assert!(
             output("Script completed\ncontent produced by the command")
                 .is_none()
         );
     }
     #[test]
-    fn formats_multiple_tool_results_and_retains_raw_json() {
+    fn formats_multiple_tool_results() {
         let body = concat!(
             r#"[{"status":"fulfilled","value":{"chunk_id":"test","exit_code":0,"output":"hello"}},{"status":"rejected","reason":{"error":"permission denied"}}]"#,
             "\n",
@@ -316,7 +308,6 @@ mod tests {
             "Script completed\nWall time: 0.2 seconds\nOutput:\n{body}"
         ))
         .unwrap();
-        assert_eq!(result.raw_json.as_deref(), Some(body));
         assert_eq!(result.wall_time, Some(0.2));
         assert!(!result.failed);
         assert!(result.text.contains("Exit 0\nhello"));

@@ -17,8 +17,8 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use crate::session::TabProgram;
 use crate::transcript::{
-    Block, BlockKind, ClaudeCall, Inline, Role, Status, ToolEvent, ToolResult,
-    TranscriptReader, Update,
+    Block, BlockKind, ClaudeCall, Inline, Role, Status, ToolEvent, ToolKind,
+    ToolResult, TranscriptReader, Update,
 };
 
 use super::{Tab, TerminalWindow, panes, settings};
@@ -157,13 +157,43 @@ fn balloon_timestamp(
     (previous.map(second) != Some(second(time))).then_some(time)
 }
 
-fn balloon_background(role: Role, activity: bool, colors: UiColors) -> u32 {
-    match (role, activity) {
-        (_, true) => {
-            crate::terminal::mix_color(colors.raised, colors.attention, 14)
+fn balloon_background(
+    role: Role,
+    activity: Option<&Activity>,
+    selected: bool,
+    colors: UiColors,
+) -> u32 {
+    let background = if let Some(activity) = activity {
+        let tint = match activity.kind {
+            ToolKind::Batch => colors.attention,
+            ToolKind::Command => colors.success,
+            ToolKind::TerminalInteraction => colors.accent,
+            ToolKind::Edit => colors.error,
+            ToolKind::Other => 0xa0_78_d0,
+        };
+        crate::terminal::mix_color(colors.raised, tint, 26)
+    } else if role == Role::User {
+        colors.selected
+    } else {
+        colors.raised
+    };
+    if selected {
+        crate::terminal::mix_color(background, 0xff_ff_ff, 20)
+    } else {
+        background
+    }
+}
+
+fn activity_footer(
+    time: Option<String>,
+    timestamp: Option<gpui::SharedString>,
+) -> Option<gpui::SharedString> {
+    match (time, timestamp) {
+        (Some(time), Some(timestamp)) => {
+            Some(format!("{time} | {timestamp}").into())
         }
-        (Role::User, false) => colors.selected,
-        (Role::Assistant, false) => colors.raised,
+        (Some(time), None) => Some(time.into()),
+        (None, timestamp) => timestamp,
     }
 }
 
@@ -199,24 +229,80 @@ fn balloon_types_have_distinct_colors_in_both_themes() {
     use crate::preferences::ThemePreference;
     for theme in [ThemePreference::Light, ThemePreference::Dark] {
         let colors = UiColors::resolve(theme, gpui::WindowAppearance::Dark);
-        let user = balloon_background(Role::User, false, colors);
-        let agent = balloon_background(Role::Assistant, false, colors);
-        let tool = balloon_background(Role::Assistant, true, colors);
+        let user = balloon_background(Role::User, None, false, colors);
+        let agent = balloon_background(Role::Assistant, None, false, colors);
+        let tool = balloon_background(
+            Role::Assistant,
+            Some(&Activity::default()),
+            false,
+            colors,
+        );
         assert_ne!(user, agent);
         assert_ne!(agent, tool);
         assert_ne!(user, tool);
+        let activity_colors: std::collections::BTreeSet<_> = [
+            ToolKind::Batch,
+            ToolKind::Command,
+            ToolKind::TerminalInteraction,
+            ToolKind::Edit,
+            ToolKind::Other,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let activity = Activity {
+                kind,
+                ..Activity::default()
+            };
+            let normal = balloon_background(
+                Role::Assistant,
+                Some(&activity),
+                false,
+                colors,
+            );
+            let selected = balloon_background(
+                Role::Assistant,
+                Some(&activity),
+                true,
+                colors,
+            );
+            assert_ne!(normal, selected);
+            normal
+        })
+        .collect();
+        assert_eq!(activity_colors.len(), 5);
     }
+}
+
+#[test]
+fn activity_footer_omits_the_separator_when_the_timestamp_is_hidden() {
+    let footer = |time: Option<&str>, stamp: Option<&str>| {
+        activity_footer(
+            time.map(str::to_owned),
+            stamp.map(|stamp| stamp.to_owned().into()),
+        )
+        .map(|text| text.to_string())
+    };
+    assert_eq!(
+        footer(Some("Wall time: 0 s"), Some("14:12:07")).as_deref(),
+        Some("Wall time: 0 s | 14:12:07")
+    );
+    assert_eq!(
+        footer(Some("Wall time: 0 s"), None).as_deref(),
+        Some("Wall time: 0 s")
+    );
+    assert_eq!(footer(None, Some("14:12:07")).as_deref(), Some("14:12:07"));
+    assert_eq!(footer(None, None), None);
 }
 
 #[derive(Default)]
 struct Activity {
     title: String,
+    kind: ToolKind,
     input: String,
     command: Option<String>,
     claude: Option<ClaudeCall>,
     result: Option<ToolResult>,
     expanded: bool,
-    raw: bool,
 }
 
 fn edit_title(file: &str, project_root: &Path) -> String {
@@ -251,22 +337,6 @@ impl Activity {
             .map(|seconds| format!("Wall time: {seconds} s"))
     }
 
-    fn has_raw_details(&self) -> bool {
-        self.claude.is_some()
-            || self
-                .result
-                .as_ref()
-                .is_some_and(|result| result.raw_json.is_some())
-    }
-
-    fn attach_result(&mut self, mut result: ToolResult, program: TabProgram) {
-        if program == TabProgram::Claude && self.claude.is_none() {
-            result.raw_json = None;
-        }
-        self.result = Some(result);
-        self.raw &= self.has_raw_details();
-    }
-
     fn details(&self) -> impl Iterator<Item = (&'static str, &str)> {
         let result = self.result.as_ref();
         let applied = result.is_some_and(|result| !result.failed);
@@ -278,58 +348,26 @@ impl Activity {
             ),
             _ => None,
         };
-        let raw_claude = self.raw && self.claude.is_some();
         let output = result.map_or("", |result| &result.output);
         [
-            (
-                "Command",
-                if raw_claude {
-                    ""
-                } else {
-                    self.command.as_deref().unwrap_or("")
-                },
-            ),
+            ("Command", self.command.as_deref().unwrap_or("")),
             (
                 if applied {
                     "Changes"
                 } else {
                     "Proposed changes"
                 },
-                if self.raw { "" } else { edit.unwrap_or("") },
+                edit.unwrap_or(""),
             ),
-            if raw_claude {
-                (
-                    "Raw result",
-                    result
-                        .and_then(|result| result.raw_json.as_deref())
-                        .unwrap_or(output),
-                )
-            } else if self.raw {
-                (
-                    "Raw JSON",
-                    self.result
-                        .as_ref()
-                        .and_then(|result| result.raw_json.as_deref())
-                        .unwrap_or(""),
-                )
-            } else {
-                (
-                    "Output",
-                    if applied && edit.is_some_and(|diff| !diff.is_empty()) {
-                        ""
-                    } else {
-                        output
-                    },
-                )
-            },
             (
-                "Tool input",
-                if self.raw || !self.has_raw_details() {
-                    self.input.as_str()
-                } else {
+                "Output",
+                if applied && edit.is_some_and(|diff| !diff.is_empty()) {
                     ""
+                } else {
+                    output
                 },
             ),
+            ("Tool input", self.input.as_str()),
         ]
         .into_iter()
         .filter(|(_, text)| self.expanded && !text.is_empty())
@@ -380,10 +418,6 @@ impl Activity {
                             .child(self.status().to_owned()),
                     ),
             )
-            .children(
-                self.wall_time()
-                    .map(|time| div().text_color(rgb(muted)).child(time)),
-            )
             .when(!self.expanded, |div| {
                 div.children(self.command.as_deref().map(|command| {
                     gpui::div().font(monospace.clone()).truncate().child(
@@ -407,20 +441,15 @@ impl Activity {
         if !self.expanded {
             return None;
         }
-        if !self.raw
-            && self.result.as_ref().is_some_and(|result| {
-                result.is_running() && result.output.is_empty()
-            })
-        {
+        if self.result.as_ref().is_some_and(|result| {
+            result.is_running() && result.output.is_empty()
+        }) {
             return Some("No output yet");
         }
-        self.details().next().is_none().then(|| {
-            if self.has_raw_details() {
-                "No output"
-            } else {
-                "No details recorded"
-            }
-        })
+        self.details()
+            .next()
+            .is_none()
+            .then_some("No details recorded")
     }
 }
 
@@ -434,25 +463,21 @@ fn running_command_shows_no_output_yet_below_its_command() {
             failed: false,
             status: Some("Running".into()),
             wall_time: None,
-            raw_json: Some("{}".into()),
             edit_patch: None,
         }),
         ..Activity::default()
     };
     assert_eq!(activity.details().next(), Some(("Command", "git status")));
     assert_eq!(activity.output_placeholder(), Some("No output yet"));
-    activity.raw = true;
-    assert_eq!(activity.output_placeholder(), None);
-    activity.raw = false;
     activity.result.as_mut().unwrap().output = "First output".into();
     assert_eq!(activity.output_placeholder(), None);
 }
 
 #[test]
-fn terminal_output_keeps_script_input_and_metadata_in_the_raw_view() {
-    let mut activity = Activity {
+fn terminal_output_shows_readable_result_without_raw_metadata() {
+    let activity = Activity {
         title: "Terminal interaction".into(),
-        input: "poll script".into(),
+        input: String::new(),
         command: None,
         claude: None,
         result: Some(ToolResult {
@@ -460,11 +485,10 @@ fn terminal_output_keeps_script_input_and_metadata_in_the_raw_view() {
             failed: false,
             status: Some("Succeeded".into()),
             wall_time: Some(0.0),
-            raw_json: Some(r#"{"exit_code":0}"#.into()),
             edit_patch: None,
         }),
         expanded: true,
-        raw: false,
+        kind: ToolKind::TerminalInteraction,
     };
     assert_eq!(activity.status(), "Succeeded");
     assert_eq!(activity.wall_time().as_deref(), Some("Wall time: 0 s"));
@@ -472,24 +496,16 @@ fn terminal_output_keeps_script_input_and_metadata_in_the_raw_view() {
         activity.details().collect::<Vec<_>>(),
         [("Output", "main -> main\n")],
     );
-    activity.raw = true;
-    assert_eq!(
-        activity.details().collect::<Vec<_>>(),
-        [
-            ("Raw JSON", r#"{"exit_code":0}"#),
-            ("Tool input", "poll script")
-        ],
-    );
 }
 
 #[test]
-fn claude_edit_shows_the_applied_diff_and_keeps_raw_details() {
+fn claude_edit_shows_the_applied_diff() {
     let mut activity = Activity {
         title: edit_title(
             "/work/project/src/main.rs",
             Path::new("/work/project"),
         ),
-        input: r#"{"old_string":"old","new_string":"new"}"#.into(),
+        input: String::new(),
         command: None,
         claude: Some(ClaudeCall::Edit {
             file: "/work/project/src/main.rs".into(),
@@ -497,7 +513,7 @@ fn claude_edit_shows_the_applied_diff_and_keeps_raw_details() {
         }),
         result: None,
         expanded: true,
-        raw: false,
+        kind: ToolKind::Edit,
     };
     assert_eq!(activity.title, "Edit · src/main.rs");
     assert_eq!(activity.status(), "Awaiting result");
@@ -505,57 +521,18 @@ fn claude_edit_shows_the_applied_diff_and_keeps_raw_details() {
         activity.details().collect::<Vec<_>>(),
         [("Proposed changes", "-old\n+new")],
     );
-    assert!(activity.has_raw_details());
 
     activity.result = Some(ToolResult {
         output: "The file has been updated successfully.".into(),
         failed: false,
         status: None,
         wall_time: None,
-        raw_json: None,
         edit_patch: Some(" line 1\n-old\n+new\n line 3".into()),
     });
     assert_eq!(activity.status(), "Applied");
     assert_eq!(
         activity.details().collect::<Vec<_>>(),
         [("Changes", " line 1\n-old\n+new\n line 3")],
-    );
-    activity.raw = true;
-    assert_eq!(
-        activity.details().collect::<Vec<_>>(),
-        [
-            ("Raw result", "The file has been updated successfully."),
-            ("Tool input", activity.input.as_str()),
-        ],
-    );
-}
-
-#[test]
-fn generic_claude_activity_keeps_the_tool_input_visible() {
-    let mut activity = Activity {
-        input: r#"{"file_path":"src/lib.rs"}"#.into(),
-        expanded: true,
-        ..Activity::default()
-    };
-    activity.attach_result(
-        ToolResult {
-            output: "file contents".into(),
-            failed: false,
-            status: None,
-            wall_time: None,
-            raw_json: Some(
-                r#"[{"type":"text","text":"file contents"}]"#.into(),
-            ),
-            edit_patch: None,
-        },
-        TabProgram::Claude,
-    );
-    assert_eq!(
-        activity.details().collect::<Vec<_>>(),
-        [
-            ("Output", "file contents"),
-            ("Tool input", activity.input.as_str())
-        ],
     );
 }
 
@@ -786,10 +763,18 @@ impl TranscriptPanel {
             ToolEvent::Call {
                 id,
                 title,
+                kind,
                 input,
                 command,
                 claude,
             } => {
+                let input = if kind == ToolKind::Other
+                    && !input.trim_start().starts_with(['{', '['])
+                {
+                    input
+                } else {
+                    String::new()
+                };
                 let title = match &claude {
                     Some(ClaudeCall::Edit { file, .. }) => {
                         edit_title(file, &self.project_root)
@@ -800,6 +785,7 @@ impl TranscriptPanel {
                     id,
                     Activity {
                         title,
+                        kind,
                         input,
                         command,
                         claude,
@@ -813,7 +799,7 @@ impl TranscriptPanel {
                         .activity
                         .as_mut()
                         .expect("tool call index points to an activity row");
-                    activity.attach_result(result, self.program);
+                    activity.result = Some(result);
                     self.remeasure_row(index);
                     return false;
                 }
@@ -821,7 +807,7 @@ impl TranscriptPanel {
                     title: "Tool result".into(),
                     ..Activity::default()
                 };
-                activity.attach_result(result, self.program);
+                activity.result = Some(result);
                 (id, activity)
             }
         };
@@ -919,18 +905,6 @@ impl TranscriptPanel {
                 item_ix: visible,
                 offset_in_item: px(0.),
             });
-        }
-    }
-
-    fn toggle_raw(&mut self, index: usize) {
-        if self.visible_index(index).is_some()
-            && let Some(activity) = &mut self.rows[index].activity
-            && activity.has_raw_details()
-        {
-            self.following = false;
-            activity.expanded = true;
-            activity.raw = !activity.raw;
-            self.remeasure_row(index);
         }
     }
 
@@ -1084,11 +1058,6 @@ impl TranscriptPanel {
                     self.toggle_activity(selection.cursor);
                 }
             }
-            "r" if !held && !shift => {
-                if let Some(selection) = self.selection {
-                    self.toggle_raw(selection.cursor);
-                }
-            }
             "o" if !held => {
                 let _ = self
                     .parent
@@ -1124,6 +1093,20 @@ impl TranscriptPanel {
         }
     }
 
+    fn row_selection(&self, index: usize) -> (bool, bool) {
+        self.selection.map_or((false, false), |selection| {
+            let range = selection.range();
+            let selected = range.contains(&index);
+            let same_balloon =
+                [range.start(), range.end()].iter().any(|&&edge| {
+                    self.rows.get(edge).is_some_and(|edge| {
+                        edge.message == self.rows[index].message
+                    })
+                });
+            (selected, selected || same_balloon)
+        })
+    }
+
     fn render_row(
         &self,
         index: usize,
@@ -1136,17 +1119,18 @@ impl TranscriptPanel {
         let cache = self.terminal.read(cx).paint_cache.borrow();
         let monospace = &cache.appearance.font;
         let user = row.role == Role::User && row.activity.is_none();
-        let background =
-            balloon_background(row.role, row.activity.is_some(), colors);
         let starts_bubble = row.first
             || row.activity.is_some()
             || self.history_start == Some(index);
         let ends_bubble = ends_balloon(&self.rows, index);
-        let selected = self
-            .selection
-            .is_some_and(|sel| sel.range().contains(&index));
+        let (selected, selected_balloon) = self.row_selection(index);
+        let background = balloon_background(
+            row.role,
+            row.activity.as_deref(),
+            selected_balloon,
+            colors,
+        );
         let generation = self.generation;
-        let raw_panel = panel.clone();
         let timestamp_color =
             crate::terminal::readable_text(colors.muted, background);
         let timestamp = self.clock.as_ref().and_then(|clock| {
@@ -1157,6 +1141,10 @@ impl TranscriptPanel {
             )
             .map(|time| clock.label(time))
         });
+        let footer = activity_footer(
+            row.activity.as_deref().and_then(Activity::wall_time),
+            timestamp,
+        );
         div()
             .id(("transcript-row", index))
             .on_click(move |event, _, cx| {
@@ -1204,8 +1192,7 @@ impl TranscriptPanel {
                             activity.render(colors, background, monospace)
                         },
                     ))
-                    .children(self.raw_output_button(row, index, raw_panel, cx))
-                    .children(timestamp.map(|label| {
+                    .children(footer.map(|label| {
                         let message_size = window
                             .text_style()
                             .font_size
@@ -1217,40 +1204,6 @@ impl TranscriptPanel {
                             .child(label)
                     })),
             )
-    }
-    fn raw_output_button(
-        &self,
-        row: &Row,
-        index: usize,
-        panel: WeakEntity<Self>,
-        cx: &App,
-    ) -> Option<gpui::Stateful<Div>> {
-        let activity = row.activity.as_ref()?;
-        if !activity.expanded || !activity.has_raw_details() {
-            return None;
-        }
-        let generation = self.generation;
-        let label = if activity.raw {
-            "Readable output"
-        } else if activity.claude.is_some() {
-            "Raw details"
-        } else {
-            "Raw JSON"
-        };
-        Some(
-            settings::key_button(cx, ("transcript-raw", index), label, "R")
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let _ = panel.update(cx, |panel, cx| {
-                        if panel.generation == generation {
-                            panel.select(index, false);
-                            panel.toggle_raw(index);
-                            panel.focus.focus(window);
-                            cx.notify();
-                        }
-                    });
-                }),
-        )
     }
 }
 

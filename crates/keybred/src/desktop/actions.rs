@@ -100,7 +100,7 @@ impl Action {
             }
             Self::FocusAuxiliary => (
                 "Switch focus between agent and auxiliary pane",
-                "Ctrl+Alt+F",
+                "Ctrl+Shift+J",
             ),
             Self::ResizeAuxiliary => {
                 ("Resize auxiliary split", "Ctrl+Alt+Shift+F")
@@ -209,10 +209,11 @@ mod tests {
         for (action, binding) in [
             (Action::AuxiliaryShell, "ctrl-alt-1"),
             (Action::Transcript, "ctrl-alt-2"),
+            (Action::FocusAuxiliary, "ctrl-shift-j"),
         ] {
             assert!(action.matches(&Keystroke::parse(binding).unwrap()));
         }
-        for old_binding in ["ctrl-alt-v", "ctrl-alt-shift-v"] {
+        for old_binding in ["ctrl-alt-v", "ctrl-alt-shift-v", "ctrl-alt-f"] {
             let key = Keystroke::parse(old_binding).unwrap();
             assert!(
                 !Action::SEARCHABLE.iter().any(|action| action.matches(&key))

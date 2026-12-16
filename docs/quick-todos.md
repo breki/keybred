@@ -80,12 +80,9 @@
 - [x] Give the Recent Terminals dialog a larger default size. Let users
   resize and maximize Keybred's in-app dialogs, then restore their previous
   size, using either the keyboard or the mouse.
-- [ ] Show model and context usage for the active Claude Code or Codex
-  terminal directly in Keybred's status bar. Include account quota
-  usage and reset times where available. Verify how Keybred can obtain
-  structured data from existing sessions. Evaluate [Claude Code's
-  status line data] as a potential source while preserving the user's
-  existing setup, and evaluate the [Codex App Server] for Codex.
+- [x] Show model, context usage, and recorded quota usage and reset
+  times for the active agent in Keybred's status bar. Use local Codex
+  logs and support an opt-in feed from Claude Code's status line.
   Label unavailable values.
 - [ ] Replace the agent activity icons after reviewing six options each
   for Working, Response ready, and Needs input at toolbar size.
@@ -103,6 +100,17 @@
   should work after a CLI update asks the user to restart.
 - [x] Render transcript timestamps in a smaller font than the message
   text while keeping them readable in both themes.
-
-[Claude Code's status line data]: https://code.claude.com/docs/en/statusline
-[Codex App Server]: https://learn.chatgpt.com/docs/app-server
+- [x] Move recorded wall time out of the transcript body and into the
+  balloon footer, immediately left of the timestamp, separated by `|`.
+- [x] Refresh transcript balloon colors. Give Run Tools, Run Command,
+  Terminal Interaction, and other activity types distinct backgrounds
+  with readable text in light and dark themes.
+- [x] Show selected transcript balloons with a lighter background
+  while keeping their text readable in light and dark themes.
+- [x] Remove raw JSON from transcript balloons. Keep the readable
+  summaries and formatted tool output.
+- [ ] Revisit Ctrl+, and Ctrl+Shift+, as a shortcut swap. Ctrl+, opens
+  Recent Terminals today. Verify the intended second action because
+  Ctrl+Shift+, has no Keybred binding.
+- [x] Use Ctrl+Shift+J to move focus between the agent terminal and
+  its visible auxiliary pane. J is on the home row.

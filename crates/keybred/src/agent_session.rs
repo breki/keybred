@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::preferences::write_config;
 use crate::session::TabProgram;
 
-const STATE_DIR: &str = "KEYBRED_AGENT_STATE_DIR";
+pub(crate) const STATE_DIR: &str = "KEYBRED_AGENT_STATE_DIR";
 const SESSION_FILE: &str = "session-id";
 const RECORD_FLAG: &str = "--record-agent-session";
 const CODEX_PREFIX_LEN: usize = 29;
@@ -186,6 +186,10 @@ pub(crate) struct AgentSessionProbe {
 }
 
 impl AgentSessionProbe {
+    pub(crate) fn state_dir(&self) -> Option<&Path> {
+        self.path.parent()
+    }
+
     pub(crate) fn read(&self) -> AgentSession {
         let recorded = fs::read_to_string(&self.path)
             .ok()

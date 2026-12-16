@@ -9,10 +9,21 @@ const PREVIEW_BYTES: usize = 8 * 1024;
 const PREVIEW_LINES: usize = 80;
 const RUNNING_STATUS: &str = "Running";
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ToolKind {
+    #[default]
+    Other,
+    Command,
+    Batch,
+    TerminalInteraction,
+    Edit,
+}
+
 pub(crate) enum ToolEvent {
     Call {
         id: String,
         title: String,
+        kind: ToolKind,
         input: String,
         command: Option<String>,
         claude: Option<ClaudeCall>,
@@ -33,7 +44,6 @@ pub(crate) struct ToolResult {
     pub(crate) failed: bool,
     pub(crate) status: Option<String>,
     pub(crate) wall_time: Option<f64>,
-    pub(crate) raw_json: Option<String>,
     pub(crate) edit_patch: Option<String>,
 }
 
@@ -71,10 +81,6 @@ impl ToolEvent {
                     .filter(|ms| *ms >= 0. && ms.is_finite())
                     .map(|ms| ms / 1_000.);
                 result.edit_patch = edit::recorded_patch(metadata);
-                if value.is_array() {
-                    result.raw_json =
-                        Some(preview(&value_text(value), PREVIEW_BYTES));
-                }
                 if interrupted {
                     result.status = Some("Interrupted".into());
                 }
@@ -123,12 +129,18 @@ fn call(
     let command = execution::command(name, input)
         .filter(|command| !command.trim().is_empty())
         .map(|command| preview(&command, PREVIEW_BYTES));
-    let title = match name {
-        _ if execution::is_terminal_interaction(name, input) => {
-            "Terminal interaction"
-        }
-        _ if command.is_some() => "Run command",
-        "exec" => "Run tools",
+    let (kind, title) = if execution::is_terminal_interaction(name, input) {
+        (ToolKind::TerminalInteraction, "Terminal interaction")
+    } else if command.is_some() {
+        (ToolKind::Command, "Run command")
+    } else if name == "exec" {
+        (ToolKind::Batch, "Run tools")
+    } else if matches!(claude, Some(ClaudeCall::Edit { .. })) {
+        (ToolKind::Edit, name)
+    } else {
+        (ToolKind::Other, name)
+    };
+    let title = match title {
         "Agent" | "Task" | "spawn_agent" => "Launch subagent",
         "wait_agent" => "Wait for subagent",
         "send_input" => "Send input to subagent",
@@ -147,6 +159,7 @@ fn call(
     Some(ToolEvent::Call {
         id: id.as_str()?.to_owned(),
         title: preview(title.lines().next().unwrap_or(&title), 120),
+        kind,
         input: preview(&value_text(input), PREVIEW_BYTES),
         command,
         claude,
@@ -165,8 +178,8 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
     };
     let execution =
         decode_execution.then(|| execution::output(&text)).flatten();
-    let (text, status, failed, wall_time, raw_json) =
-        execution.map_or((text, None, failed, None, None), |execution| {
+    let (text, status, failed, wall_time) =
+        execution.map_or((text, None, failed, None), |execution| {
             let status = if failed && !execution.failed {
                 None
             } else {
@@ -177,7 +190,6 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
                 status,
                 failed || execution.failed,
                 execution.wall_time,
-                execution.raw_json,
             )
         });
     ToolResult {
@@ -185,7 +197,6 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
         failed,
         status,
         wall_time,
-        raw_json: raw_json.map(|json| preview(&json, PREVIEW_BYTES)),
         edit_patch: None,
     }
 }
