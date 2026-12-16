@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, Context, CursorStyle, Div, FocusHandle, InteractiveElement,
-    Keystroke, MouseButton, ParentElement, PathPromptOptions, Pixels, Point,
-    Render, ScrollHandle, Size, StatefulInteractiveElement, Styled, Task,
-    Window, div, point, px, rgb, rgba, size,
+    IntoElement, Keystroke, MouseButton, ParentElement, PathPromptOptions,
+    Pixels, Point, Render, ScrollHandle, Size, StatefulInteractiveElement,
+    Styled, Task, Window, div, point, px, rgb, rgba, size,
 };
 
 use crate::projects::{
@@ -44,10 +44,18 @@ pub(super) struct ProjectPicker {
     error: Option<String>,
 }
 
+struct RepeatAgent {
+    location: TabLocation,
+    program: TabProgram,
+}
+
 enum Form {
     Select,
     Add,
-    Launch(PathBuf),
+    Launch {
+        root: PathBuf,
+        repeat: Option<RepeatAgent>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -119,17 +127,31 @@ fn picker_size(
 }
 
 impl ProjectPicker {
+    fn repeat_agent(&self) -> Option<&RepeatAgent> {
+        match &self.form {
+            Form::Launch { repeat, .. } => repeat.as_ref(),
+            _ => None,
+        }
+    }
+
     fn controls(&self) -> &'static [Control] {
         use Control::{
             Back, Browse, Input, Program, Projects, Resize, Submit, Worktrees,
         };
+        if self.repeat_agent().is_some() {
+            return if self.worktrees.is_empty() {
+                &[Submit, Back, Resize]
+            } else {
+                &[Worktrees, Submit, Back, Resize]
+            };
+        }
         match self.form {
             Form::Select => &[Input, Projects, Back, Resize],
             Form::Add => &[Input, Browse, Submit, Back, Resize],
-            Form::Launch(_) if self.worktrees.is_empty() => {
+            Form::Launch { .. } if self.worktrees.is_empty() => {
                 &[Input, Program, Browse, Submit, Back, Resize]
             }
-            Form::Launch(_) => {
+            Form::Launch { .. } => {
                 &[Input, Worktrees, Program, Browse, Submit, Back, Resize]
             }
         }
@@ -154,10 +176,14 @@ impl ProjectPicker {
             }
             Control::Browse | Control::Submit | Control::Back => {
                 self.action_scroll.scroll_to_item(
-                    match (control, &self.form) {
-                        (Control::Browse, _) | (_, Form::Select) => 0,
-                        (Control::Submit, _) => 1,
-                        _ => 2,
+                    if self.repeat_agent().is_some() {
+                        usize::from(control == Control::Back)
+                    } else {
+                        match (control, &self.form) {
+                            (Control::Browse, _) | (_, Form::Select) => 0,
+                            (Control::Submit, _) => 1,
+                            _ => 2,
+                        }
                     },
                 );
                 BodySection::Actions
@@ -252,7 +278,7 @@ impl ProjectPicker {
     }
 
     fn worktree_folder<'a>(&self, tree: &'a Worktree) -> Cow<'a, str> {
-        let Form::Launch(root) = &self.form else {
+        let Form::Launch { root, .. } = &self.form else {
             return Cow::Borrowed("");
         };
         tree.path
@@ -364,11 +390,97 @@ impl TerminalWindow {
         self.preferences_path.as_deref().map(project_store)
     }
 
+    pub(super) fn open_another_agent(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self
+            .tabs
+            .active()
+            .filter(|tab| tab.program != TabProgram::Shell)
+        else {
+            return;
+        };
+        let mut location = tab.location.clone();
+        location.agent = None;
+        let program = tab.program;
+        let project = location.project.clone();
+        let root = location
+            .project
+            .clone()
+            .unwrap_or_else(|| location.directory.clone());
+        self.open_project_picker(window, cx);
+        let Some(picker) = &mut self.project_picker else {
+            return;
+        };
+        picker.switch_form(Form::Launch {
+            root,
+            repeat: Some(RepeatAgent { location, program }),
+        });
+        picker.focus_control(Control::Back);
+        picker.finding_worktrees = true;
+        let executor = cx.background_executor().clone();
+        let view = cx.weak_entity();
+        picker.worktree_scan = Some(window.spawn(cx, async move |cx| {
+            let worktrees = executor
+                .spawn(async move {
+                    project.as_deref().map_or_else(Vec::new, project_worktrees)
+                })
+                .await;
+            let _ = cx.update(|window, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.finish_repeat_worktrees(worktrees, window, cx);
+                });
+            });
+        }));
+        cx.notify();
+    }
+
+    fn finish_repeat_worktrees(
+        &mut self,
+        worktrees: Vec<Worktree>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = &mut self.project_picker else {
+            return;
+        };
+        let Form::Launch {
+            repeat: Some(repeat),
+            ..
+        } = &picker.form
+        else {
+            return;
+        };
+        picker.finding_worktrees = false;
+        if worktrees.len() < 2 {
+            picker.focus_control(Control::Submit);
+            self.launch_project(window, cx);
+        } else {
+            let selected = worktrees
+                .iter()
+                .enumerate()
+                .filter(|(_, tree)| {
+                    repeat.location.directory.starts_with(&tree.path)
+                })
+                .max_by_key(|(_, tree)| tree.path.components().count())
+                .map_or(0, |(index, _)| index);
+            picker.worktrees = worktrees;
+            picker.select_worktree(selected);
+            picker.focus_control(Control::Worktrees);
+            cx.notify();
+        }
+    }
+
     fn show_project_launcher(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.project_picker else {
             return;
         };
-        picker.switch_form(Form::Launch(root.clone()));
+        picker.switch_form(Form::Launch {
+            root: root.clone(),
+            repeat: None,
+        });
         picker.finding_worktrees = true;
         let executor = cx.background_executor().clone();
         picker.worktree_scan = Some(cx.spawn(async move |view, cx| {
@@ -403,6 +515,7 @@ impl TerminalWindow {
         }
         if let Some(picker) = &mut self.project_picker
             && !matches!(picker.form, Form::Select)
+            && picker.repeat_agent().is_none()
         {
             picker.switch_form(Form::Select);
             cx.notify();
@@ -426,7 +539,9 @@ impl TerminalWindow {
         }
         let key = stroke.key.as_str();
         let modifiers = &stroke.modifiers;
-        if modifiers.control || modifiers.platform {
+        if (modifiers.control || modifiers.platform)
+            && picker.repeat_agent().is_none()
+        {
             match key {
                 "a" => {
                     picker.focus_control(Control::Input);
@@ -445,7 +560,11 @@ impl TerminalWindow {
                 }
                 _ => return,
             }
-        } else if !modifiers.alt && !modifiers.function {
+        } else if !modifiers.control
+            && !modifiers.platform
+            && !modifiers.alt
+            && !modifiers.function
+        {
             match key {
                 "escape" => self.cancel_project_picker(window, cx),
                 "tab" => picker.step_focus(modifiers.shift),
@@ -460,7 +579,9 @@ impl TerminalWindow {
                     picker.edit(None);
                 }
                 _ => {
-                    if let Some(text) = stroke.key_char.as_deref() {
+                    if picker.repeat_agent().is_none()
+                        && let Some(text) = stroke.key_char.as_deref()
+                    {
                         picker.focus_control(Control::Input);
                         picker.edit(Some(text));
                     }
@@ -481,12 +602,12 @@ impl TerminalWindow {
                 Form::Select if !horizontal => {
                     picker.focus_control(Control::Projects);
                 }
-                Form::Launch(_)
+                Form::Launch { .. }
                     if horizontal && !picker.worktrees.is_empty() =>
                 {
                     picker.focus_control(Control::Worktrees);
                 }
-                Form::Launch(_) if !horizontal => {
+                Form::Launch { .. } if !horizontal => {
                     picker.focus_control(Control::Program);
                 }
                 _ => return,
@@ -530,6 +651,9 @@ impl TerminalWindow {
         match picker.control {
             Control::Back => self.cancel_project_picker(window, cx),
             Control::Browse => self.browse_for_project(window, cx),
+            Control::Worktrees if picker.repeat_agent().is_some() => {
+                self.launch_project(window, cx);
+            }
             Control::Worktrees => {
                 picker.select_worktree(picker.worktree_index().unwrap_or(0));
                 picker.focus_control(Control::Program);
@@ -537,7 +661,7 @@ impl TerminalWindow {
             Control::Resize => {}
             _ => match picker.form {
                 Form::Add => self.add_typed_project(cx),
-                Form::Launch(_) => self.launch_project(window, cx),
+                Form::Launch { .. } => self.launch_project(window, cx),
                 Form::Select => {
                     let selected = picker.selected;
                     self.choose_project(selected, window, cx);
@@ -608,27 +732,36 @@ impl TerminalWindow {
         if picker.browsing {
             return;
         }
-        let Form::Launch(root) = &picker.form else {
+        let Form::Launch { root, .. } = &picker.form else {
             return;
         };
         if picker.finding_worktrees && picker.input.is_empty() {
             return;
         }
-        let folder = picker
+        let worktree = picker
             .selected_worktree
             .and_then(|index| picker.worktrees.get(index))
-            .map_or_else(
-                || Path::new(&picker.input),
-                |tree| tree.path.as_path(),
-            );
+            .map(|tree| tree.path.as_path());
+        let (mut location, program, folder) =
+            if let Some(repeat) = picker.repeat_agent() {
+                (
+                    repeat.location.clone(),
+                    repeat.program,
+                    worktree.unwrap_or(&repeat.location.directory),
+                )
+            } else {
+                (
+                    TabLocation {
+                        project: Some(root.clone()),
+                        ..Default::default()
+                    },
+                    TabProgram::ALL[picker.selected],
+                    worktree.unwrap_or_else(|| Path::new(&picker.input)),
+                )
+            };
         match project_launch_directory(root, folder) {
             Ok(directory) => {
-                let location = TabLocation {
-                    directory,
-                    project: Some(root.clone()),
-                    agent: None,
-                };
-                let program = TabProgram::ALL[picker.selected];
+                location.directory = directory;
                 self.open_project_tab(location, program, window, cx);
             }
             Err(error) => self.project_error(
@@ -743,19 +876,21 @@ impl TerminalWindow {
             return;
         };
         match &picker.form {
-            Form::Launch(root) => match project_launch_directory(root, path) {
-                Ok(directory) => {
-                    picker.input = directory.to_string_lossy().into_owned();
-                    picker.selected_worktree = None;
-                    picker.select_all = true;
-                    picker.error = None;
-                    picker.focus_control(Control::Input);
+            Form::Launch { root, .. } => {
+                match project_launch_directory(root, path) {
+                    Ok(directory) => {
+                        picker.input = directory.to_string_lossy().into_owned();
+                        picker.selected_worktree = None;
+                        picker.select_all = true;
+                        picker.error = None;
+                        picker.focus_control(Control::Input);
+                    }
+                    Err(error) => {
+                        picker.error =
+                            Some(format!("Could not use that folder: {error}"));
+                    }
                 }
-                Err(error) => {
-                    picker.error =
-                        Some(format!("Could not use that folder: {error}"));
-                }
-            },
+            }
             Form::Add => self.add_project(path, cx),
             Form::Select => {}
         }
@@ -776,14 +911,7 @@ impl TerminalWindow {
         let body_height =
             (dialog_size.height - footer_height - px(34.)).max(px(1.));
         let show_details = body_height >= text_size * 3.;
-        let (title, placeholder) = match &picker.form {
-            Form::Add => ("Add project".into(), "Folder path"),
-            Form::Select => ("Open project".into(), "Search projects"),
-            Form::Launch(root) => (
-                format!("Open tab · {}", project_name(root)),
-                "Project subfolder (optional)",
-            ),
-        };
+        let (heading, placeholder) = Self::picker_heading(picker, cx);
         let list = match picker.form {
             Form::Select => self.project_choices(
                 picker,
@@ -792,28 +920,11 @@ impl TerminalWindow {
                 show_details,
                 cx,
             ),
-            Form::Launch(_) => {
+            Form::Launch { .. } => {
                 Self::worktree_choices(picker, body_height, show_details, cx)
             }
             Form::Add => div(),
         };
-        let heading = div()
-            .flex_none()
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .children(match &picker.form {
-                Form::Launch(root) => Some(
-                    div()
-                        .truncate()
-                        .text_color(rgb(colors.muted))
-                        .child(root.to_string_lossy().into_owned()),
-                ),
-                _ => None,
-            });
         // The heading is item zero. Keep later items in BodySection order.
         let body = div()
             .id("open-tab-body")
@@ -825,7 +936,11 @@ impl TerminalWindow {
             .overflow_y_scroll()
             .track_scroll(&picker.body_scroll)
             .child(heading)
-            .child(Self::picker_input(picker, placeholder, cx))
+            .child(if picker.repeat_agent().is_none() {
+                Self::picker_input(picker, placeholder, cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(list)
             .child(Self::program_choices(picker, body_height, cx))
             .child(Self::picker_actions(picker, body_height, cx))
@@ -866,6 +981,53 @@ impl TerminalWindow {
                 })
                 .child(card),
         )
+    }
+
+    fn picker_heading(
+        picker: &ProjectPicker,
+        cx: &Context<Self>,
+    ) -> (Div, &'static str) {
+        let colors = ui_colors(cx);
+        let (title, placeholder) = match &picker.form {
+            Form::Add => ("Add project".into(), "Folder path"),
+            Form::Select => ("Open project".into(), "Search projects"),
+            Form::Launch { root, .. } => picker.repeat_agent().map_or_else(
+                || {
+                    (
+                        format!("Open tab · {}", project_name(root)),
+                        "Project subfolder (optional)",
+                    )
+                },
+                |repeat| {
+                    (
+                        format!(
+                            "New {} session · {}",
+                            repeat.program.label(),
+                            project_name(root)
+                        ),
+                        "",
+                    )
+                },
+            ),
+        };
+        let heading = div()
+            .flex_none()
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .children(match &picker.form {
+                Form::Launch { root, .. } => Some(
+                    div()
+                        .truncate()
+                        .text_color(rgb(colors.muted))
+                        .child(root.to_string_lossy().into_owned()),
+                ),
+                _ => None,
+            });
+        (heading, placeholder)
     }
 
     fn picker_input(
@@ -913,7 +1075,7 @@ impl TerminalWindow {
         let submit = match picker.form {
             Form::Select => None,
             Form::Add => Some("Save and continue"),
-            Form::Launch(_) => Some("Open tab"),
+            Form::Launch { .. } => Some("Open tab"),
         };
         let button = |control, label, id, shortcut| {
             picker.outline(
@@ -940,9 +1102,16 @@ impl TerminalWindow {
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&picker.action_scroll)
-            .children(submit.map(|_| {
-                button(Control::Browse, "Browse…", "open-tab-browse", "Ctrl+O")
-            }))
+            .children(submit.filter(|_| picker.repeat_agent().is_none()).map(
+                |_| {
+                    button(
+                        Control::Browse,
+                        "Browse…",
+                        "open-tab-browse",
+                        "Ctrl+O",
+                    )
+                },
+            ))
             .children(submit.map(|label| {
                 button(
                     Control::Submit,
@@ -953,7 +1122,11 @@ impl TerminalWindow {
             }))
             .child(button(
                 Control::Back,
-                if submit.is_some() { "Back" } else { "Cancel" },
+                if submit.is_some() && picker.repeat_agent().is_none() {
+                    "Back"
+                } else {
+                    "Cancel"
+                },
                 "open-tab-back",
                 "Esc",
             ))
@@ -975,44 +1148,43 @@ impl TerminalWindow {
             .overflow_y_scroll()
             .track_scroll(&picker.program_scroll)
             .children(
-                matches!(picker.form, Form::Launch(_))
-                    .then_some(TabProgram::ALL)
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                    .map(|(index, program)| {
-                        let button = super::super::shortcut_tooltip(
-                            settings::button(
-                                cx,
-                                ("tab-program", index),
-                                program.label(),
-                            )
-                            .max_w_full()
-                            .text_ellipsis(),
+                (matches!(picker.form, Form::Launch { .. })
+                    && picker.repeat_agent().is_none())
+                .then_some(TabProgram::ALL)
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(|(index, program)| {
+                    let button = super::super::shortcut_tooltip(
+                        settings::button(
+                            cx,
+                            ("tab-program", index),
                             program.label(),
-                            "Arrow keys when focused",
                         )
-                        .when(picker.selected == index, |button| {
-                            button.bg(rgb(colors.hover))
-                        })
-                        .on_click(cx.listener(move |view, _, _, cx| {
+                        .max_w_full()
+                        .text_ellipsis(),
+                        program.label(),
+                        "Arrow keys when focused",
+                    )
+                    .when(picker.selected == index, |button| {
+                        button.bg(rgb(colors.hover))
+                    })
+                    .on_click(cx.listener(
+                        move |view, _, _, cx| {
                             if let Some(picker) = &mut view.project_picker {
                                 picker.selected = index;
                                 picker.focus_control(Control::Program);
                                 picker.error = None;
                                 cx.notify();
                             }
-                        }));
-                        if picker.selected == index {
-                            picker.outline(
-                                button,
-                                Control::Program,
-                                colors.accent,
-                            )
-                        } else {
-                            button.border_1().border_color(rgba(0))
-                        }
-                    }),
+                        },
+                    ));
+                    if picker.selected == index {
+                        picker.outline(button, Control::Program, colors.accent)
+                    } else {
+                        button.border_1().border_color(rgba(0))
+                    }
+                }),
             )
     }
 

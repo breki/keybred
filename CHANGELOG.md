@@ -24,8 +24,9 @@ and this project adheres to
 - Add the GPUI one-pane terminal prototype with an Alacritty model, native
   Bash/PowerShell PTY launch, keyboard input, paste, scrolling and resizing;
   native desktop verification remains in progress.
-- Open independent terminal tabs with Ctrl+Shift+T, switch with Ctrl+Tab or
-  Ctrl+Shift+Tab, and close with Ctrl+Shift+W.
+- Open independent terminal tabs with Ctrl+O, switch with Ctrl+Tab or
+  Ctrl+Shift+Tab, and close with Ctrl+Shift+W. Press Ctrl+Shift+T to start a new
+  session with the active agent and project, choosing a worktree when needed.
 - Open terminal appearance settings with Ctrl+Alt+S to choose a monospace font,
   enter a custom size, and adjust line height with live preview. New preferences
   default to Fira Code at 20 pixels when available.
@@ -107,6 +108,8 @@ and this project adheres to
 - Use Ctrl+Alt+L to focus Projects, Ctrl+Alt+R to start resizing the sidebar,
   and Ctrl+Alt+Shift+L for pane layouts. Keep confirmation buttons inside Quit
   and Remove Project dialogs.
+- Show a link cursor over terminal URLs and keep Ctrl+click to open them.
+  Separate Git, terminal, and system status items with thin dividers.
 
 ### Fixed
 

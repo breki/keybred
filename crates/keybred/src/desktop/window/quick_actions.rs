@@ -82,6 +82,9 @@ impl TerminalWindow {
     ) -> bool {
         let active = self.tabs.active();
         match action {
+            Action::NewAgentSession => {
+                active.is_some_and(|tab| tab.program != TabProgram::Shell)
+            }
             Action::ProjectSettings => active.is_some_and(|tab| {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
@@ -154,6 +157,7 @@ impl TerminalWindow {
         match action {
             Action::QuickActions => self.open_quick_actions(window, cx),
             Action::NewTerminal => self.open_project_picker(window, cx),
+            Action::NewAgentSession => self.open_another_agent(window, cx),
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
             Action::NextTerminal | Action::PreviousTerminal => {

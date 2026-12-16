@@ -136,25 +136,19 @@ impl StatusBar {
                     .flex()
                     .flex_wrap()
                     .justify_end()
-                    .gap_x(px(12.))
-                    .child(
-                        div().flex().flex_wrap().gap_x(px(6.)).children(
-                            [
-                                format!("{} open", counts.open),
-                                format!("Claude {}", counts.claude),
-                                format!("Codex {}", counts.codex),
-                            ]
-                            .map(|text| div().whitespace_nowrap().child(text)),
-                        ),
-                    )
-                    .children(
+                    .gap_x(px(6.))
+                    .children(separated(
                         [
+                            format!("{} open", counts.open),
+                            format!("Claude {}", counts.claude),
+                            format!("Codex {}", counts.codex),
                             metric("CPU", self.data.cpu.as_deref()),
                             metric("RAM", self.data.ram),
                             metric("Disk", disk),
                         ]
                         .map(|text| div().whitespace_nowrap().child(text)),
-                    ),
+                        colors.border,
+                    )),
             )
     }
 }
@@ -168,73 +162,68 @@ fn git_details(git: &GitStatus, colors: UiColors) -> Div {
         (files.deleted, "del", colors.error),
     ];
     let clean = counts.iter().all(|(count, _, _)| *count == 0);
+    let branch = div()
+        .min_w_0()
+        .max_w(px(180.))
+        .truncate()
+        .child(format!("Git {}", git.branch));
+    let counts = counts.into_iter().filter(|(count, _, _)| *count > 0).map(
+        |(count, suffix, color)| status_text(format!("{count}{suffix}"), color),
+    );
+    let lines = git
+        .lines
+        .as_ref()
+        .filter(|lines| lines.added > 0 || lines.removed > 0)
+        .map(|lines| {
+            div()
+                .flex()
+                .child(status_text(format!("+{}", lines.added), colors.success))
+                .child(status_text("/", colors.muted))
+                .child(status_text(format!("−{}", lines.removed), colors.error))
+        });
+    let upstream = git.upstream.as_ref().map(|upstream| match upstream {
+        Upstream::Unconfigured => status_text("No upstream", colors.muted),
+        Upstream::Unavailable => {
+            status_text("Upstream unavailable", colors.muted)
+        }
+        Upstream::Tracked {
+            ahead: 0,
+            behind: 0,
+        } => status_text("Up to date", colors.muted),
+        Upstream::Tracked { ahead, behind } => div()
+            .flex()
+            .gap_1()
+            .when(*ahead > 0, |row| {
+                row.child(status_text(format!("↑{ahead}"), colors.success))
+            })
+            .when(*behind > 0, |row| {
+                row.child(status_text(format!("↓{behind}"), colors.error))
+            }),
+    });
+    let items = std::iter::once(branch)
+        .chain(clean.then(|| status_text("Clean", colors.muted)))
+        .chain(counts)
+        .chain(lines)
+        .chain(upstream);
     div()
         .flex()
         .flex_1()
         .flex_basis(px(280.))
         .min_w_0()
         .flex_wrap()
-        .gap_x(px(8.))
-        .child(
-            div()
-                .min_w_0()
-                .max_w(px(180.))
-                .truncate()
-                .child(format!("Git {}", git.branch)),
-        )
-        .when(clean, |bar| bar.child(status_text("Clean", colors.muted)))
-        .children(counts.into_iter().filter(|(count, _, _)| *count > 0).map(
-            |(count, suffix, color)| {
-                status_text(format!("{count}{suffix}"), color)
-            },
-        ))
-        .children(
-            git.lines
-                .as_ref()
-                .filter(|lines| lines.added > 0 || lines.removed > 0)
-                .map(|lines| {
-                    div()
-                        .flex()
-                        .child(status_text(
-                            format!("+{}", lines.added),
-                            colors.success,
-                        ))
-                        .child(status_text("/", colors.muted))
-                        .child(status_text(
-                            format!("−{}", lines.removed),
-                            colors.error,
-                        ))
-                }),
-        )
-        .children(git.upstream.as_ref().map(|upstream| {
-            match upstream {
-                Upstream::Unconfigured => {
-                    status_text("No upstream", colors.muted)
-                }
-                Upstream::Unavailable => {
-                    status_text("Upstream unavailable", colors.muted)
-                }
-                Upstream::Tracked {
-                    ahead: 0,
-                    behind: 0,
-                } => status_text("Up to date", colors.muted),
-                Upstream::Tracked { ahead, behind } => div()
-                    .flex()
-                    .gap_1()
-                    .when(*ahead > 0, |row| {
-                        row.child(status_text(
-                            format!("↑{ahead}"),
-                            colors.success,
-                        ))
-                    })
-                    .when(*behind > 0, |row| {
-                        row.child(status_text(
-                            format!("↓{behind}"),
-                            colors.error,
-                        ))
-                    }),
-            }
-        }))
+        .gap_x(px(6.))
+        .children(separated(items, colors.border))
+}
+
+fn separated(
+    items: impl IntoIterator<Item = Div>,
+    color: u32,
+) -> impl Iterator<Item = Div> {
+    items.into_iter().enumerate().map(move |(index, item)| {
+        item.when(index > 0, |item| {
+            item.border_l_1().border_color(rgb(color)).pl(px(6.))
+        })
+    })
 }
 
 fn status_text(text: impl gpui::IntoElement, color: u32) -> Div {
@@ -246,6 +235,14 @@ fn metric(label: &str, value: Option<impl std::fmt::Display>) -> String {
         || format!("{label} —"),
         |value| format!("{label} {value}%"),
     )
+}
+
+#[test]
+fn status_items_get_a_divider_only_after_the_first_item() {
+    let borders = separated([div(), div(), div()], 0)
+        .map(|mut item| item.style().border_widths.left.is_some())
+        .collect::<Vec<_>>();
+    assert_eq!(borders, [false, true, true]);
 }
 
 #[test]

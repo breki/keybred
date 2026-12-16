@@ -8,6 +8,7 @@ use super::icons;
 pub(super) enum Action {
     QuickActions,
     NewTerminal,
+    NewAgentSession,
     RecentTerminals,
     RecentSessions,
     NextTerminal,
@@ -32,6 +33,7 @@ pub(super) enum Action {
 impl Action {
     pub(super) const SEARCHABLE: &[Self] = &[
         Self::NewTerminal,
+        Self::NewAgentSession,
         Self::RecentTerminals,
         Self::RecentSessions,
         Self::NextTerminal,
@@ -56,7 +58,10 @@ impl Action {
     fn details(self) -> (&'static str, &'static str) {
         match self {
             Self::QuickActions => ("Quick Actions", "Ctrl+Shift+A"),
-            Self::NewTerminal => ("New terminal tab", "Ctrl+Shift+T"),
+            Self::NewTerminal => ("New terminal tab", "Ctrl+O"),
+            Self::NewAgentSession => {
+                ("New session with the current agent", "Ctrl+Shift+T")
+            }
             Self::RecentTerminals => ("Recent terminals", "Ctrl+,"),
             Self::RecentSessions => {
                 ("Recent agent sessions", "Ctrl+Alt+Shift+T")
@@ -192,6 +197,13 @@ mod tests {
     #[test]
     fn searches_names_and_shortcuts_case_insensitively() {
         assert!(Action::NewTerminal.matches_query("TAB new"));
+        assert!(
+            Action::NewTerminal.matches(&Keystroke::parse("ctrl-o").unwrap())
+        );
+        assert!(
+            Action::NewAgentSession
+                .matches(&Keystroke::parse("ctrl-shift-t").unwrap())
+        );
         assert!(Action::RecentSessions.matches_query("agent Ctrl+Alt+Shift+T"));
         assert!(
             !Action::RecentTerminals.matches_query("agent Ctrl+Alt+Shift+T")

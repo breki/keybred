@@ -66,7 +66,9 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+F | Switch focus between the terminal and its open transcript |
 | Ctrl+Alt+S | Open terminal settings |
 | Ctrl+Alt+Shift+S | Open the active project's appearance settings |
-| Ctrl+Shift+T / + button | Open the project picker for a new tab |
+| Ctrl+O / + button | Open the project picker from the workspace |
+| Ctrl+O inside the picker’s folder steps | Browse for a starting folder or project root |
+| Ctrl+Shift+T | Start a new session with the active agent and project |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
 | Ctrl+, | Find open terminals or reopen one from History |
@@ -94,7 +96,8 @@ links emitted by CLI tools.
 
 You can also drag across terminal text with the left mouse button and
 press Ctrl+Shift+C to copy it. Click terminal text without modifiers to
-clear the selection. Ctrl+click opens a link.
+clear the selection. Hover over a link to see the link cursor, then use
+Ctrl+click to open it.
 
 In **Quick Actions**, search by action name or shortcut, use Up and Down
 to select a result, and press Enter to run it. Hover over an action button
@@ -210,7 +213,7 @@ creates a project at the working directory. The profile’s session catalog
 cache stores file metadata, session IDs, titles, folders and activity
 times. Keybred refreshes it when you open the picker.
 
-Open the new-tab project picker with Ctrl+Shift+T. Tab and Shift+Tab move
+Open the new-tab project picker with Ctrl+O. Tab and Shift+Tab move
 between its fields, lists and buttons. A border marks keyboard focus.
 Use the arrow keys within a list and Enter to activate the focused
 choice or button.
@@ -223,6 +226,12 @@ Up and Down to select a result, then press Enter. Choose **Shell**,
 **Codex**, or **Claude Code** with Up and Down. Type a relative subfolder
 or use **Browse…** (Ctrl+O) to pick a folder within the project. Press
 Enter to start the selected program in the tab.
+
+From a Claude Code or Codex terminal, press Ctrl+Shift+T to start another
+session with the same agent and project. When multiple worktrees are
+available, choose one with the arrow keys and press Enter. Otherwise the
+new session starts in the active agent's starting folder. In a shell
+terminal, Ctrl+Shift+T goes to the running program.
 
 For a project folder containing linked Git worktrees, Keybred lists their
 folders and branch names automatically. Use Left and Right or click a

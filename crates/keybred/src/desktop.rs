@@ -469,6 +469,7 @@ struct TerminalView {
     project: Option<ProjectScope>,
     preferences_path: Option<PathBuf>,
     paint_cache: Rc<RefCell<PaintCache>>,
+    hover_position: Option<gpui::Point<Pixels>>,
     link_hover: bool,
     mouse_selecting: bool,
     _reader: Task<()>,
@@ -588,6 +589,7 @@ impl TerminalView {
                 bounds: None,
             })),
             _reader: reader,
+            hover_position: None,
             link_hover: false,
             mouse_selecting: false,
         }
@@ -645,13 +647,18 @@ impl TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(url) = self.terminal_link(event.position, event.modifiers) {
+        let mods = event.modifiers;
+        if mods.control
+            && !mods.alt
+            && !mods.shift
+            && !mods.platform
+            && let Some(url) = self.terminal_link(event.position)
+        {
             cx.open_url(&url);
             cx.stop_propagation();
             return;
         }
         self.mouse_selecting = false;
-        let mods = event.modifiers;
         if mods.control
             || mods.alt
             || mods.shift
@@ -667,6 +674,7 @@ impl TerminalView {
                 .borrow_mut()
                 .start_mouse_selection(column, row, side);
             self.mouse_selecting = true;
+            self.update_link_hover(Some(event.position), cx);
             cx.notify();
         } else if self.model.borrow_mut().clear_mouse_selection() {
             cx.notify();
@@ -684,7 +692,7 @@ impl TerminalView {
             self.extend_pointer_selection(event.position);
             cx.notify();
         }
-        self.update_link_hover(event.position, event.modifiers, cx);
+        self.update_link_hover(Some(event.position), cx);
     }
 
     fn terminal_mouse_up(
@@ -696,6 +704,7 @@ impl TerminalView {
         if std::mem::take(&mut self.mouse_selecting) && self.settings.is_none()
         {
             self.extend_pointer_selection(event.position);
+            self.update_link_hover(Some(event.position), cx);
             cx.notify();
         }
     }
@@ -710,27 +719,24 @@ impl TerminalView {
 
     fn update_link_hover(
         &mut self,
-        position: gpui::Point<Pixels>,
-        mods: gpui::Modifiers,
+        position: Option<gpui::Point<Pixels>>,
         cx: &mut Context<Self>,
     ) {
-        let hovered = self.terminal_link(position, mods).is_some();
-        if self.link_hover != hovered {
-            self.link_hover = hovered;
+        self.hover_position = position;
+        if self.refresh_link_hover() {
             cx.notify();
         }
     }
 
-    fn terminal_link(
-        &self,
-        position: gpui::Point<Pixels>,
-        mods: gpui::Modifiers,
-    ) -> Option<String> {
+    fn refresh_link_hover(&mut self) -> bool {
+        let hovered = self
+            .hover_position
+            .is_some_and(|position| self.terminal_link(position).is_some());
+        std::mem::replace(&mut self.link_hover, hovered) != hovered
+    }
+
+    fn terminal_link(&self, position: gpui::Point<Pixels>) -> Option<String> {
         if self.mouse_selecting
-            || !mods.control
-            || mods.alt
-            || mods.shift
-            || mods.platform
             || self.settings.is_some()
             || self.model.borrow().copy_mode().is_some()
         {
@@ -911,6 +917,7 @@ impl TerminalView {
             if self.mouse_selecting {
                 self.extend_pointer_selection(event.position);
             }
+            self.update_link_hover(Some(event.position), cx);
         } else {
             let key = Key::text(if lines >= 0 { "up" } else { "down" });
             let application_cursor = self.model.borrow().application_cursor();
@@ -968,6 +975,8 @@ impl Render for TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        // Terminal output can change the cell beneath a stationary pointer.
+        self.refresh_link_hover();
         let model = self.model.clone();
         let session = self.session.clone();
         let dimensions = self.dimensions.clone();
@@ -975,6 +984,7 @@ impl Render for TerminalView {
         let panel = self.render_settings(cx);
         let colors = ui_colors(cx);
         div()
+            .id("terminal-surface")
             .relative()
             .flex_1()
             .w_full()
@@ -991,6 +1001,11 @@ impl Render for TerminalView {
                 cx.listener(Self::terminal_mouse_down),
             )
             .on_mouse_move(cx.listener(Self::terminal_mouse_move))
+            .on_hover(cx.listener(|view, hovered, _, cx| {
+                if !hovered {
+                    view.update_link_hover(None, cx);
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(Self::terminal_mouse_up),
@@ -999,15 +1014,6 @@ impl Render for TerminalView {
                 MouseButton::Left,
                 cx.listener(Self::terminal_mouse_up),
             )
-            .on_modifiers_changed(cx.listener(
-                |view, event: &gpui::ModifiersChangedEvent, window, cx| {
-                    view.update_link_hover(
-                        window.mouse_position(),
-                        event.modifiers,
-                        cx,
-                    );
-                },
-            ))
             .on_scroll_wheel(cx.listener(Self::scroll))
             .child(
                 canvas(

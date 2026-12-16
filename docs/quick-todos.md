@@ -50,7 +50,7 @@
   descriptive fallback for untitled sessions and shell terminals.
 - [x] Let users select terminal text by dragging with the mouse and copy
   the selection with Ctrl+Shift+C.
-- [x] Make the Open Tab dialog (Ctrl+Shift+T) resizable by keyboard
+- [x] Make the Open Tab dialog resizable by keyboard
   and mouse. Make every field, list, and action reachable and operable
   with the keyboard across project selection and terminal launch.
   Show a visible focus indicator.
@@ -70,5 +70,6 @@
 - [x] Add an action and keyboard shortcut to switch to the previously
   focused open terminal. Repeating the shortcut toggles between the two
   most recently used terminals.
-- [ ] Show the link cursor when hovering over a terminal URL. Keep
+- [x] Show the link cursor when hovering over a terminal URL. Keep
   Ctrl+click as the gesture that opens it.
+- [x] Add simple visual separators between status bar items.

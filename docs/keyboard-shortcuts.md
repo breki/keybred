@@ -10,7 +10,8 @@ actions and does not reserve unrelated terminal keys.
 |---|---|---|
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
-| Open the new-tab project picker | Ctrl+Shift+T | |
+| Open the new-tab project picker | Ctrl+O | OpenFile |
+| Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
 | Switch to previous open terminal | Ctrl+Alt+, | |
