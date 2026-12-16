@@ -65,8 +65,7 @@ and this project adheres to
   and deleted counts, added and removed lines, and separate push and pull
   counts. Show separate open-terminal counts next to the Claude Code and Codex
   icons.
-- Switch between the two most recently focused open terminals with
-  Ctrl+Alt+Comma or Quick Actions.
+- Switch between the two most recently focused open terminals.
 - Launch and resume agent terminals with project environments from mise, direnv,
   or a local Python virtual environment. Show the direnv configuration that
   needs approval before launching an agent.
@@ -130,6 +129,10 @@ and this project adheres to
 - Distinguish transcript activity types and selected balloons with color, put
   wall time in the footer, and show formatted activity details without raw JSON
   controls.
+- Use Ctrl+, to switch to the previous open terminal and Ctrl+Alt+, to open
+  Recent Terminals.
+- Use a pulse, a circled check, and an alert diamond for agent activity
+  indicators.
 
 ### Fixed
 

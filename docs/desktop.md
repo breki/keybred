@@ -75,8 +75,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+Shift+E | Restart the active agent in its existing terminal |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
-| Ctrl+, | Find open terminals or reopen one from History |
-| Ctrl+Alt+, | Toggle between the two most recently focused open terminals |
+| Ctrl+Alt+, | Find open terminals or reopen one from History |
+| Ctrl+, | Toggle between the two most recently focused open terminals |
 | Ctrl+Alt+L | Focus the Projects sidebar |
 | Ctrl+Alt+R | Focus the sidebar resize handle |
 | Ctrl+Alt+B | Show or hide the project sidebar |
@@ -224,7 +224,7 @@ place the selected terminal. Left and Right switch between Open and
 **History**. History keeps up to 50 closed terminals and can reopen their
 folders or resume saved conversations.
 
-Press Ctrl+Alt+Comma to switch directly to the previously focused open
+Press Ctrl+Comma to switch directly to the previously focused open
 terminal. It brings a hidden terminal into view and skips closed entries.
 
 Use the sidebar’s **⋯** menu to show a running terminal to the right of or
@@ -317,8 +317,8 @@ pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
 after the server is running. If a standalone Codex process already owns
 the conversation, exit it before reopening the tab.
 
-The sidebar shows an arc for **Working**, a check mark for **Response
-ready**, and a warning triangle for **Needs input**. Hover over the
+The sidebar shows a pulse for **Working**, a circled check for
+**Response ready**, and an alert diamond for **Needs input**. Hover over the
 provider icon to see its name and current status. **Response ready** marks
 a finished turn in a terminal you haven't visited. **Needs input** marks
 a reported permission request or interactive question. Visiting a terminal

@@ -22,12 +22,13 @@ moving their hands far from the home row.
 | Restart the active agent | Ctrl+Alt+Shift+E | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
-| Switch to previous open terminal | Ctrl+Alt+, | |
+| Switch to previous open terminal | Ctrl+, | |
+| Open Recent Terminals | Ctrl+Alt+, | |
 | Close terminal tab | Ctrl+Shift+W | CloseActiveTab |
 | Confirm quitting Keybred | Ctrl+Shift+Q | |
 
-Keybred uses its own bindings for these tab actions. Ctrl+Alt+, pairs
-with Ctrl+, for Recent terminals.
+Keybred uses its own bindings for these tab actions. Ctrl+, switches
+directly, and Ctrl+Alt+, opens the searchable list.
 
 The [PyCharm keymap snapshot](reference/pycharm-keymap.tsv) records the
 active Linux scheme, **Visual Studio copy**, and the two layers it

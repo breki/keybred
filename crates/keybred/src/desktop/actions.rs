@@ -71,7 +71,7 @@ impl Action {
                 ("New session with the current agent", "Ctrl+Shift+T")
             }
             Self::RestartAgent => ("Restart agent", "Ctrl+Alt+Shift+E"),
-            Self::RecentTerminals => ("Recent terminals", "Ctrl+,"),
+            Self::RecentTerminals => ("Recent terminals", "Ctrl+Alt+,"),
             Self::RecentSessions => {
                 ("Recent agent sessions", "Ctrl+Alt+Shift+T")
             }
@@ -80,7 +80,7 @@ impl Action {
                 ("Previous terminal tab", "Ctrl+Shift+Tab")
             }
             Self::PreviousOpenTerminal => {
-                ("Switch to previous open terminal", "Ctrl+Alt+,")
+                ("Switch to previous open terminal", "Ctrl+,")
             }
             Self::CloseTerminal => ("End active terminal", "Ctrl+Shift+W"),
             Self::Settings => ("Terminal settings", "Ctrl+Alt+S"),
@@ -184,7 +184,7 @@ mod tests {
         }
         assert!(
             Action::RecentTerminals
-                .matches(&Keystroke::parse("ctrl-comma").unwrap())
+                .matches(&Keystroke::parse("ctrl-alt-comma").unwrap())
         );
         assert!(
             !Action::QuickActions
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn previous_open_terminal_shortcut_is_searchable() {
-        let key = Keystroke::parse("ctrl-alt-comma").unwrap();
+        let key = Keystroke::parse("ctrl-comma").unwrap();
         assert!(Action::SEARCHABLE.iter().any(|action| {
             action.matches(&key)
                 && action.matches_query("previous open terminal")

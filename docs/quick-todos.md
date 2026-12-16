@@ -84,8 +84,8 @@
   times for the active agent in Keybred's status bar. Use local Codex
   logs and support an opt-in feed from Claude Code's status line.
   Label unavailable values.
-- [ ] Replace the agent activity icons after reviewing six options each
-  for Working, Response ready, and Needs input at toolbar size.
+- [x] Use a pulse for Working, a circled check for Response ready,
+  and an alert diamond for Needs input.
 - [x] Move transcript timestamps to the bottom of each balloon. Show
   local time without a timezone label or offset. Include the date only
   when the message falls on a different local day.
@@ -109,8 +109,7 @@
   while keeping their text readable in light and dark themes.
 - [x] Remove raw JSON from transcript balloons. Keep the readable
   summaries and formatted tool output.
-- [ ] Revisit Ctrl+, and Ctrl+Shift+, as a shortcut swap. Ctrl+, opens
-  Recent Terminals today. Verify the intended second action because
-  Ctrl+Shift+, has no Keybred binding.
+- [x] Use Ctrl+, to switch to the previous open terminal and Ctrl+Alt+,
+  to open Recent Terminals.
 - [x] Use Ctrl+Shift+J to move focus between the agent terminal and
   its visible auxiliary pane. J is on the home row.
