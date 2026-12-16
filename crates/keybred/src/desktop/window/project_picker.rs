@@ -18,7 +18,7 @@ use crate::projects::{
     Projects, Worktree, launch_directory as project_launch_directory,
     project_name, project_root, project_store, project_worktrees,
 };
-use crate::session::TabProgram;
+use crate::session::{TabLaunch, TabProgram};
 use crate::workspace::TabLocation;
 
 use super::{TerminalWindow, settings};
@@ -586,12 +586,19 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(error) = self.start_tab(location, program, window, cx) {
-            self.project_error(
-                format!("Could not start {}: {error}", program.label()),
-                cx,
-            );
-        }
+        self.launch_terminal(
+            TabLaunch::New(program),
+            location.directory.clone(),
+            window,
+            cx,
+            move |view, result, window, cx| match result {
+                Ok(shell) => view.attach_tab(shell, location, window, cx),
+                Err(error) => view.project_error(
+                    format!("Could not start {}: {error}", program.label()),
+                    cx,
+                ),
+            },
+        );
     }
 
     fn launch_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {

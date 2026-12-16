@@ -66,6 +66,9 @@ and this project adheres to
   Codex.
 - Switch between the two most recently focused open terminals with
   Ctrl+Alt+Comma or Quick Actions.
+- Launch and resume agent terminals with project environments from mise, direnv,
+  or a local Python virtual environment. Show the direnv configuration that
+  needs approval before launching an agent.
 
 ### Changed
 
@@ -101,6 +104,9 @@ and this project adheres to
 - Show Claude Code Edit cards with file paths and compact diffs, and Bash cards
   with descriptions, commands, and readable output. Keep raw tool details
   available on demand and right-align transcript timestamps.
+- Use Ctrl+Alt+L to focus Projects, Ctrl+Alt+R to start resizing the sidebar,
+  and Ctrl+Alt+Shift+L for pane layouts. Keep confirmation buttons inside Quit
+  and Remove Project dialogs.
 
 ### Fixed
 

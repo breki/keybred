@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod agent_launch;
+mod confirmation;
 mod live_view;
 mod panes;
 mod project_picker;
@@ -27,7 +29,7 @@ use crate::pane_layout::Pane;
 use crate::preferences::InterfacePreferences;
 use crate::presentation::resize_edge;
 use crate::projects::{Projects, project_store};
-use crate::session::{Session, TabLaunch, TabProgram};
+use crate::session::TabProgram;
 use crate::workspace::{
     RecentTerminals, SidebarState, TabLocation, Workspace, workspace_path,
 };
@@ -82,6 +84,14 @@ impl AgentLookup {
 }
 
 impl Tab {
+    fn restore_launch_error(&self, error: Option<&String>, cx: &mut gpui::App) {
+        if let Some(error) = error {
+            self.view.update(cx, |terminal, _| {
+                terminal.status = Some(error.clone());
+            });
+        }
+    }
+
     fn agent_lookup(&self, cx: &gpui::App) -> Option<AgentLookup> {
         let terminal = self.view.read(cx);
         let probe = terminal.session.agent_session_probe();
@@ -119,6 +129,7 @@ pub(super) struct TerminalWindow {
     live_views: BTreeMap<usize, LiveView>,
     sidebar: SidebarState,
     sidebar_selection: Option<sidebar::Target>,
+    agent_launch: Option<agent_launch::AgentLaunch>,
     remove_project_dialog: Option<sidebar::RemoveProject>,
     sidebar_scroll: ScrollHandle,
     pane_menu: Option<PaneMenu>,
@@ -193,9 +204,7 @@ impl TerminalWindow {
             tabs.push(tab);
         }
         tabs.select(initial.active + 1);
-        for (id, tab) in tabs.entries() {
-            Self::observe(*id, &tab.view, window, cx);
-        }
+        Self::observe_restored_tabs(&tabs, &initial.launch_errors, window, cx);
         let live_views = LiveView::restore(&initial.transcripts, &tabs, cx);
         if shell_directory.is_some() {
             sidebar::watch_session_titles(preferences_path.as_deref(), cx);
@@ -230,6 +239,7 @@ impl TerminalWindow {
             live_views,
             sidebar: initial.sidebar,
             sidebar_selection: None,
+            agent_launch: None,
             remove_project_dialog: None,
             sidebar_scroll: ScrollHandle::new(),
             pane_menu: None,
@@ -331,6 +341,18 @@ impl TerminalWindow {
         .save(&path)
     }
 
+    fn observe_restored_tabs(
+        tabs: &Tabs<Tab>,
+        errors: &BTreeMap<usize, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (id, tab) in tabs.entries() {
+            tab.restore_launch_error(errors.get(&(id - 1)), cx);
+            Self::observe(*id, &tab.view, window, cx);
+        }
+    }
+
     pub(super) fn active(&self) -> Option<&Entity<TerminalView>> {
         self.tabs.active().map(|tab| &tab.view)
     }
@@ -414,19 +436,6 @@ impl TerminalWindow {
             }
         })
         .detach();
-    }
-
-    fn start_tab(
-        &mut self,
-        location: TabLocation,
-        program: TabProgram,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), crate::session::SessionError> {
-        let shell =
-            Session::start_tab(TabLaunch::New(program), &location.directory)?;
-        self.attach_tab(shell, location, window, cx);
-        Ok(())
     }
 
     fn attach_tab(
@@ -600,6 +609,10 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
+        if self.agent_launch_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.handle_remove_project_key(event, cx) {
             cx.stop_propagation();
             return;
@@ -834,5 +847,6 @@ impl Render for TerminalWindow {
             .children(self.render_pane_menu(cx))
             .children(self.render_quick_actions(cx))
             .children(self.render_remove_project(cx))
+            .children(self.render_agent_launch(cx))
     }
 }

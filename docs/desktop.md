@@ -71,9 +71,10 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
 | Ctrl+, | Find open terminals or reopen one from History |
 | Ctrl+Alt+, | Toggle between the two most recently focused open terminals |
-| Ctrl+Alt+P | Navigate the project sidebar with the keyboard |
+| Ctrl+Alt+L | Focus the Projects sidebar |
+| Ctrl+Alt+R | Focus the sidebar resize handle |
 | Ctrl+Alt+B | Show or hide the project sidebar |
-| Ctrl+Alt+L | Choose a pane layout |
+| Ctrl+Alt+Shift+L | Choose a pane layout |
 | Ctrl+Alt+W / Hide | Hide the focused pane and keep its terminal running |
 | Ctrl+Shift+W / × button | End a terminal |
 | Ctrl+Shift+Q | Open the quit confirmation |
@@ -168,12 +169,13 @@ saved project to open a terminal there. Agent terminals show the session
 title when available, with their provider icon. Other rows show the
 folder and terminal number.
 
-Press **Ctrl+Alt+P** to navigate Projects. Use Up and Down to move between
+Press **Ctrl+Alt+L** to navigate Projects. Use Up and Down to move between
 rows, and Tab or Shift+Tab to reach every control, including toolbar
 buttons, terminal actions, project removal, and the resize handle.
 Press Enter or Space to activate the outlined control, or Escape to
-return to the terminal. Use Left and Right on the resize handle, or drag
-the sidebar's right edge. Keybred remembers the width when it reopens.
+return to the terminal. Press **Ctrl+Alt+R** to go straight to the resize
+handle, then use Left and Right. You can also drag the sidebar's right
+edge. Keybred remembers the width when it reopens.
 
 The **−** control beside a project opens a removal confirmation.
 Cancel is selected first. Press Tab or Right to select **Remove**, then
@@ -235,13 +237,22 @@ same launcher. Keybred saves the roots in `projects.json` alongside
 `terminal.conf`. Choose **Launch directory** to open a shell in the
 original directory without saving a project.
 
-Agent launchers use the installed `codex` and `claude` commands on
-Keybred's PATH. The sidebar shows the provider icon before each agent
+Agent launchers find `codex` and `claude` on the terminal's resolved PATH.
+When installed, mise and direnv supply the environment for the terminal's
+starting folder. Keybred applies mise first and then direnv. A local
+Python virtual environment can supply PATH when no tool activated one.
+If direnv blocks the configuration, Keybred stops the launch and shows
+the file. Choose **Open shell**, review the file, run `direnv allow`,
+then reopen the agent terminal. For mise trust errors, review the project
+configuration and use mise's normal approval workflow before retrying.
+
+The sidebar shows the provider icon before each agent
 terminal's name.
 Keybred restores Codex and Claude Code tabs in their saved folders using each
 tab's own conversation ID, even when several tabs share a folder. The agent
 keeps the conversation history. Keybred saves the agent type and ID with the
-workspace.
+workspace. If the agent cannot restart, Keybred opens a shell, shows the
+error, and retains the saved conversation.
 
 Keybred reads the conversation ID from Codex's terminal title using a
 per-command title setting. Keybred assigns new Claude Code tabs an ID at

@@ -4,12 +4,15 @@ use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
 
 use crate::agent_session::{AgentSession, AgentSessionProbe, AgentTracking};
 use crate::terminal::MIN_PTY_COLUMNS;
+
+mod environment;
 
 /// Output delivered from a PTY reader to the application.
 #[derive(Debug)]
@@ -39,9 +42,17 @@ pub enum SessionError {
     /// Reject a large paste atomically rather than partially sending it.
     #[error("terminal input exceeds the one MiB paste limit")]
     InputTooLarge,
-    /// The selected agent command was not found on the application's PATH.
-    #[error("{0} was not found on Keybred's PATH")]
+    /// The agent command was not found in the resolved environment.
+    #[error("{0} was not found on the terminal's PATH")]
     AgentUnavailable(&'static str),
+    /// Direnv found a file that cannot be loaded without approval.
+    #[error(
+        "direnv has not approved {path}. Review the file and run direnv allow in its folder."
+    )]
+    DirenvApproval {
+        /// The unapproved configuration file reported by direnv.
+        path: PathBuf,
+    },
 }
 
 #[derive(
@@ -99,15 +110,6 @@ impl TabLaunch {
     }
 }
 
-fn find_agent(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    #[cfg(target_os = "windows")]
-    let extensions = ["exe", "com", "cmd", "bat", "ps1"];
-    #[cfg(not(target_os = "windows"))]
-    let extensions = [""];
-    find_path_executable(&path, name, &extensions)
-}
-
 pub(crate) fn find_path_executable(
     path: &OsStr,
     name: &str,
@@ -155,6 +157,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub(crate) fn environment_deadline() -> Instant {
+        Instant::now() + Duration::from_secs(8)
+    }
+
     /// Start a command in the supplied directory with xterm-compatible I/O.
     pub fn start(
         program: &str,
@@ -170,6 +176,14 @@ impl Session {
         launch: TabLaunch,
         directory: &Path,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        Self::start_tab_before(launch, directory, Self::environment_deadline())
+    }
+
+    pub(crate) fn start_tab_before(
+        launch: TabLaunch,
+        directory: &Path,
+        deadline: Instant,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         let program = launch.program();
         let resume = match launch {
             TabLaunch::New(_) => None,
@@ -183,8 +197,9 @@ impl Session {
             let (shell, args): (&str, &[&str]) = ("bash", &["-i"]);
             return Self::start(shell, args, directory);
         };
-        let executable =
-            find_agent(name).ok_or(SessionError::AgentUnavailable(name))?;
+        let env = environment::resolve(directory, deadline)?;
+        let executable = environment::agent(&env, name)
+            .ok_or(SessionError::AgentUnavailable(name))?;
         let tracking =
             AgentTracking::new(program, resume).map_err(|error| {
                 failure("prepare agent session tracking", error)
@@ -205,13 +220,17 @@ impl Session {
                 "-Command",
                 "$agentArgs = @(ConvertFrom-Json -InputObject $env:KEYBRED_AGENT_ARGS); & $env:KEYBRED_AGENT_PATH @agentArgs; exit $LASTEXITCODE",
             ]);
-            command.env("KEYBRED_AGENT_PATH", &executable);
             command
         } else {
-            CommandBuilder::new(executable)
+            CommandBuilder::new(executable.as_os_str())
         };
         #[cfg(not(target_os = "windows"))]
         let mut command = CommandBuilder::new(executable);
+        environment::configure(&mut command, &env);
+        #[cfg(target_os = "windows")]
+        if use_powershell {
+            command.env("KEYBRED_AGENT_PATH", &executable);
+        }
         args.extend(
             tracking.hook_args(&mut command).map_err(|error| {
                 failure("configure agent session hook", error)

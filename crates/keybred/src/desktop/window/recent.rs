@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::projects::project_name;
-use crate::session::{Session, TabLaunch, TabProgram};
+use crate::session::{TabLaunch, TabProgram};
 use crate::workspace::{RecentTerminal, TabLocation};
 
 use super::{TerminalWindow, settings};
@@ -205,6 +205,7 @@ impl TerminalWindow {
                 self.select_tab(id, window, cx);
             }
             Some(RecentTerminal::Closed(mut location)) => {
+                let saved = RecentTerminal::Closed(location.clone());
                 let Some(fallback) = &self.shell_directory else {
                     return;
                 };
@@ -214,22 +215,35 @@ impl TerminalWindow {
                     TabLaunch::Resume,
                 );
                 let program = launch.program();
-                match Session::start_tab(launch, &location.directory) {
-                    Ok(shell) => {
-                        self.recent.forget_closed(index);
-                        self.dismiss_recent(cx);
-                        self.attach_tab(shell, location, window, cx);
-                    }
-                    Err(error) => {
-                        if let Some(dialog) = &mut self.recent_dialog {
-                            dialog.error = Some(format!(
-                                "Could not reopen {}: {error}",
-                                program.label()
-                            ));
+                self.launch_terminal(
+                    launch,
+                    location.directory.clone(),
+                    window,
+                    cx,
+                    move |view, result, window, cx| match result {
+                        Ok(shell) => {
+                            if let Some(index) = view
+                                .recent
+                                .entries()
+                                .iter()
+                                .position(|entry| *entry == saved)
+                            {
+                                view.recent.forget_closed(index);
+                            }
+                            view.dismiss_recent(cx);
+                            view.attach_tab(shell, location, window, cx);
                         }
-                        cx.notify();
-                    }
-                }
+                        Err(error) => {
+                            if let Some(dialog) = &mut view.recent_dialog {
+                                dialog.error = Some(format!(
+                                    "Could not reopen {}: {error}",
+                                    program.label()
+                                ));
+                            }
+                            cx.notify();
+                        }
+                    },
+                );
             }
             None => {}
         }

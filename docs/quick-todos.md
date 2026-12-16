@@ -70,3 +70,5 @@
 - [x] Add an action and keyboard shortcut to switch to the previously
   focused open terminal. Repeating the shortcut toggles between the two
   most recently used terminals.
+- [ ] Show the link cursor when hovering over a terminal URL. Keep
+  Ctrl+click as the gesture that opens it.

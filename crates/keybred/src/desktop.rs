@@ -214,6 +214,7 @@ type Shell = (Session, flume::Receiver<Output>);
 
 struct InitialTabs {
     tabs: Vec<(Shell, TabLocation)>,
+    launch_errors: BTreeMap<usize, String>,
     active: usize,
     recent: RecentTerminals,
     layout: Pane,
@@ -225,6 +226,7 @@ impl InitialTabs {
     fn single(shell: Shell, location: TabLocation) -> Self {
         Self {
             tabs: vec![(shell, location)],
+            launch_errors: BTreeMap::new(),
             active: 0,
             recent: RecentTerminals::restore(Vec::new(), &[Some(1)], 1),
             layout: Pane::Terminal(1),
@@ -238,18 +240,26 @@ impl InitialTabs {
         directory: &Path,
     ) -> Result<Self, SessionError> {
         let mut tabs = Vec::new();
+        let mut launch_errors = BTreeMap::new();
         let mut active = 0;
         let mut restored_ids = vec![None; workspace.tabs.len()];
+        let deadline = Session::environment_deadline();
         for (index, mut location) in workspace.tabs.into_iter().enumerate() {
             location.directory = location.resolve(directory);
             let shell = if let Some(agent) = location.agent {
-                Session::start_tab(
+                Session::start_tab_before(
                     TabLaunch::Resume(agent),
                     &location.directory,
+                    deadline,
                 )
                 .or_else(|error| {
                     eprintln!("restore {} tab: {error}", agent.program.label());
-                    start_shell(&location.directory)
+                    let shell = start_shell(&location.directory)?;
+                    launch_errors.insert(tabs.len(), format!(
+                        "Could not restart {}: {error} The saved conversation is retained.",
+                        agent.program.label()
+                    ));
+                    Ok(shell)
                 })
             } else {
                 start_shell(&location.directory)
@@ -308,6 +318,7 @@ impl InitialTabs {
             );
             Ok(Self {
                 tabs,
+                launch_errors,
                 active,
                 recent,
                 layout,

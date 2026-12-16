@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use gpui::{
     AppContext, Context, CursorStyle, Div, InteractiveElement, KeyDownEvent,
-    MouseButton, ParentElement, Render, StatefulInteractiveElement, Styled,
-    Window, div, px, rgb, rgba,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    rgb, rgba,
 };
 
 use crate::projects::project_name;
@@ -416,6 +416,12 @@ impl TerminalWindow {
         }
     }
 
+    pub(super) fn focus_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.hidden = false;
+        self.sidebar_selection = Some(Target::Resize);
+        cx.notify();
+    }
+
     pub(super) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar.hidden = !self.sidebar.hidden;
         self.sidebar_selection = None;
@@ -555,8 +561,8 @@ impl TerminalWindow {
             ));
         super::super::shortcut_tooltip(
             self.focus_control(grip, &Target::Resize, cx),
-            "Resize Projects sidebar",
-            "Left / Right when focused",
+            "Resize Projects sidebar with Left or Right",
+            Action::ResizeSidebar.shortcut(),
         )
     }
 
@@ -655,28 +661,24 @@ impl TerminalWindow {
                 colors.raised
             })
         };
-        Some(div().absolute().inset_0().occlude().bg(rgba(0x11_11_1b_cc))
-            .flex().items_center().justify_center().p_3()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().w_full().max_w(px(440.)).flex().flex_col().gap_3()
-                .rounded_lg().p_4().bg(rgb(colors.panel)).text_color(rgb(colors.foreground))
-                .child(format!("Remove {} from Keybred?", project_name(&dialog.root)))
-                .child(div().text_color(rgb(colors.muted)).child(
-                    "Files and Git worktrees are preserved. Open terminals keep running under Ungrouped.",
-                ))
-                .children(dialog.error.as_ref().map(|error| {
-                    div().text_color(rgb(colors.error)).child(error.clone())
-                }))
-                .child(div().flex().justify_end().gap_2()
-                    .child(settings::key_button(cx, "cancel-project-removal", "Cancel", "Esc")
-                        .bg(choice_color(!dialog.confirm))
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.remove_project_dialog = None;
-                            cx.notify();
-                        })))
-                    .child(settings::key_button(cx, "confirm-project-removal", "Remove", "Enter when selected")
-                        .bg(choice_color(dialog.confirm))
-                        .on_click(cx.listener(|view, _, _, cx| view.confirm_remove_project(cx)))))))
+        Some(self.confirmation_dialog(
+            cx,
+            "remove-project-confirmation-body",
+            format!("Remove {} from Keybred?", project_name(&dialog.root)),
+            "Files and Git worktrees are preserved. Open terminals keep running under Ungrouped.",
+            dialog.error.as_deref(),
+            [
+                settings::key_button(cx, "cancel-project-removal", "Cancel", "Esc")
+                    .bg(choice_color(!dialog.confirm))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.remove_project_dialog = None;
+                        cx.notify();
+                    })),
+                settings::key_button(cx, "confirm-project-removal", "Remove", "Enter when selected")
+                    .bg(choice_color(dialog.confirm))
+                    .on_click(cx.listener(|view, _, _, cx| view.confirm_remove_project(cx))),
+            ],
+        ))
     }
 
     fn sidebar_header(&self, cx: &Context<Self>) -> Div {

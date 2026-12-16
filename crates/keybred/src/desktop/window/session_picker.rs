@@ -4,7 +4,7 @@ use super::super::ui_colors;
 
 use crate::agent_session::AgentSession;
 use crate::projects::project_store;
-use crate::session::{Session, TabLaunch};
+use crate::session::TabLaunch;
 use crate::session_catalog::{self, SessionSummary};
 use crate::workspace::TabLocation;
 use gpui::{
@@ -133,49 +133,68 @@ impl TerminalWindow {
             self.select_tab(*id, window, cx);
             return;
         }
-        let result = (|| -> Result<_, String> {
-            let directory = summary
-                .directory
-                .filter(|path| path.is_dir())
-                .ok_or_else(|| {
-                    "The session’s working folder is unavailable.".to_owned()
-                })?;
-            let shell =
-                Session::start_tab(TabLaunch::Resume(agent), &directory)
-                    .map_err(|error| error.to_string())?;
-            let store = self.preferences_path.as_deref().map(project_store);
-            let root = self
-                .projects
-                .for_directory(&directory, store.as_deref())
-                .map_err(|error| {
-                    format!("Could not save the session’s project: {error}")
-                })?;
-            Ok((
-                shell,
-                TabLocation {
-                    directory,
-                    project: Some(root),
-                    agent: Some(agent),
-                },
-            ))
-        })();
-        match result {
-            Ok((shell, location)) => {
-                self.session_picker = None;
-                self.attach_tab(shell, location, window, cx);
-                if let Some(title) = title
-                    && let Some(id) = self.tabs.active_id()
+        let Some(directory) = summary.directory.filter(|path| path.is_dir())
+        else {
+            self.session_launch_error(
+                "The session’s working folder is unavailable.".to_owned(),
+                cx,
+            );
+            return;
+        };
+        self.launch_terminal(
+            TabLaunch::Resume(agent),
+            directory.clone(),
+            window,
+            cx,
+            move |view, result, window, cx| {
+                let shell = match result {
+                    Ok(shell) => shell,
+                    Err(error) => {
+                        view.session_launch_error(error.to_string(), cx);
+                        return;
+                    }
+                };
+                let store = view.preferences_path.as_deref().map(project_store);
+                let root = match view
+                    .projects
+                    .for_directory(&directory, store.as_deref())
                 {
-                    self.session_titles.insert(id, title);
+                    Ok(root) => root,
+                    Err(error) => {
+                        view.session_launch_error(
+                            format!(
+                                "Could not save the session’s project: {error}"
+                            ),
+                            cx,
+                        );
+                        return;
+                    }
+                };
+                view.session_picker = None;
+                view.attach_tab(
+                    shell,
+                    TabLocation {
+                        directory,
+                        project: Some(root),
+                        agent: Some(agent),
+                    },
+                    window,
+                    cx,
+                );
+                if let Some(title) = title
+                    && let Some(id) = view.tabs.active_id()
+                {
+                    view.session_titles.insert(id, title);
                 }
-            }
-            Err(error) => {
-                if let Some(picker) = &mut self.session_picker {
-                    picker.error = Some(error);
-                }
-                cx.notify();
-            }
+            },
+        );
+    }
+
+    fn session_launch_error(&mut self, error: String, cx: &mut Context<Self>) {
+        if let Some(picker) = &mut self.session_picker {
+            picker.error = Some(error);
         }
+        cx.notify();
     }
 
     pub(super) fn render_session_picker(

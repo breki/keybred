@@ -18,6 +18,7 @@ pub(super) enum Action {
     ProjectSettings,
     ToggleSidebar,
     FocusSidebar,
+    ResizeSidebar,
     Layout,
     HidePane,
     Transcript,
@@ -41,6 +42,7 @@ impl Action {
         Self::ProjectSettings,
         Self::ToggleSidebar,
         Self::FocusSidebar,
+        Self::ResizeSidebar,
         Self::Layout,
         Self::HidePane,
         Self::Transcript,
@@ -74,8 +76,9 @@ impl Action {
             Self::ToggleSidebar => {
                 ("Show or hide Projects sidebar", "Ctrl+Alt+B")
             }
-            Self::FocusSidebar => ("Focus Projects sidebar", "Ctrl+Alt+P"),
-            Self::Layout => ("Choose pane layout", "Ctrl+Alt+L"),
+            Self::FocusSidebar => ("Focus Projects sidebar", "Ctrl+Alt+L"),
+            Self::ResizeSidebar => ("Resize Projects sidebar", "Ctrl+Alt+R"),
+            Self::Layout => ("Choose pane layout", "Ctrl+Alt+Shift+L"),
             Self::HidePane => ("Hide active pane", "Ctrl+Alt+W"),
             Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+V"),
             Self::FocusTranscript => {
@@ -163,6 +166,18 @@ mod tests {
             !Action::QuickActions
                 .matches(&Keystroke::parse("ctrl-alt-shift-a").unwrap())
         );
+    }
+
+    #[test]
+    fn projects_sidebar_shortcuts_match_their_actions() {
+        assert!(
+            Action::FocusSidebar
+                .matches(&Keystroke::parse("ctrl-alt-l").unwrap())
+        );
+        assert!(Action::SEARCHABLE.iter().any(|action| {
+            action.matches(&Keystroke::parse("ctrl-alt-r").unwrap())
+                && action.matches_query("resize projects sidebar")
+        }));
     }
 
     #[test]

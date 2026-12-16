@@ -3,8 +3,7 @@
 use super::super::ui_colors;
 
 use gpui::{
-    Context, Div, InteractiveElement, KeyDownEvent, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb, rgba,
+    Context, Div, KeyDownEvent, StatefulInteractiveElement, Styled, Window, rgb,
 };
 
 use super::{TerminalWindow, settings};
@@ -73,7 +72,6 @@ impl TerminalWindow {
     pub(super) fn render_quit_dialog(&self, cx: &Context<Self>) -> Option<Div> {
         let colors = ui_colors(cx);
         let dialog = self.quit_dialog.as_ref()?;
-        let text_size = self.interface_style(cx).pixels();
         let quit_label = if dialog.error.is_some() {
             "Quit without saving"
         } else {
@@ -86,44 +84,20 @@ impl TerminalWindow {
                 colors.raised
             }
         };
-        Some(div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x11_11_1b_cc))
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(12.))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .child(div()
-                .w_full()
-                .max_w(px(400.))
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .p(px(16.))
-                .rounded_lg()
-                .bg(rgb(colors.panel))
-                .text_color(rgb(colors.foreground))
-                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Quit Keybred?"))
-                .child(
-                    div().flex_none().min_w_0().line_height(text_size + px(6.)).child(
-                        "Running terminals will close. Keybred will reopen your tabs and resume saved agent conversations when it can.",
-                    ),
-                )
-                .children(dialog.error.as_ref().map(|message| {
-                    div().flex_none().min_w_0().line_height(text_size + px(6.)).text_color(rgb(colors.error)).child(message.clone())
-                }))
-                .child(div().flex().flex_none().flex_wrap().justify_end().gap(px(8.))
-                    .child(settings::key_button(cx, "cancel-quit", "Cancel", "Esc")
-                        .bg(rgb(button_color(!dialog.quit_selected)))
-                        .on_click(cx.listener(|view, _, _, cx| view.dismiss_quit(cx))))
-                    .child(settings::key_button(cx, "confirm-quit", quit_label, "Enter when selected")
-                        .bg(rgb(button_color(dialog.quit_selected)))
-                        .on_click(cx.listener(|view, _, window, cx| view.confirm_quit(window, cx))))),
-            ))
+        Some(self.confirmation_dialog(
+            cx,
+            "quit-confirmation-body",
+            "Quit Keybred?",
+            "Running terminals will close. Keybred will reopen your tabs and resume saved agent conversations when it can.",
+            dialog.error.as_deref(),
+            [
+                settings::key_button(cx, "cancel-quit", "Cancel", "Esc")
+                    .bg(rgb(button_color(!dialog.quit_selected)))
+                    .on_click(cx.listener(|view, _, _, cx| view.dismiss_quit(cx))),
+                settings::key_button(cx, "confirm-quit", quit_label, "Enter when selected")
+                    .bg(rgb(button_color(dialog.quit_selected)))
+                    .on_click(cx.listener(|view, _, window, cx| view.confirm_quit(window, cx))),
+            ],
+        ))
     }
 }

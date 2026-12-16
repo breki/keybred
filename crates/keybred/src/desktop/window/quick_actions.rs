@@ -194,6 +194,7 @@ impl TerminalWindow {
             }
             Action::ToggleSidebar => self.toggle_sidebar(cx),
             Action::FocusSidebar => self.focus_sidebar(cx),
+            Action::ResizeSidebar => self.focus_sidebar_resize(cx),
             Action::Layout => self.open_layout_menu(cx),
             Action::HidePane => {
                 if let Some(id) = self.tabs.active_id() {
