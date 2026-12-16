@@ -72,6 +72,7 @@ pub(super) fn watch_session_titles(
                 view.tabs
                     .entries()
                     .iter()
+                    .filter(|(_, tab)| tab.location.bombyx.is_none())
                     .filter_map(|(id, tab)| Some((*id, tab.agent_lookup(cx)?)))
                     .collect()
             }) else {
@@ -859,6 +860,9 @@ impl TerminalWindow {
             return div();
         };
         let name = self.session_titles.get(&id).cloned().unwrap_or_else(|| {
+            if let Some(target) = &tab.location.bombyx {
+                return format!("{} · {} · {id}", target.name, target.host);
+            }
             let folder = project_name(&tab.location.directory);
             format!("{folder} · {id}")
         });

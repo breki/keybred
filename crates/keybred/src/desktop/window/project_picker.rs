@@ -18,7 +18,9 @@ use crate::projects::{
     project_name, project_root, project_store, project_worktrees,
 };
 use crate::session::{TabLaunch, TabProgram};
-use crate::workspace::TabLocation;
+use crate::workspace::{RecentTerminal, TabLocation};
+
+use crate::bombyx::{self, State, Vm};
 
 use super::super::dialog::DialogSize;
 use super::{TerminalWindow, dialogs::Kind, settings};
@@ -32,6 +34,7 @@ pub(super) struct ProjectPicker {
     program_scroll: ScrollHandle,
     action_scroll: ScrollHandle,
     worktrees: Vec<Worktree>,
+    bombyx: BombyxDiscovery,
     worktree_search: WorktreeSearch,
     selected_worktree: Option<usize>,
     worktree_scan: Option<Task<()>>,
@@ -42,6 +45,13 @@ pub(super) struct ProjectPicker {
     form: Form,
     browsing: bool,
     error: Option<String>,
+}
+
+#[derive(Default)]
+struct BombyxDiscovery {
+    projects: Vec<Vm>,
+    scanning: bool,
+    error: Option<bombyx::DiscoveryError>,
 }
 
 #[derive(Default)]
@@ -58,6 +68,12 @@ struct RepeatAgent {
 enum Form {
     Select,
     Add,
+    Bombyx {
+        location: TabLocation,
+        replace: Option<usize>,
+        choose_program: bool,
+        from_history: bool,
+    },
     Launch {
         root: PathBuf,
         repeat: Option<RepeatAgent>,
@@ -67,6 +83,7 @@ enum Form {
 #[derive(Clone, Copy)]
 enum Choice<'a> {
     Project(&'a Path),
+    Bombyx(&'a Vm),
     Add,
     LaunchDirectory(&'a Path),
 }
@@ -128,6 +145,11 @@ impl ProjectPicker {
         match self.form {
             Form::Select => &[Input, Projects, Back, Resize],
             Form::Add => &[Input, Browse, Submit, Back, Resize],
+            Form::Bombyx {
+                choose_program: true,
+                ..
+            } => &[Program, Submit, Back, Resize],
+            Form::Bombyx { .. } => &[Submit, Back, Resize],
             Form::Launch { .. } if self.worktrees.is_empty() => {
                 &[Input, Program, Browse, Submit, Back, Resize]
             }
@@ -223,7 +245,7 @@ impl ProjectPicker {
     }
 
     fn choices<'a>(
-        &self,
+        &'a self,
         projects: &'a Projects,
         launch_directory: &'a Path,
     ) -> Vec<Choice<'a>> {
@@ -235,6 +257,17 @@ impl ProjectPicker {
         if self.input.trim().is_empty() {
             choices.push(Choice::LaunchDirectory(launch_directory));
         }
+        let query = self.input.trim().to_lowercase();
+        choices.extend(
+            self.bombyx
+                .projects
+                .iter()
+                .filter(|vm| {
+                    vm.target.name.to_lowercase().contains(&query)
+                        || vm.target.host.to_lowercase().contains(&query)
+                })
+                .map(Choice::Bombyx),
+        );
         choices
     }
 
@@ -401,6 +434,7 @@ impl TerminalWindow {
             program_scroll: ScrollHandle::new(),
             action_scroll: ScrollHandle::new(),
             worktrees: Vec::new(),
+            bombyx: BombyxDiscovery::default(),
             worktree_search: WorktreeSearch::default(),
             selected_worktree: None,
             worktree_scan: None,
@@ -414,6 +448,7 @@ impl TerminalWindow {
         };
         picker.focus_control(Control::Input);
         self.project_picker = Some(picker);
+        self.scan_bombyx_picker(cx);
         let view = cx.weak_entity();
         window.on_next_frame(move |_, cx| {
             let _ = view.update(cx, |view, cx| {
@@ -431,6 +466,115 @@ impl TerminalWindow {
         self.preferences_path.as_deref().map(project_store)
     }
 
+    fn scan_bombyx_picker(&mut self, cx: &mut Context<Self>) {
+        let Some(picker) = &mut self.project_picker else {
+            return;
+        };
+        picker.bombyx.scanning = true;
+        let focus = picker.focus.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |entity, cx| {
+            for offline in [true, false] {
+                let projects = executor
+                    .spawn(async move { bombyx::discover(offline) })
+                    .await;
+                let active = entity
+                    .update(cx, |view, cx| {
+                        let Some(picker) = view
+                            .project_picker
+                            .as_mut()
+                            .filter(|picker| picker.focus == focus)
+                        else {
+                            return false;
+                        };
+                        match projects {
+                            Ok(projects) => {
+                                picker.bombyx.projects = projects;
+                                picker.bombyx.error = None;
+                            }
+                            Err(error) => picker.bombyx.error = Some(error),
+                        }
+                        picker.bombyx.scanning = offline;
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !active {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn show_saved_bombyx(
+        &mut self,
+        location: TabLocation,
+        replace: Option<usize>,
+        from_history: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_project_picker(window, cx);
+        if let Some(picker) = &mut self.project_picker {
+            picker.switch_form(Form::Bombyx {
+                location,
+                replace,
+                choose_program: false,
+                from_history,
+            });
+            picker.focus_control(Control::Submit);
+            cx.notify();
+        }
+    }
+
+    fn launch_bombyx_choice(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = &self.project_picker else {
+            return;
+        };
+        let Form::Bombyx {
+            location,
+            replace,
+            choose_program,
+            from_history,
+        } = &picker.form
+        else {
+            return;
+        };
+        if picker.bombyx.scanning || picker.bombyx.error.is_some() {
+            return;
+        }
+        let mut location = location.clone();
+        let Some(target) = &mut location.bombyx else {
+            return;
+        };
+        if *choose_program {
+            target.program = TabProgram::ALL[picker.selected];
+        }
+        let start =
+            super::bombyx_tabs::find_vm(&picker.bombyx.projects, target)
+                .is_some_and(|vm| vm.state.needs_start());
+        let history =
+            from_history.then(|| RecentTerminal::Closed(location.clone()));
+        if self.connect_bombyx(location, start, *replace, window, cx) {
+            if let Some(history) = history
+                && let Some(index) = self
+                    .recent
+                    .entries()
+                    .iter()
+                    .position(|entry| *entry == history)
+            {
+                self.recent.forget_closed(index);
+            }
+            self.project_picker = None;
+            self.focus_active(window, cx);
+        }
+    }
+
     pub(super) fn open_another_agent(
         &mut self,
         window: &mut Window,
@@ -446,6 +590,10 @@ impl TerminalWindow {
         let mut location = tab.location.clone();
         location.agent = None;
         let program = tab.program;
+        if location.bombyx.is_some() {
+            self.show_saved_bombyx(location, None, false, window, cx);
+            return;
+        }
         let project = location.project.clone();
         let root = location
             .project
@@ -569,6 +717,7 @@ impl TerminalWindow {
     pub(super) fn project_picker_key(
         &mut self,
         stroke: &Keystroke,
+        held: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -607,7 +756,11 @@ impl TerminalWindow {
                         picker.edit(Some(&text));
                     }
                 }
-                "o" if !matches!(picker.form, Form::Select) => {
+                "o" if matches!(
+                    picker.form,
+                    Form::Launch { .. } | Form::Add
+                ) =>
+                {
                     self.browse_for_project(window, cx);
                 }
                 _ => return,
@@ -620,12 +773,13 @@ impl TerminalWindow {
             match key {
                 "escape" => self.cancel_project_picker(window, cx),
                 "tab" => picker.step_focus(modifiers.shift),
-                "enter" => self.activate_picker_control(window, cx),
+                "enter" if !held => self.activate_picker_control(window, cx),
                 "space"
-                    if !matches!(
-                        picker.control,
-                        Control::Input | Control::WorktreeSearch
-                    ) =>
+                    if !held
+                        && !matches!(
+                            picker.control,
+                            Control::Input | Control::WorktreeSearch
+                        ) =>
                 {
                     self.activate_picker_control(window, cx);
                 }
@@ -732,6 +886,9 @@ impl TerminalWindow {
         match picker.control {
             Control::Back => self.cancel_project_picker(window, cx),
             Control::Browse => self.browse_for_project(window, cx),
+            Control::Program if matches!(picker.form, Form::Bombyx { .. }) => {
+                picker.focus_control(Control::Submit);
+            }
             Control::WorktreeSearch | Control::Worktrees
                 if picker.filtered_worktrees().is_empty() => {}
             Control::WorktreeSearch | Control::Worktrees
@@ -751,6 +908,7 @@ impl TerminalWindow {
             _ => match picker.form {
                 Form::Add => self.add_typed_project(cx),
                 Form::Launch { .. } => self.launch_project(window, cx),
+                Form::Bombyx { .. } => self.launch_bombyx_choice(window, cx),
                 Form::Select => {
                     let selected = picker.selected;
                     self.choose_project(selected, window, cx);
@@ -780,11 +938,25 @@ impl TerminalWindow {
                 let root = (*root).to_owned();
                 self.show_project_launcher(root, cx);
             }
+            Some(Choice::Bombyx(vm)) => {
+                let location = TabLocation {
+                    directory: directory.clone(),
+                    bombyx: Some(vm.target.clone()),
+                    ..Default::default()
+                };
+                picker.switch_form(Form::Bombyx {
+                    location,
+                    replace: None,
+                    choose_program: true,
+                    from_history: false,
+                });
+                picker.focus_control(Control::Program);
+                cx.notify();
+            }
             Some(Choice::LaunchDirectory(path)) => {
                 let location = TabLocation {
                     directory: (*path).to_owned(),
-                    project: None,
-                    agent: None,
+                    ..Default::default()
                 };
                 self.open_project_tab(location, TabProgram::Shell, window, cx);
             }
@@ -899,7 +1071,11 @@ impl TerminalWindow {
         self.show_project_launcher(root, cx);
     }
 
-    fn project_error(&mut self, error: String, cx: &mut Context<Self>) {
+    pub(super) fn project_error(
+        &mut self,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(picker) = &mut self.project_picker {
             picker.error = Some(error);
             picker
@@ -985,7 +1161,7 @@ impl TerminalWindow {
                 }
             }
             Form::Add => self.add_project(path, cx),
-            Form::Select => {}
+            Form::Select | Form::Bombyx { .. } => {}
         }
     }
 
@@ -1019,7 +1195,7 @@ impl TerminalWindow {
             Form::Launch { .. } => {
                 Self::worktree_choices(picker, body_height, show_details, cx)
             }
-            Form::Add => div(),
+            Form::Add | Form::Bombyx { .. } => div(),
         };
         // The first item keeps later items in BodySection order.
         let body = div()
@@ -1042,14 +1218,34 @@ impl TerminalWindow {
                     _ => None,
                 }),
             )
-            .child(if picker.repeat_agent().is_none() {
-                Self::picker_input(picker, placeholder, cx).into_any_element()
-            } else {
-                div().into_any_element()
-            })
+            .child(
+                if picker.repeat_agent().is_none()
+                    && !matches!(picker.form, Form::Bombyx { .. })
+                {
+                    Self::picker_input(picker, placeholder, cx)
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                },
+            )
             .child(list)
             .child(Self::program_choices(picker, body_height, cx))
             .child(Self::picker_actions(picker, body_height, cx))
+            .children(
+                picker
+                    .bombyx
+                    .error
+                    .filter(|error| {
+                        matches!(picker.form, Form::Bombyx { .. })
+                            || matches!(picker.form, Form::Select)
+                                && *error != bombyx::DiscoveryError::Missing
+                    })
+                    .map(|error| {
+                        div()
+                            .text_color(rgb(colors.muted))
+                            .child(error.message())
+                    }),
+            )
             .children(picker.error.as_ref().map(|message| {
                 div().text_color(rgb(colors.error)).child(message.clone())
             }));
@@ -1080,6 +1276,11 @@ impl TerminalWindow {
 
     fn picker_heading(picker: &ProjectPicker) -> (String, &'static str) {
         match &picker.form {
+            Form::Bombyx { location, .. } => {
+                let target =
+                    location.bombyx.as_ref().expect("Bombyx form has a target");
+                (format!("{} · Bombyx · {}", target.name, target.host), "")
+            }
             Form::Add => ("Add project".into(), "Folder path"),
             Form::Select => ("Open project".into(), "Search projects"),
             Form::Launch { root, .. } => picker.repeat_agent().map_or_else(
@@ -1151,6 +1352,25 @@ impl TerminalWindow {
             Form::Select => None,
             Form::Add => Some("Save and continue"),
             Form::Launch { .. } => Some("Open tab"),
+            Form::Bombyx { ref location, .. } => {
+                let state = location
+                    .bombyx
+                    .as_ref()
+                    .and_then(|target| {
+                        super::bombyx_tabs::find_vm(
+                            &picker.bombyx.projects,
+                            target,
+                        )
+                    })
+                    .map_or(State::Unknown, |vm| vm.state);
+                Some(if picker.bombyx.scanning {
+                    "Checking VM…"
+                } else if state.needs_start() {
+                    "Start & Open"
+                } else {
+                    "Open VM terminal"
+                })
+            }
         };
         let button = |control, label, id, shortcut| {
             picker.outline(
@@ -1178,16 +1398,21 @@ impl TerminalWindow {
             .max_h(height)
             .overflow_y_scroll()
             .track_scroll(&picker.action_scroll)
-            .children(submit.filter(|_| picker.repeat_agent().is_none()).map(
-                |_| {
-                    button(
-                        Control::Browse,
-                        "Browse…",
-                        "open-tab-browse",
-                        "Ctrl+O",
-                    )
-                },
-            ))
+            .children(
+                submit
+                    .filter(|_| {
+                        picker.repeat_agent().is_none()
+                            && !matches!(picker.form, Form::Bombyx { .. })
+                    })
+                    .map(|_| {
+                        button(
+                            Control::Browse,
+                            "Browse…",
+                            "open-tab-browse",
+                            "Ctrl+O",
+                        )
+                    }),
+            )
             .children(submit.map(|label| {
                 button(
                     Control::Submit,
@@ -1224,8 +1449,14 @@ impl TerminalWindow {
             .overflow_y_scroll()
             .track_scroll(&picker.program_scroll)
             .children(
-                (matches!(picker.form, Form::Launch { .. })
-                    && picker.repeat_agent().is_none())
+                (matches!(
+                    picker.form,
+                    Form::Launch { .. }
+                        | Form::Bombyx {
+                            choose_program: true,
+                            ..
+                        }
+                ) && picker.repeat_agent().is_none())
                 .then_some(TabProgram::ALL)
                 .into_iter()
                 .flatten()
@@ -1395,7 +1626,6 @@ impl TerminalWindow {
         show_details: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let colors = ui_colors(cx);
         div().flex().flex_col().flex_none().gap(px(8.)).child(
             div()
                 .id("project-choices")
@@ -1411,74 +1641,94 @@ impl TerminalWindow {
                         .choices(&self.projects, launch_directory)
                         .into_iter()
                         .enumerate()
-                        .map(|(index, choice)| {
-                            let (name, path, color) = match choice {
-                                Choice::Project(path) => (
-                                    project_name(path),
-                                    Some(path),
-                                    Some(self.projects.color(path)),
-                                ),
-                                Choice::LaunchDirectory(path) => (
-                                    "Launch directory".into(),
-                                    Some(path),
-                                    None,
-                                ),
-                                Choice::Add => {
-                                    ("Add project…".into(), None, None)
-                                }
-                            };
-                            let button = super::super::shortcut_tooltip(
-                                settings::button(
-                                    cx,
-                                    ("project-choice", index),
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .children(color.map(|color| {
-                                            div()
-                                                .size(px(9.))
-                                                .rounded_full()
-                                                .bg(rgb(color.rgb()))
-                                        }))
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .child(name.into_owned()),
-                                        ),
-                                ),
-                                "Open project choice",
-                                "Enter when selected",
-                            );
-                            if picker.selected == index {
-                                picker.outline(
-                                    button,
-                                    Control::Projects,
-                                    colors.accent,
-                                )
-                            } else {
-                                button.border_1().border_color(rgba(0))
-                            }
-                            .when(picker.selected == index, |div| {
-                                div.bg(rgb(colors.raised))
-                            })
-                            .children(path.filter(|_| show_details).map(
-                                |path| {
-                                    div()
-                                        .min_w_0()
-                                        .text_color(rgb(colors.muted))
-                                        .child(
-                                            path.to_string_lossy().into_owned(),
-                                        )
-                                },
-                            ))
-                            .on_click(cx.listener(
-                                move |view, _, window, cx| {
-                                    view.choose_project(index, window, cx);
-                                },
-                            ))
+                        .scan(false, |bombyx_section, (index, choice)| {
+                            let heading = matches!(choice, Choice::Bombyx(_))
+                                && !*bombyx_section;
+                            *bombyx_section |= heading;
+                            Some((index, choice, heading))
+                        })
+                        .map(|(index, choice, heading)| {
+                            self.project_choice(
+                                picker,
+                                index,
+                                choice,
+                                heading,
+                                show_details,
+                                cx,
+                            )
                         }),
                 ),
         )
+    }
+    fn project_choice(
+        &self,
+        picker: &ProjectPicker,
+        index: usize,
+        choice: Choice<'_>,
+        heading: bool,
+        show_details: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let colors = ui_colors(cx);
+        let (name, path, color) = match choice {
+            Choice::Project(path) => (
+                project_name(path),
+                Some(path),
+                Some(self.projects.color(path)),
+            ),
+            Choice::LaunchDirectory(path) => {
+                ("Launch directory".into(), Some(path), None)
+            }
+            Choice::Bombyx(vm) => (vm.target.name.clone().into(), None, None),
+            Choice::Add => ("Add project…".into(), None, None),
+        };
+        let button = super::super::shortcut_tooltip(
+            settings::button(
+                cx,
+                ("project-choice", index),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .children(color.map(|color| {
+                        div().size(px(9.)).rounded_full().bg(rgb(color.rgb()))
+                    }))
+                    .child(div().min_w_0().child(name.into_owned())),
+            ),
+            "Open project choice",
+            "Enter when selected",
+        );
+        let row = if picker.selected == index {
+            picker.outline(button, Control::Projects, colors.accent)
+        } else {
+            button.border_1().border_color(rgba(0))
+        }
+        .when(picker.selected == index, |div| div.bg(rgb(colors.raised)))
+        .children(match choice {
+            Choice::Bombyx(vm) => {
+                Some(div().text_color(rgb(colors.muted)).child(format!(
+                    "Bombyx · {} · {}",
+                    vm.target.host,
+                    vm.state.label()
+                )))
+            }
+            _ => None,
+        })
+        .children(path.filter(|_| show_details).map(|path| {
+            div()
+                .min_w_0()
+                .text_color(rgb(colors.muted))
+                .child(path.to_string_lossy().into_owned())
+        }))
+        .on_click(cx.listener(move |view, _, window, cx| {
+            view.choose_project(index, window, cx);
+        }));
+        div()
+            .children(
+                heading.then(|| {
+                    div().text_color(rgb(colors.muted)).child("Bombyx")
+                }),
+            )
+            .child(row)
     }
 }

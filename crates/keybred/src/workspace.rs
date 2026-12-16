@@ -13,10 +13,13 @@ use crate::preferences::write_config;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub(crate) struct TabLocation {
+    // For VM tabs this is the workstation cwd. Bombyx resolves the guest checkout.
     pub(crate) directory: PathBuf,
     pub(crate) project: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<AgentSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bombyx: Option<crate::bombyx::Target>,
 }
 
 impl TabLocation {
@@ -27,6 +30,31 @@ impl TabLocation {
             .unwrap_or(fallback)
             .to_owned()
     }
+}
+
+#[test]
+fn workspace_round_trips_remote_identity_and_agent_session() {
+    let remote = TabLocation {
+        directory: PathBuf::from("local-launch-folder"),
+        bombyx: Some(crate::bombyx::Target {
+            name: "fixture".into(),
+            host: "vmhost".into(),
+            program: crate::session::TabProgram::Claude,
+        }),
+        agent: Some(AgentSession {
+            program: crate::session::TabProgram::Claude,
+            id: Some(uuid::Uuid::from_u128(42)),
+        }),
+        ..Default::default()
+    };
+    let saved = Workspace {
+        tabs: vec![remote],
+        ..Default::default()
+    };
+    assert_eq!(
+        Workspace::decode(&serde_json::to_string(&saved).unwrap()).unwrap(),
+        saved,
+    );
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -305,6 +333,7 @@ mod tests {
                 directory: directory.clone(),
                 project: Some(root.clone()),
                 agent: None,
+                bombyx: None,
             })]);
         recent.detach_project(Path::new("other"));
         assert!(
@@ -317,6 +346,7 @@ mod tests {
                 directory,
                 project: None,
                 agent: None,
+                bombyx: None,
             })]
         );
     }
@@ -357,11 +387,13 @@ mod tests {
                     directory: current.clone(),
                     project: None,
                     agent: None,
+                    bombyx: None,
                 },
                 TabLocation {
                     directory: current.join("sub dir"),
                     project: Some(current),
                     agent: None,
+                    bombyx: None,
                 },
             ],
         };
@@ -427,6 +459,7 @@ mod tests {
             directory: project.join("src"),
             project: Some(project.clone()),
             agent: Some(AgentSession { program, id }),
+            bombyx: None,
         })
         .to_vec();
         let workspace = Workspace {

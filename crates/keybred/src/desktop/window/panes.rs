@@ -334,8 +334,9 @@ impl TerminalWindow {
                 cx,
             ))
             .children(
-                tab.agent_program()
-                    .map(|_| self.render_auxiliary_tabs(id, cx)),
+                (tab.location.bombyx.is_none()
+                    && tab.agent_program().is_some())
+                .then(|| self.render_auxiliary_tabs(id, cx)),
             )
             .children(
                 cx.has_active_drag()
@@ -377,7 +378,10 @@ impl TerminalWindow {
     ) -> Div {
         let colors = ui_colors(cx);
         let project = tab.location.project.as_deref();
-        let name = tab_label(id, tab.program);
+        let name = tab.location.bombyx.as_ref().map_or_else(
+            || tab_label(id, tab.program),
+            |vm| format!("{} · {} · {}", vm.name, vm.host, vm.program.label()),
+        );
         div()
             .flex()
             .flex_none()

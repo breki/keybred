@@ -133,9 +133,13 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         for (id, saved) in states {
-            let Some((tab, program)) = self.tab(id).and_then(|tab| {
-                tab.agent_program().map(|program| (tab, program))
-            }) else {
+            let Some((tab, program)) = self
+                .tab(id)
+                .filter(|tab| tab.location.bombyx.is_none())
+                .and_then(|tab| {
+                    tab.agent_program().map(|program| (tab, program))
+                })
+            else {
                 continue;
             };
             let mut auxiliary = Auxiliary::new(saved.axis, cx);
@@ -267,6 +271,7 @@ impl TerminalWindow {
     ) {
         let Some((tab, program)) = self
             .tab(id)
+            .filter(|tab| tab.location.bombyx.is_none())
             .and_then(|tab| tab.agent_program().map(|program| (tab, program)))
         else {
             return;

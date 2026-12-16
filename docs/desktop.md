@@ -425,6 +425,25 @@ reflect the last report and expire when their reset time passes.
 
 ## Development and evidence
 
+### Bombyx project VMs
+
+Use **Open Project** (Ctrl+O) to find Bombyx projects. The picker reads
+your Bombyx configuration and shows each project's host and VM state.
+Install and sign in to the agent CLI inside the guest before using it.
+Choose Shell, Claude Code, or Codex to run it in the guest checkout.
+For stopped or uncreated VMs, select **Start & Open**. Enter any vault
+password at Bombyx's prompt in the terminal.
+
+On restart, Keybred reconnects tabs for running VMs. Use **Reconnect
+Bombyx terminal** (Ctrl+Shift+B) for disconnected tabs and confirm
+**Start & Open** if needed. Agent tabs with a saved conversation ID
+try to resume inside the guest. If resume fails or Keybred has no ID,
+you get a guest shell. Closing a tab leaves the VM running.
+
+Use a Bombyx executable on PATH that supports `list --tsv` and
+`shell --program`. Remote transcripts and notifications are tracked
+in [issue #4](https://github.com/breki/keybred/issues/4).
+
 ### Daily use on Linux
 
 Install or update the dedicated build with the script below. Start it with

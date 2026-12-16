@@ -247,7 +247,9 @@ impl InitialTabs {
         let deadline = Session::environment_deadline();
         for (index, mut location) in workspace.tabs.into_iter().enumerate() {
             location.directory = location.resolve(directory);
-            let shell = if let Some(agent) = location.agent {
+            let shell = if location.bombyx.is_some() {
+                Session::waiting_bombyx(&location.directory)
+            } else if let Some(agent) = location.agent {
                 Session::start_tab_before(
                     TabLaunch::Resume(agent),
                     &location.directory,
@@ -284,8 +286,7 @@ impl InitialTabs {
                 start_shell(directory)?,
                 TabLocation {
                     directory: directory.to_owned(),
-                    project: None,
-                    agent: None,
+                    ..Default::default()
                 },
             );
             initial.recent =
@@ -522,7 +523,7 @@ impl TerminalView {
                                     view.status = Some(error);
                                 }
                                 Output::Closed => {
-                                    if view.session.agent_program().is_some() {
+                                    if view.session.agent_program().is_some() && !view.session.is_bombyx() {
                                         if let Some(activity) = &mut view.activity {
                                             activity.reset();
                                         }

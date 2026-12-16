@@ -82,7 +82,7 @@ impl CodexReference {
             .then_some(id)
     }
 
-    fn matches(self, id: Uuid) -> bool {
+    pub(crate) fn matches(self, id: Uuid) -> bool {
         id.to_string().as_bytes().starts_with(&self.prefix)
     }
 

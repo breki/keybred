@@ -176,6 +176,7 @@ impl TerminalWindow {
                         directory,
                         project: Some(root),
                         agent: Some(agent),
+                        bombyx: None,
                     },
                     window,
                     cx,

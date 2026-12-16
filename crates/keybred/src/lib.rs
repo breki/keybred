@@ -1,6 +1,7 @@
 mod agent_activity;
 mod agent_session;
 mod agent_status;
+mod bombyx;
 pub mod desktop;
 mod pane_layout;
 mod preferences;

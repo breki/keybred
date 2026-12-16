@@ -85,15 +85,20 @@ impl TerminalWindow {
             Action::NewAgentSession => {
                 active.is_some_and(|tab| tab.program != TabProgram::Shell)
             }
+            Action::ReconnectBombyx => active.is_some_and(|tab| {
+                tab.location.bombyx.is_some()
+                    && !tab.view.read(cx).session.is_running()
+            }),
             Action::ProjectSettings => active.is_some_and(|tab| {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
             }),
             Action::Transcript
             | Action::AuxiliaryShell
-            | Action::RestartAgent => {
-                active.and_then(Tab::agent_program).is_some()
-            }
+            | Action::RestartAgent => active
+                .filter(|tab| tab.location.bombyx.is_none())
+                .and_then(Tab::agent_program)
+                .is_some(),
             Action::FocusAuxiliary
             | Action::ResizeAuxiliary
             | Action::RotateAuxiliary => self
@@ -164,6 +169,7 @@ impl TerminalWindow {
             Action::NewTerminal => self.open_project_picker(window, cx),
             Action::NewAgentSession => self.open_another_agent(window, cx),
             Action::RestartAgent => self.restart_agent(window, cx),
+            Action::ReconnectBombyx => self.reconnect_bombyx(window, cx),
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
             Action::NextTerminal | Action::PreviousTerminal => {

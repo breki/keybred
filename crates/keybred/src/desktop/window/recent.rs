@@ -169,6 +169,11 @@ impl TerminalWindow {
                     _ => return false,
                 };
                 search.is_empty()
+                    || location.bombyx.as_ref().is_some_and(|vm| {
+                        [vm.name.as_str(), vm.host.as_str(), vm.program.label()]
+                            .iter()
+                            .any(|text| text.to_lowercase().contains(&search))
+                    })
                     || [
                         location.directory.to_string_lossy().to_lowercase(),
                         project_name(
@@ -204,6 +209,11 @@ impl TerminalWindow {
                 self.select_tab(id, window, cx);
             }
             Some(RecentTerminal::Closed(mut location)) => {
+                if location.bombyx.is_some() {
+                    self.dismiss_recent(cx);
+                    self.show_saved_bombyx(location, None, true, window, cx);
+                    return;
+                }
                 let saved = RecentTerminal::Closed(location.clone());
                 let Some(fallback) = &self.shell_directory else {
                     return;
@@ -350,8 +360,18 @@ fn recent_row(
     open: bool,
     colors: super::super::UiColors,
 ) -> Div {
-    let name = project_name(
-        location.project.as_deref().unwrap_or(&location.directory),
+    let (name, detail, program) = location.bombyx.as_ref().map_or_else(
+        || {
+            (
+                project_name(
+                    location.project.as_deref().unwrap_or(&location.directory),
+                )
+                .into_owned(),
+                location.directory.display().to_string(),
+                program,
+            )
+        },
+        |vm| (vm.name.clone(), format!("Bombyx · {}", vm.host), vm.program),
     );
     let (state, color) = if open {
         ("Open", colors.success)
@@ -375,7 +395,7 @@ fn recent_row(
                     div()
                         .truncate()
                         .text_color(rgb(colors.muted))
-                        .child(location.directory.display().to_string()),
+                        .child(detail),
                 ),
         )
         .child(div().flex_none().text_color(rgb(color)).child(state))

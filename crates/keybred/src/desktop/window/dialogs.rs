@@ -115,7 +115,12 @@ impl TerminalWindow {
             Some(Kind::Sessions) => self.session_picker_key(event, window, cx),
             Some(Kind::Recent) => self.recent_key(event, window, cx),
             Some(Kind::OpenTab) => {
-                self.project_picker_key(&event.keystroke, window, cx);
+                self.project_picker_key(
+                    &event.keystroke,
+                    event.is_held,
+                    window,
+                    cx,
+                );
             }
             None => return false,
         }

@@ -108,7 +108,7 @@ impl StatusBar {
                         tab.view.entity_id(),
                         tab.view.read(cx).session.process_id(),
                         tab.location.directory.clone(),
-                        tab.agent_lookup(cx).filter(|_| tab.program != TabProgram::Shell),
+                        tab.agent_lookup(cx).filter(|_| tab.program != TabProgram::Shell && tab.location.bombyx.is_none()),
                         view.tabs.entries().iter()
                             .filter(|(_, tab)| tab.program != TabProgram::Shell)
                             .map(|(_, tab)| tab.view.entity_id())
@@ -178,7 +178,11 @@ impl StatusBar {
         text_size: Pixels,
         colors: UiColors,
     ) -> Div {
-        let status = self.cache.tab(view.tabs.active_id());
+        let local = view
+            .tabs
+            .active()
+            .is_some_and(|tab| tab.location.bombyx.is_none());
+        let status = self.cache.tab(view.tabs.active_id()).filter(|_| local);
         let counts: AgentCounts = view
             .tabs
             .entries()
@@ -189,7 +193,7 @@ impl StatusBar {
         let disk = status.and_then(|status| status.disk);
         let current_agent = view.tabs.active_id().and_then(|id| {
             let tab = view.tab(id)?;
-            (tab.program != TabProgram::Shell).then(|| {
+            (local && tab.program != TabProgram::Shell).then(|| {
                 self.cache
                     .agents
                     .get(&id)

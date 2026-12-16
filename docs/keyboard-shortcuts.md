@@ -20,6 +20,7 @@ moving their hands far from the home row.
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Restart the active agent | Ctrl+Alt+Shift+E | |
+| Reconnect a disconnected Bombyx terminal | Ctrl+Shift+B | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
 | Switch to previous open terminal | Ctrl+, | |

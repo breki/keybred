@@ -78,6 +78,8 @@ and this project adheres to
   its existing terminal, resuming when the session ID is available.
 - Show the active agent model, context usage, and recorded quota and reset times
   in the status bar when available.
+- Discover Bombyx projects in Open Project and launch a guest shell or agent,
+  with confirmed startup and workspace reconnection.
 
 ### Changed
 

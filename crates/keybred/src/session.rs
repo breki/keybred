@@ -180,6 +180,7 @@ pub struct Session {
     input: flume::Sender<Vec<u8>>,
     child: SessionChild,
     agent: Option<AgentTracking>,
+    bombyx: bool,
 }
 
 impl Session {
@@ -203,6 +204,57 @@ impl Session {
         directory: &Path,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         Self::start_tab_before(launch, directory, Self::environment_deadline())
+    }
+
+    pub(crate) fn start_bombyx(
+        target: &crate::bombyx::Target,
+        directory: &Path,
+        start: bool,
+        launch: TabLaunch,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        let program = launch.program();
+        let resume = match launch {
+            TabLaunch::New(_) => None,
+            TabLaunch::Resume(agent) => Some(agent),
+        };
+        let executable = crate::bombyx::executable()
+            .ok_or(SessionError::AgentUnavailable("bombyx"))?;
+        let mut command = CommandBuilder::new(executable);
+        command.args(["shell", "--expected-host", &target.host]);
+        if start {
+            command.arg("--start");
+        }
+        let tracking = if let Some(name) = program.executable() {
+            let tracking = AgentTracking::new(program, resume)
+                .map_err(|error| failure("prepare remote session", error))?;
+            command.args(["--program", name]);
+            if let Some(id) = tracking.probe().read().id {
+                let flag = if resume.is_some() {
+                    "--resume-id"
+                } else {
+                    "--new-session-id"
+                };
+                command.args([flag, &id.to_string()]);
+            }
+            Some(tracking)
+        } else {
+            None
+        };
+        command.args(["--", &target.name]);
+        let (mut session, output) =
+            Self::start_command(command, directory, "open Bombyx terminal")?;
+        session.agent = tracking;
+        session.bombyx = true;
+        Ok((session, output))
+    }
+
+    pub(crate) fn waiting_bombyx(
+        directory: &Path,
+    ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
+        #[cfg(windows)]
+        return Self::start("cmd.exe", &["/d", "/c", "exit"], directory);
+        #[cfg(not(windows))]
+        Self::start("/bin/sh", &["-c", "exit"], directory)
     }
 
     pub(crate) fn start_tab_before(
@@ -309,6 +361,16 @@ impl Session {
         self.child.clone()
     }
 
+    pub(crate) fn is_running(&self) -> bool {
+        self.child.0.try_lock().is_ok_and(|mut child| {
+            child.try_wait().is_ok_and(|status| status.is_none())
+        })
+    }
+
+    pub(crate) fn is_bombyx(&self) -> bool {
+        self.bombyx
+    }
+
     fn start_command(
         mut command: CommandBuilder,
         directory: &Path,
@@ -340,6 +402,7 @@ impl Session {
             input,
             child: SessionChild(Arc::new(Mutex::new(child))),
             agent: None,
+            bombyx: false,
         };
         let errors = output.clone();
         thread::Builder::new()

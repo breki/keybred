@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 mod agent_launch;
 mod auxiliary;
+mod bombyx_tabs;
 mod confirmation;
 mod dialogs;
 mod live_view;
@@ -70,6 +71,7 @@ struct AgentLookup {
     probe: Option<AgentSessionProbe>,
     saved: Option<AgentSession>,
     hint: Option<(CodexReference, bool)>,
+    remote: bool,
 }
 
 impl AgentLookup {
@@ -85,7 +87,13 @@ impl AgentLookup {
         if agent.program == TabProgram::Codex
             && let Some((reference, worked)) = self.hint
         {
-            agent.id = reference.resolve(agent.id, worked);
+            agent.id = if self.remote {
+                reference
+                    .id()
+                    .or(agent.id.filter(|id| reference.matches(*id)))
+            } else {
+                reference.resolve(agent.id, worked)
+            };
         }
         Some(agent)
     }
@@ -93,6 +101,9 @@ impl AgentLookup {
 
 impl Tab {
     fn agent_program(&self) -> Option<TabProgram> {
+        if self.location.bombyx.is_some() && self.program == TabProgram::Shell {
+            return None;
+        }
         let program = self
             .location
             .agent
@@ -115,6 +126,7 @@ impl Tab {
         (probe.is_some() || saved.is_some()).then(|| AgentLookup {
             probe,
             saved,
+            remote: self.location.bombyx.is_some(),
             hint: terminal
                 .activity
                 .as_ref()
@@ -129,7 +141,8 @@ impl Tab {
     fn snapshot(&self, cx: &gpui::App) -> TabLocation {
         let mut location = self.location.clone();
         location.agent = self.agent_session(cx);
-        if location.agent.is_none()
+        if location.bombyx.is_none()
+            && location.agent.is_none()
             && let Some(directory) =
                 self.view.read(cx).session.working_directory()
         {
@@ -282,6 +295,7 @@ impl TerminalWindow {
             status_bar: observer.is_none().then(|| StatusBar::new(cx)),
         };
         view.restore_auxiliary(initial.auxiliary, window, cx);
+        view.restore_bombyx(window, cx);
         view
     }
 
@@ -431,12 +445,22 @@ impl TerminalWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let terminal_id = terminal.entity_id();
         cx.subscribe_in(terminal, window, move |view, _, event, window, cx| {
             match event {
                 TerminalEvent::Closed
                     if matches!(role, TerminalRole::AuxiliaryShell) =>
                 {
                     view.close_auxiliary_shell(id, window, cx);
+                }
+                TerminalEvent::Closed if view.tab(id).is_some_and(|tab| tab.view.entity_id() != terminal_id) => {}
+                TerminalEvent::Closed if view.tab(id).is_some_and(|tab| tab.location.bombyx.is_some()) => {
+                    if let Some(tab) = view.tab(id) {
+                        tab.view.update(cx, |terminal, cx| {
+                            terminal.status.get_or_insert_with(|| "Bombyx disconnected. Use Reconnect Bombyx terminal in Quick Actions.".into());
+                            cx.notify();
+                        });
+                    }
                 }
                 TerminalEvent::Closed => view.close_tab(id, window, cx),
                 TerminalEvent::ActivityChanged => {
