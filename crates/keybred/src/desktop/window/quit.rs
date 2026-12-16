@@ -56,7 +56,7 @@ impl TerminalWindow {
             return;
         };
         if dialog.error.is_none()
-            && let Err(error) = self.save_workspace(cx)
+            && let Err(error) = self.save_workspace(Some(window), cx)
         {
             self.quit_dialog = Some(QuitDialog {
                 quit_selected: false,

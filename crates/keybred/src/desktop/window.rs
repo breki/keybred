@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod agent_launch;
+mod auxiliary;
 mod confirmation;
 mod live_view;
 mod panes;
@@ -43,7 +44,7 @@ use super::{
     TerminalEvent, TerminalView, Tooltip, WindowProfile, benchmark,
     chrome_button, native_edge, settings, titlebar, ui_colors,
 };
-use live_view::LiveView;
+use auxiliary::Auxiliary;
 use panes::PaneMenu;
 use project_picker::ProjectPicker;
 use quick_actions::QuickActions;
@@ -51,6 +52,12 @@ use quit::QuitDialog;
 use recent::RecentDialog;
 use session_picker::SessionPicker;
 use status_bar::StatusBar;
+
+#[derive(Clone, Copy)]
+enum TerminalRole {
+    Main,
+    AuxiliaryShell,
+}
 
 struct Tab {
     view: Entity<TerminalView>,
@@ -84,6 +91,14 @@ impl AgentLookup {
 }
 
 impl Tab {
+    fn agent_program(&self) -> Option<TabProgram> {
+        let program = self
+            .location
+            .agent
+            .map_or(self.program, |agent| agent.program);
+        (program != TabProgram::Shell).then_some(program)
+    }
+
     fn restore_launch_error(&self, error: Option<&String>, cx: &mut gpui::App) {
         if let Some(error) = error {
             self.view.update(cx, |terminal, _| {
@@ -126,7 +141,7 @@ impl Tab {
 pub(super) struct TerminalWindow {
     tabs: Tabs<Tab>,
     layout: Pane,
-    live_views: BTreeMap<usize, LiveView>,
+    auxiliary: BTreeMap<usize, Auxiliary>,
     sidebar: SidebarState,
     sidebar_selection: Option<sidebar::Target>,
     agent_launch: Option<agent_launch::AgentLaunch>,
@@ -205,7 +220,6 @@ impl TerminalWindow {
         }
         tabs.select(initial.active + 1);
         Self::observe_restored_tabs(&tabs, &initial.launch_errors, window, cx);
-        let live_views = LiveView::restore(&initial.transcripts, &tabs, cx);
         if shell_directory.is_some() {
             sidebar::watch_session_titles(preferences_path.as_deref(), cx);
         }
@@ -233,10 +247,10 @@ impl TerminalWindow {
                     .ok()
                 })
                 .flatten();
-        Self {
+        let mut view = Self {
             tabs,
             layout: initial.layout,
-            live_views,
+            auxiliary: BTreeMap::new(),
             sidebar: initial.sidebar,
             sidebar_selection: None,
             agent_launch: None,
@@ -260,7 +274,9 @@ impl TerminalWindow {
             session_scan_running: false,
             session_titles: BTreeMap::new(),
             status_bar: observer.is_none().then(|| StatusBar::new(cx)),
-        }
+        };
+        view.restore_auxiliary(initial.auxiliary, window, cx);
+        view
     }
 
     pub(super) fn track_placement(
@@ -300,12 +316,16 @@ impl TerminalWindow {
         cx: &gpui::App,
     ) {
         self.save_placement(window);
-        if let Err(error) = self.save_workspace(cx) {
+        if let Err(error) = self.save_workspace(Some(window), cx) {
             eprintln!("save workspace: {error}");
         }
     }
 
-    fn save_workspace(&self, cx: &gpui::App) -> std::io::Result<()> {
+    fn save_workspace(
+        &self,
+        window: Option<&Window>,
+        cx: &gpui::App,
+    ) -> std::io::Result<()> {
         let Some(path) = self.preferences_path.as_deref().map(workspace_path)
         else {
             return Ok(());
@@ -330,11 +350,17 @@ impl TerminalWindow {
                 ids.iter().position(|candidate| *candidate == id)
             }),
             sidebar: self.sidebar.clone(),
-            transcripts: ids
+            transcripts: BTreeMap::new(),
+            auxiliary: ids
                 .iter()
                 .enumerate()
                 .filter_map(|(index, id)| {
-                    self.open_transcript(*id).map(|view| (index, view.axis))
+                    self.auxiliary.get(id).map(|view| {
+                        let mut state = view.snapshot(cx);
+                        state.focused = window
+                            .is_some_and(|window| view.has_focus(window, cx));
+                        (index, state)
+                    })
                 })
                 .collect(),
         }
@@ -349,12 +375,20 @@ impl TerminalWindow {
     ) {
         for (id, tab) in tabs.entries() {
             tab.restore_launch_error(errors.get(&(id - 1)), cx);
-            Self::observe(*id, &tab.view, window, cx);
+            Self::observe(*id, &tab.view, TerminalRole::Main, window, cx);
         }
     }
 
     pub(super) fn active(&self) -> Option<&Entity<TerminalView>> {
         self.tabs.active().map(|tab| &tab.view)
+    }
+
+    fn terminal_views(&self) -> impl Iterator<Item = &Entity<TerminalView>> {
+        self.tabs
+            .entries()
+            .iter()
+            .map(|(_, tab)| &tab.view)
+            .chain(self.auxiliary.values().filter_map(Auxiliary::shell))
     }
 
     pub(super) fn interface_style<'a>(
@@ -375,8 +409,8 @@ impl TerminalWindow {
             return;
         }
         cx.set_global(colors);
-        for (_, tab) in self.tabs.entries() {
-            tab.view.update(cx, |terminal, cx| {
+        for terminal in self.terminal_views() {
+            terminal.update(cx, |terminal, cx| {
                 terminal.apply_theme(colors.scheme);
                 cx.notify();
             });
@@ -387,11 +421,17 @@ impl TerminalWindow {
     fn observe(
         id: usize,
         terminal: &Entity<TerminalView>,
+        role: TerminalRole,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
         cx.subscribe_in(terminal, window, move |view, _, event, window, cx| {
             match event {
+                TerminalEvent::Closed
+                    if matches!(role, TerminalRole::AuxiliaryShell) =>
+                {
+                    view.close_auxiliary_shell(id, window, cx);
+                }
                 TerminalEvent::Closed => view.close_tab(id, window, cx),
                 TerminalEvent::ActivityChanged => {
                     if view.tabs.active_id() == Some(id)
@@ -404,8 +444,8 @@ impl TerminalWindow {
                 TerminalEvent::AppearanceSaved(appearance, interface) => {
                     view.appearance = appearance.clone();
                     view.interface = interface.clone();
-                    for (_, tab) in view.tabs.entries() {
-                        tab.view.update(cx, |terminal, cx| {
+                    for terminal in view.terminal_views() {
+                        terminal.update(cx, |terminal, cx| {
                             terminal.global_appearance = appearance.clone();
                             terminal.interface = interface.clone();
                             terminal.reload_appearance(cx);
@@ -421,14 +461,21 @@ impl TerminalWindow {
                 TerminalEvent::ProjectAppearanceSaved(root, appearance) => {
                     view.projects
                         .set_appearance(root.clone(), appearance.clone());
-                    for (_, tab) in view.tabs.entries() {
+                    for (id, tab) in view.tabs.entries() {
                         if tab.location.project.as_ref() == Some(root) {
-                            tab.view.update(cx, |terminal, cx| {
-                                if let Some(project) = &mut terminal.project {
-                                    project.appearance = appearance.clone();
-                                    terminal.reload_appearance(cx);
-                                }
-                            });
+                            for terminal in std::iter::once(&tab.view).chain(
+                                view.auxiliary
+                                    .get(id)
+                                    .and_then(Auxiliary::shell),
+                            ) {
+                                terminal.update(cx, |terminal, cx| {
+                                    if let Some(project) = &mut terminal.project
+                                    {
+                                        project.appearance = appearance.clone();
+                                        terminal.reload_appearance(cx);
+                                    }
+                                });
+                            }
                         }
                     }
                     cx.notify();
@@ -461,7 +508,7 @@ impl TerminalWindow {
             self.layout.place(previous, id, None);
         }
         self.recent.visit(id);
-        Self::observe(id, &terminal, window, cx);
+        Self::observe(id, &terminal, TerminalRole::Main, window, cx);
         self.project_picker = None;
         self.focus_active(window, cx);
     }
@@ -544,9 +591,7 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(view) = self.live_views.remove(&id) {
-            view.release_images(cx);
-        }
+        self.release_auxiliary(id, cx);
         let was_active = self.tabs.active_id() == Some(id);
         if let Some((_, tab)) =
             self.tabs.entries().iter().find(|(key, _)| *key == id)

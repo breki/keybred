@@ -23,7 +23,10 @@ pub(super) enum Action {
     Layout,
     HidePane,
     Transcript,
-    FocusTranscript,
+    AuxiliaryShell,
+    FocusAuxiliary,
+    ResizeAuxiliary,
+    RotateAuxiliary,
     CopyMode,
     CopySelection,
     Paste,
@@ -48,7 +51,10 @@ impl Action {
         Self::Layout,
         Self::HidePane,
         Self::Transcript,
-        Self::FocusTranscript,
+        Self::AuxiliaryShell,
+        Self::FocusAuxiliary,
+        Self::ResizeAuxiliary,
+        Self::RotateAuxiliary,
         Self::CopyMode,
         Self::CopySelection,
         Self::Paste,
@@ -86,8 +92,18 @@ impl Action {
             Self::Layout => ("Choose pane layout", "Ctrl+Alt+Shift+L"),
             Self::HidePane => ("Hide active pane", "Ctrl+Alt+W"),
             Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+V"),
-            Self::FocusTranscript => {
-                ("Switch focus between terminal and transcript", "Ctrl+Alt+F")
+            Self::AuxiliaryShell => {
+                ("Show or hide session shell", "Ctrl+Alt+Shift+V")
+            }
+            Self::FocusAuxiliary => (
+                "Switch focus between agent and auxiliary pane",
+                "Ctrl+Alt+F",
+            ),
+            Self::ResizeAuxiliary => {
+                ("Resize auxiliary split", "Ctrl+Alt+Shift+F")
+            }
+            Self::RotateAuxiliary => {
+                ("Switch auxiliary split direction", "Ctrl+Alt+Shift+O")
             }
             Self::CopyMode => ("Enter terminal copy mode", "Ctrl+Shift+X"),
             Self::CopySelection => ("Copy terminal selection", "Ctrl+Shift+C"),
@@ -108,7 +124,7 @@ impl Action {
         match self {
             Self::Settings | Self::ProjectSettings => Some(icons::SETTINGS),
             Self::Layout => Some(icons::LAYOUT),
-            Self::Transcript | Self::FocusTranscript => Some(icons::TRANSCRIPT),
+            Self::Transcript => Some(icons::TRANSCRIPT),
             Self::HidePane => Some(icons::HIDE_PANE),
             Self::RecentTerminals
             | Self::RecentSessions

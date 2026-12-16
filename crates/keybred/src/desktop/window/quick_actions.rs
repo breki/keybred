@@ -7,8 +7,9 @@ use gpui::{
     div, px, rgb, rgba,
 };
 
-use super::{Action, TerminalWindow, settings, ui_colors};
+use super::{Action, Tab, TerminalWindow, settings, ui_colors};
 use crate::session::TabProgram;
+use crate::workspace::AuxiliaryPane;
 
 pub(super) struct QuickActions {
     focus: FocusHandle,
@@ -89,13 +90,16 @@ impl TerminalWindow {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
             }),
-            Action::Transcript => {
-                active.is_some_and(|tab| tab.program != TabProgram::Shell)
+            Action::Transcript | Action::AuxiliaryShell => {
+                active.and_then(Tab::agent_program).is_some()
             }
-            Action::FocusTranscript => self
+            Action::FocusAuxiliary
+            | Action::ResizeAuxiliary
+            | Action::RotateAuxiliary => self
                 .tabs
                 .active_id()
-                .is_some_and(|id| self.open_transcript(id).is_some()),
+                .and_then(|id| self.auxiliary.get(&id))
+                .is_some_and(super::Auxiliary::is_visible),
             Action::NextTerminal => self.tabs.adjacent(true).is_some(),
             Action::PreviousTerminal => self.tabs.adjacent(false).is_some(),
             Action::PreviousOpenTerminal => {
@@ -183,8 +187,18 @@ impl TerminalWindow {
             | Action::CopySelection
             | Action::Paste => {
                 self.sidebar_selection = None;
-                self.focus_active(window, cx);
-                if let Some(terminal) = self.active() {
+                let auxiliary = matches!(
+                    action,
+                    Action::CopyMode | Action::CopySelection | Action::Paste
+                )
+                .then(|| self.focused_auxiliary_shell(window, cx))
+                .flatten();
+                if auxiliary.is_none() {
+                    self.focus_active(window, cx);
+                }
+                if let Some(terminal) =
+                    auxiliary.as_ref().or_else(|| self.active())
+                {
                     terminal.update(cx, |terminal, cx| match action {
                         Action::CopyMode => terminal.start_copy_action(cx),
                         Action::CopySelection => terminal.copy_selection(cx),
@@ -205,12 +219,27 @@ impl TerminalWindow {
                     self.hide_pane(id, window, cx);
                 }
             }
-            Action::Transcript => {
+            Action::Transcript | Action::AuxiliaryShell => {
                 if let Some(id) = self.tabs.active_id() {
-                    self.toggle_live_view(id, window, cx);
+                    let pane = if action == Action::Transcript {
+                        AuxiliaryPane::Transcript
+                    } else {
+                        AuxiliaryPane::Shell
+                    };
+                    self.toggle_auxiliary(id, pane, window, cx);
                 }
             }
-            Action::FocusTranscript => self.focus_transcript(window, cx),
+            Action::FocusAuxiliary => self.focus_auxiliary(window, cx),
+            Action::ResizeAuxiliary => {
+                if let Some(id) = self.tabs.active_id() {
+                    self.focus_auxiliary_divider(id, window, cx);
+                }
+            }
+            Action::RotateAuxiliary => {
+                if let Some(id) = self.tabs.active_id() {
+                    self.rotate_auxiliary(id, cx);
+                }
+            }
             Action::Quit => self.open_quit(cx),
         }
     }

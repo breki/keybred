@@ -105,6 +105,9 @@ impl StatusBar {
             .entries()
             .iter()
             .map(|(_, tab)| tab.program)
+            .chain(view.auxiliary.values().filter_map(|auxiliary| {
+                auxiliary.shell().map(|_| TabProgram::Shell)
+            }))
             .collect();
         let git = (self.tab == active_tab)
             .then_some(self.data.git.as_ref())

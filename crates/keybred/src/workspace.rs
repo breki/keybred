@@ -39,8 +39,68 @@ pub(crate) struct Workspace {
     pub(crate) sidebar: SidebarState,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) transcripts: BTreeMap<usize, Axis>, // Saved tab indices.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) auxiliary: BTreeMap<usize, AuxiliaryState>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) recent: Vec<RecentTerminal>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AuxiliaryPane {
+    Transcript,
+    Shell,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct AuxiliaryState {
+    pub(crate) axis: Axis,
+    pub(crate) proportion: u8,
+    pub(crate) visible: Option<AuxiliaryPane>,
+    pub(crate) transcript: bool,
+    pub(crate) shell_directory: Option<PathBuf>,
+    #[serde(default)]
+    pub(crate) focused: bool,
+}
+
+impl AuxiliaryState {
+    pub(crate) const DEFAULT_PROPORTION: u8 = 50;
+    pub(crate) const MIN_PROPORTION: u8 = 20;
+    pub(crate) const MAX_PROPORTION: u8 = 80;
+
+    pub(crate) fn new(axis: Axis) -> Self {
+        Self {
+            axis,
+            proportion: Self::DEFAULT_PROPORTION,
+            visible: None,
+            transcript: false,
+            shell_directory: None,
+            focused: false,
+        }
+    }
+
+    pub(crate) fn legacy_transcript(axis: Axis) -> Self {
+        Self {
+            visible: Some(AuxiliaryPane::Transcript),
+            transcript: true,
+            ..Self::new(axis)
+        }
+    }
+
+    pub(crate) fn remap(
+        legacy: BTreeMap<usize, Axis>,
+        saved: BTreeMap<usize, Self>,
+        ids: &[Option<usize>],
+    ) -> BTreeMap<usize, Self> {
+        legacy
+            .into_iter()
+            .map(|(index, axis)| (index, Self::legacy_transcript(axis)))
+            .chain(saved)
+            .filter_map(|(index, state)| {
+                ids.get(index).copied().flatten().map(|id| (id, state))
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -269,6 +329,17 @@ mod tests {
         let workspace = Workspace {
             active: 1,
             transcripts: BTreeMap::from([(1, Axis::Vertical)]),
+            auxiliary: BTreeMap::from([(
+                0,
+                AuxiliaryState {
+                    proportion: 65,
+                    visible: Some(AuxiliaryPane::Shell),
+                    transcript: true,
+                    shell_directory: Some(current.clone()),
+                    focused: true,
+                    ..AuxiliaryState::new(Axis::Vertical)
+                },
+            )]),
             recent: Vec::new(),
             layout: Some(Pane::split(
                 crate::pane_layout::Axis::Horizontal,
@@ -313,6 +384,22 @@ mod tests {
         fs::write(&path, "invalid").unwrap();
         assert!(Workspace::load(&path).is_err());
         fs::remove_dir_all(directory).unwrap();
+        let remapped = AuxiliaryState::remap(
+            BTreeMap::from([
+                (0, Axis::Horizontal),
+                (1, Axis::Vertical),
+                (2, Axis::Horizontal),
+            ]),
+            workspace.auxiliary,
+            &[Some(10), Some(20), None],
+        );
+        assert_eq!(remapped.len(), 2);
+        assert_eq!(remapped[&10].visible, Some(AuxiliaryPane::Shell));
+        assert!(remapped[&10].focused);
+        assert_eq!(
+            remapped[&20],
+            AuxiliaryState::legacy_transcript(Axis::Vertical)
+        );
     }
 
     #[test]
@@ -346,6 +433,7 @@ mod tests {
             tabs,
             active: 2,
             transcripts: BTreeMap::new(),
+            auxiliary: BTreeMap::new(),
             recent: Vec::new(),
             layout: None,
             sidebar: SidebarState::default(),

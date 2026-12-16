@@ -62,8 +62,11 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+click | Open a terminal web link in the default browser |
 | Ctrl+Shift+A | Search and run a Keybred action |
-| Ctrl+Alt+V | Toggle the active agent terminal’s live transcript |
-| Ctrl+Alt+F | Switch focus between the terminal and its open transcript |
+| Ctrl+Alt+V | Toggle the active agent session’s transcript pane |
+| Ctrl+Alt+Shift+V | Toggle the active agent session’s shell pane |
+| Ctrl+Alt+F | Switch focus between the agent and its visible auxiliary pane |
+| Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
+| Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
 | Ctrl+Alt+S | Open terminal settings |
 | Ctrl+Alt+Shift+S | Open the active project's appearance settings |
 | Ctrl+O / + button | Open the project picker from the workspace |
@@ -77,8 +80,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+R | Focus the sidebar resize handle |
 | Ctrl+Alt+B | Show or hide the project sidebar |
 | Ctrl+Alt+Shift+L | Choose a pane layout |
-| Ctrl+Alt+W / Hide | Hide the focused pane and keep its terminal running |
-| Ctrl+Shift+W / × button | End a terminal |
+| Ctrl+Alt+W / Hide | Hide the active workspace pane and keep its terminals running |
+| Ctrl+Shift+W / × button | End the active workspace terminal and its auxiliary shell |
 | Ctrl+Shift+Q | Open the quit confirmation |
 | Left-button drag | Select terminal text for copying with Ctrl+Shift+C |
 | Mouse wheel | Scroll history; send arrows in an alternate screen |
@@ -110,15 +113,30 @@ terminal palettes, including any project tint. Once the dropdown closes,
 press Enter to save or Escape to restore the saved theme.
 Follow System is the default and updates when the desktop theme changes.
 
-### Live transcripts
+### Agent session panes
 
-Open **Live transcript** in a Claude Code or Codex pane header, or press
-Ctrl+Alt+V. The read-only view follows messages written to that terminal's
-local session log. Use **Switch split** or O while the transcript is
-focused to place it to the right of or below the terminal. The workspace
-remembers which transcripts were open and their split directions. Closing
-the transcript keeps its prepared contents while the terminal stays
-open. Reopening it picks up new log entries.
+The bottom of each Claude Code or Codex terminal has **Transcript** and
+**Shell** tabs. The transcript follows the session’s local log. The shell
+starts in the folder where the agent session began. Use the agent's
+existing Projects sidebar entry to reach both panes.
+
+Select a tab to show its pane. Select it again to hide it. Each agent
+session can show one auxiliary pane at a time. The shell keeps running
+while hidden, and its tab shows **Shell · running**. Type `exit` in the
+shell to end it.
+
+Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+F,
+then Left/Right for a side-by-side split or Up/Down for a stacked split.
+Enter or Escape returns to the agent. Use **Switch split**,
+Ctrl+Alt+Shift+O, or O in the transcript to change the split direction.
+
+Keybred restores the pane selection, split direction and size, and
+auxiliary focus on restart. Keybred starts a fresh shell in its saved
+working directory on Linux when available and uses the agent's starting
+directory otherwise. An open transcript reloads from the session log.
+Hidden panes stay hidden.
+
+### Live transcripts
 
 The transcript scrolls to new messages by default. Scroll or select a
 block to pause automatic scrolling while messages keep arriving. With the

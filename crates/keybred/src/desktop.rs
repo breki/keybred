@@ -38,7 +38,7 @@ use self::window::TerminalWindow;
 use self::window_placement::WindowPlacement;
 use self::window_state::MIN_WINDOW_SIZE;
 use crate::agent_activity::{AgentActivity, Badge};
-use crate::pane_layout::{Axis, Pane};
+use crate::pane_layout::Pane;
 use crate::preferences::{
     DEFAULT_LINE_HEIGHT, InterfacePreferences, LineHeight, RowMetrics,
     TerminalPreferences, adjust_line_height, adjust_size,
@@ -219,7 +219,7 @@ struct InitialTabs {
     recent: RecentTerminals,
     layout: Pane,
     sidebar: SidebarState,
-    transcripts: BTreeMap<usize, Axis>,
+    auxiliary: BTreeMap<usize, crate::workspace::AuxiliaryState>,
 }
 
 impl InitialTabs {
@@ -231,7 +231,7 @@ impl InitialTabs {
             recent: RecentTerminals::restore(Vec::new(), &[Some(1)], 1),
             layout: Pane::Terminal(1),
             sidebar: SidebarState::default(),
-            transcripts: BTreeMap::new(),
+            auxiliary: BTreeMap::new(),
         }
     }
 
@@ -323,17 +323,11 @@ impl InitialTabs {
                 recent,
                 layout,
                 sidebar: workspace.sidebar,
-                transcripts: workspace
-                    .transcripts
-                    .into_iter()
-                    .filter_map(|(index, axis)| {
-                        restored_ids
-                            .get(index)
-                            .copied()
-                            .flatten()
-                            .map(|id| (id, axis))
-                    })
-                    .collect(),
+                auxiliary: crate::workspace::AuxiliaryState::remap(
+                    workspace.transcripts,
+                    workspace.auxiliary,
+                    &restored_ids,
+                ),
             })
         }
     }

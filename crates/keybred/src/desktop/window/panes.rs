@@ -291,7 +291,10 @@ impl TerminalWindow {
             return div().into_any_element();
         };
         let active = self.tabs.active_id() == Some(id);
-        let terminal_focused = self.open_transcript(id).is_some()
+        let terminal_focused = self
+            .auxiliary
+            .get(&id)
+            .is_some_and(super::Auxiliary::is_visible)
             && tab.view.read(cx).focus.is_focused(window);
         div()
             .id(("terminal-pane", id))
@@ -323,7 +326,17 @@ impl TerminalWindow {
                 }),
             )
             .child(self.pane_header(id, tab, terminal_focused, cx))
-            .child(self.render_pane_content(id, tab, terminal_focused, cx))
+            .child(self.render_pane_content(
+                id,
+                tab,
+                terminal_focused,
+                window,
+                cx,
+            ))
+            .children(
+                tab.agent_program()
+                    .map(|_| self.render_auxiliary_tabs(id, cx)),
+            )
             .children(
                 cx.has_active_drag()
                     .then(|| Self::drop_zone(id, Placement::Right, cx)),
@@ -340,8 +353,9 @@ impl TerminalWindow {
         id: usize,
         tab: &Tab,
         terminal_focused: bool,
+        window: &Window,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> impl IntoElement {
         let terminal = div()
             .flex()
             .flex_1()
@@ -351,21 +365,7 @@ impl TerminalWindow {
             .when(terminal_focused, |div| {
                 div.relative().child(focus_stripe(ui_colors(cx)))
             });
-        let content = div().flex().flex_1().min_w_0().min_h_0().child(terminal);
-        let Some(live) = self.open_transcript(id) else {
-            return content;
-        };
-        let vertical = live.axis == Axis::Vertical;
-        content.when(vertical, Styled::flex_col).child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .when_else(vertical, Styled::border_t_1, Styled::border_l_1)
-                .border_color(rgb(ui_colors(cx).border))
-                .child(live.render()),
-        )
+        self.render_auxiliary_split(id, terminal, window, cx)
     }
 
     fn pane_header(
@@ -401,24 +401,6 @@ impl TerminalWindow {
                 terminal_focused
                     .then(|| focus_badge("Terminal focused", colors)),
             )
-            .children((tab.program != TabProgram::Shell).then(|| {
-                let label = if self.open_transcript(id).is_some() {
-                    "Hide transcript"
-                } else {
-                    "Live transcript"
-                };
-                settings::action_button(
-                    cx,
-                    ("toggle-transcript", id),
-                    label,
-                    Action::Transcript,
-                )
-                .on_click(cx.listener(
-                    move |view, _, window, cx| {
-                        view.toggle_live_view(id, window, cx);
-                    },
-                ))
-            }))
             .children((self.tabs.entries().len() > 1).then(|| {
                 settings::action_button(
                     cx,

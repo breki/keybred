@@ -1,6 +1,6 @@
 //! Read-only, keyboard-navigable transcript for a single agent terminal.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -15,14 +15,13 @@ use gpui::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::pane_layout::Axis;
 use crate::session::TabProgram;
 use crate::transcript::{
     Block, BlockKind, ClaudeCall, Inline, Role, Status, ToolEvent, ToolResult,
     TranscriptReader, Update,
 };
 
-use super::{Action, Tab, Tabs, TerminalWindow, panes, settings};
+use super::{Tab, TerminalWindow, panes, settings};
 use crate::desktop::{TerminalView, UiColors, ui_colors};
 
 const HISTORY_PAGE_SIZE: usize = 200;
@@ -65,35 +64,17 @@ fn older_history_preserves_the_initial_top_row() {
 }
 
 pub(super) struct LiveView {
-    pub(super) axis: Axis,
-    open: bool,
     panel: Entity<TranscriptPanel>,
 }
 
 impl LiveView {
-    pub(super) fn restore(
-        settings: &BTreeMap<usize, Axis>,
-        tabs: &Tabs<Tab>,
-        cx: &mut Context<TerminalWindow>,
-    ) -> BTreeMap<usize, Self> {
-        tabs.entries()
-            .iter()
-            .filter_map(|(id, tab)| {
-                let axis = *settings.get(id)?;
-                (tab.program != TabProgram::Shell)
-                    .then(|| (*id, Self::new(axis, *id, tab, cx)))
-            })
-            .collect()
-    }
-
     pub(super) fn new(
-        axis: Axis,
         id: usize,
+        program: TabProgram,
         tab: &Tab,
         cx: &mut Context<TerminalWindow>,
     ) -> Self {
         let parent = cx.weak_entity();
-        let program = tab.program;
         let terminal = tab.view.clone();
         let directory = tab.location.directory.clone();
         let project = tab.location.project.clone();
@@ -102,15 +83,15 @@ impl LiveView {
                 parent, id, program, terminal, directory, project, cx,
             )
         });
-        Self {
-            axis,
-            open: true,
-            panel,
-        }
+        Self { panel }
     }
 
     pub(super) fn render(&self) -> impl IntoElement {
         self.panel.clone()
+    }
+
+    pub(super) fn focus(&self, cx: &App) -> FocusHandle {
+        self.panel.read(cx).focus.clone()
     }
 
     pub(super) fn release_images(&self, cx: &mut App) {
@@ -921,7 +902,7 @@ impl TranscriptPanel {
             "o" if !held => {
                 let _ = self
                     .parent
-                    .update(cx, |view, cx| view.rotate_live_view(self.id, cx));
+                    .update(cx, |view, cx| view.rotate_auxiliary(self.id, cx));
             }
             "pageup" | "pagedown" if !shift => {
                 self.following = false;
@@ -1145,9 +1126,6 @@ impl Render for TranscriptPanel {
         let colors = ui_colors(cx);
         let focused = self.focus.is_focused(window);
         let panel = cx.weak_entity();
-        let close = self.parent.clone();
-        let rotate = self.parent.clone();
-        let id = self.id;
         let empty = match self.status {
             Status::WaitingForSession => "Waiting for the agent session",
             Status::WaitingForLog => "Waiting for the agent’s conversation log",
@@ -1176,7 +1154,7 @@ impl Render for TranscriptPanel {
                 panel.focus.focus(window);
                 cx.stop_propagation();
             }))
-            .child(self.header(close, rotate, id, focused, cx))
+            .child(self.header(focused, cx))
             .children((self.list.item_count() > 0 && self.status == Status::UnreadableLog).then(|| {
                 gpui::div().px_3().py_1().text_color(rgb(colors.error)).child(empty)
             }))
@@ -1195,14 +1173,7 @@ impl Render for TranscriptPanel {
 }
 
 impl TranscriptPanel {
-    fn header(
-        &self,
-        close: WeakEntity<TerminalWindow>,
-        rotate: WeakEntity<TerminalWindow>,
-        id: usize,
-        focused: bool,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn header(&self, focused: bool, cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
         div()
             .flex()
@@ -1249,113 +1220,5 @@ impl TranscriptPanel {
                     },
                 )),
             )
-            .child(
-                settings::key_button(
-                    cx,
-                    "transcript-direction",
-                    "Switch split",
-                    "O",
-                )
-                .on_click(move |_, _, cx| {
-                    let _ = rotate.update(cx, |view, cx| {
-                        view.rotate_live_view(id, cx);
-                    });
-                }),
-            )
-            .child(
-                settings::action_button(
-                    cx,
-                    "transcript-close",
-                    "Close",
-                    Action::Transcript,
-                )
-                .on_click(move |_, window, cx| {
-                    let _ = close.update(cx, |view, cx| {
-                        view.close_live_view(id, window, cx);
-                    });
-                }),
-            )
-    }
-}
-
-impl TerminalWindow {
-    pub(super) fn open_transcript(&self, id: usize) -> Option<&LiveView> {
-        self.live_views.get(&id).filter(|view| view.open)
-    }
-
-    pub(super) fn close_live_view(
-        &mut self,
-        id: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(view) = self.live_views.get_mut(&id) {
-            view.open = false;
-            if self.tabs.active_id() == Some(id) {
-                self.focus_active(window, cx);
-            }
-            cx.notify();
-        }
-    }
-
-    pub(super) fn rotate_live_view(
-        &mut self,
-        id: usize,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(view) = self.live_views.get_mut(&id) {
-            view.axis = match view.axis {
-                Axis::Horizontal => Axis::Vertical,
-                Axis::Vertical => Axis::Horizontal,
-            };
-            cx.notify();
-        }
-    }
-
-    pub(super) fn toggle_live_view(
-        &mut self,
-        id: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.open_transcript(id).is_some() {
-            self.close_live_view(id, window, cx);
-            return;
-        }
-        if let Some(view) = self.live_views.get_mut(&id) {
-            view.open = true;
-        } else if let Some(tab) =
-            self.tab(id).filter(|tab| tab.program != TabProgram::Shell)
-        {
-            let live = LiveView::new(Axis::Horizontal, id, tab, cx);
-            self.live_views.insert(id, live);
-        }
-        if let Some(view) = self.open_transcript(id) {
-            let focus = view.panel.read(cx).focus.clone();
-            self.select_tab(id, window, cx);
-            focus.focus(window);
-        }
-    }
-
-    pub(super) fn focus_transcript(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self
-            .tabs
-            .active_id()
-            .and_then(|id| self.open_transcript(id))
-        else {
-            return;
-        };
-        let focus = view.panel.read(cx).focus.clone();
-        self.sidebar_selection = None;
-        if focus.is_focused(window) {
-            self.focus_active(window, cx);
-        } else {
-            focus.focus(window);
-            cx.notify();
-        }
     }
 }

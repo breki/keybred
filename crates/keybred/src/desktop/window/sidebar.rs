@@ -604,9 +604,23 @@ impl TerminalWindow {
                 terminal.reload_appearance(cx);
             });
         }
+        for shell in self.auxiliary.values().filter_map(|pane| pane.shell()) {
+            if shell
+                .read(cx)
+                .project
+                .as_ref()
+                .is_some_and(|project| project.root == root)
+            {
+                shell.update(cx, |terminal, cx| {
+                    terminal.cancel_settings(cx);
+                    terminal.project = None;
+                    terminal.reload_appearance(cx);
+                });
+            }
+        }
         self.recent.detach_project(&root);
         self.sidebar.collapsed.remove(&Some(root));
-        if let Err(error) = self.save_workspace(cx) {
+        if let Err(error) = self.save_workspace(None, cx) {
             if let Some(dialog) = &mut self.remove_project_dialog {
                 dialog.error = Some(format!(
                     "Project removed. Could not save the workspace: {error}"

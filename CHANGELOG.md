@@ -70,6 +70,9 @@ and this project adheres to
 - Launch and resume agent terminals with project environments from mise, direnv,
   or a local Python virtual environment. Show the direnv configuration that
   needs approval before launching an agent.
+- Open a Shell or live Transcript beside each Claude Code or Codex session.
+  Resize the shared split by keyboard or mouse, hide the shell while it runs,
+  and restore the pane selection, size, and orientation on restart.
 
 ### Changed
 
