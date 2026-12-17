@@ -87,6 +87,13 @@ impl TerminalModel {
         self.term.selection_to_string()
     }
 
+    /// Return the selected text and exit keyboard copy mode.
+    pub(crate) fn complete_copy(&mut self) -> Option<String> {
+        let text = self.copied_text();
+        self.stop_copy_mode();
+        text
+    }
+
     pub(crate) fn start_mouse_selection(
         &mut self,
         column: usize,
@@ -141,6 +148,7 @@ mod tests {
         model.scroll(1);
         model.start_mouse_selection(1, 0, Side::Left);
         model.extend_mouse_selection(1, 1, Side::Right);
+        assert_eq!(model.complete_copy().as_deref(), Some("bcdef"));
         assert_eq!(model.copied_text().as_deref(), Some("bcdef"));
         assert_eq!(model.copy_mode(), None);
         model.start_mouse_selection(1, 1, Side::Right);
@@ -225,11 +233,16 @@ mod tests {
         model.start_copy_mode();
         assert_eq!(model.copied_text().as_deref(), Some("中z"));
         assert_ne!(model.frame().cells[2].background, model.theme.background);
-        model.stop_copy_mode();
-        model.stop_copy_mode();
+        assert_eq!(model.complete_copy().as_deref(), Some("中z"));
         assert_eq!(model.copy_mode(), None);
         assert!(model.copied_text().is_none());
         assert_eq!(model.frame().cells[2].background, model.theme.background);
+
+        model.start_copy_mode();
+        assert!(model.complete_copy().is_none());
+        assert_eq!(model.copy_mode(), None);
+        model.stop_copy_mode();
+        assert_eq!(model.copy_mode(), None);
     }
 
     #[test]

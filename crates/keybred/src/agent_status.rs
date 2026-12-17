@@ -21,6 +21,8 @@ const STATUS_FILE: &str = "status.json";
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AgentStatus {
     pub(crate) model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) effort: Option<String>,
     pub(crate) context: Option<f64>,
     pub(crate) limits: Vec<Limit>,
 }
@@ -38,10 +40,25 @@ impl Limit {
         Some(
             reset
                 .to_zoned_datetime(jiff::tz::TimeZone::system())
-                .strftime("%b %d %H:%M")
+                .strftime("%a %b %d %H:%M")
                 .to_string(),
         )
     }
+}
+
+#[test]
+fn quota_reset_shows_the_weekday_in_local_time() {
+    let reset: Timestamp = "2030-01-21T12:00:00Z".parse().unwrap();
+    let limit = Limit {
+        minutes: Some(1440),
+        used: 34.,
+        reset: Some(reset.as_second()),
+    };
+    let local = reset.to_zoned_datetime(jiff::tz::TimeZone::system());
+    assert_eq!(
+        limit.reset_time().as_deref(),
+        Some(local.strftime("%a %b %d %H:%M").to_string().as_str()),
+    );
 }
 
 #[derive(Deserialize, Serialize)]
@@ -111,6 +128,7 @@ impl AgentStatus {
     fn retain_unreported(&mut self, previous: &Self, usage: bool, quota: bool) {
         if self.model.is_none() {
             self.model.clone_from(&previous.model);
+            self.effort.clone_from(&previous.effort);
         }
         if !usage {
             self.context = previous.context;
@@ -195,21 +213,15 @@ fn sample_log(
                     && payload["type"] == "token_count"
                     && let Some(limits) = payload["rate_limits"].as_object()
                 {
-                    status.limits = ["primary", "secondary"]
-                        .iter()
-                        .filter_map(|key| {
-                            let limit = limits.get(*key)?;
-                            read_limit(
-                                limit,
-                                "used_percent",
-                                limit["window_minutes"].as_u64(),
-                            )
-                        })
-                        .collect();
+                    status.limits = codex_limits(limits);
                     quota = true;
                 }
-                if value["type"] == "turn_context" && status.model.is_none() {
-                    status.model = model(&payload["model"]);
+                if value["type"] == "turn_context"
+                    && status.model.is_none()
+                    && let Some(model) = model(&payload["model"])
+                {
+                    status.model = Some(model);
+                    status.effort = codex_effort(&payload["effort"]);
                 }
                 if usage && quota && status.model.is_some() {
                     break;
@@ -244,6 +256,26 @@ fn model(value: &Value) -> Option<String> {
     })
 }
 
+fn codex_effort(value: &Value) -> Option<String> {
+    let effort = value.as_str()?;
+    (!effort.is_empty()
+        && effort.len() <= 16
+        && effort.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+        }))
+    .then(|| effort.to_owned())
+}
+
+fn codex_limits(limits: &serde_json::Map<String, Value>) -> Vec<Limit> {
+    ["primary", "secondary"]
+        .into_iter()
+        .filter_map(|key| {
+            let limit = limits.get(key)?;
+            read_limit(limit, "used_percent", limit["window_minutes"].as_u64())
+        })
+        .collect()
+}
+
 #[allow(clippy::cast_precision_loss)]
 fn codex_context(info: &Value) -> Option<f64> {
     let used = info.pointer("/last_token_usage/total_tokens")?.as_u64()?;
@@ -272,6 +304,7 @@ fn claude_snapshot(raw: &Value) -> Option<ClaudeSnapshot> {
     let status = AgentStatus {
         model: model(&raw["model"]["display_name"])
             .or_else(|| model(&raw["model"]["id"])),
+        effort: None,
         context: raw
             .pointer("/context_window/used_percentage")
             .and_then(Value::as_f64)
@@ -325,7 +358,7 @@ mod tests {
         let path = directory.path().join("rollout.jsonl");
         let reset = Timestamp::now().as_second() + 300;
         let records = [
-            json!({"type": "turn_context", "payload": {"model": "fixture-model"}}),
+            json!({"type": "turn_context", "payload": {"model": "fixture-model", "effort": "high"}}),
             json!({"type": "event_msg", "payload": {
                 "type": "token_count",
                 "rate_limits": {
@@ -357,6 +390,7 @@ mod tests {
             Some(status.clone())
         );
         assert_eq!(status.model.as_deref(), Some("fixture-model"));
+        assert_eq!(status.effort.as_deref(), Some("high"));
         assert_eq!(status.context, Some(25.));
         assert_eq!(
             status.limits,
@@ -380,6 +414,15 @@ mod tests {
             sample_log(&path, TabProgram::Codex, &mut cached),
             Some(status)
         );
+        writeln!(
+            append,
+            "{}",
+            json!({"type": "turn_context", "payload": {"model": "next-model"}})
+        )
+        .unwrap();
+        let next = sample_log(&path, TabProgram::Codex, &mut cached).unwrap();
+        assert_eq!(next.model.as_deref(), Some("next-model"));
+        assert_eq!(next.effort, None);
         std::fs::write(&path, b"{}\n").unwrap();
         assert_eq!(
             sample_log(&path, TabProgram::Codex, &mut cached),

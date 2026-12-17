@@ -32,7 +32,7 @@ impl WindowPlacement {
                 |display| display.bounds(),
             );
         let bounds = saved.map_or_else(
-            || WindowBounds::centered(size(px(1000.), px(640.)), cx),
+            || WindowBounds::centered(None, size(px(1000.), px(640.)), cx),
             |saved| {
                 saved.restore(
                     primary,

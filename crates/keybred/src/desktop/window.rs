@@ -1,14 +1,16 @@
 //! Window chrome, tab selection, and ownership of live terminal views.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 mod agent_launch;
 mod auxiliary;
 mod bombyx_tabs;
 mod confirmation;
 mod dialogs;
+mod image_preview;
 mod live_view;
 mod panes;
 mod project_picker;
@@ -21,10 +23,10 @@ mod status_bar;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Decorations, Div, Entity, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Render,
-    ScrollHandle, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    px, rgb, svg,
+    Animation, AnimationExt, AppContext, Context, Decorations, Div, Entity,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement,
+    Pixels, Render, ScrollHandle, Stateful, StatefulInteractiveElement, Styled,
+    Svg, Transformation, Window, div, px, radians, rgb, svg,
 };
 
 use crate::agent_session::{AgentSession, AgentSessionProbe, CodexReference};
@@ -158,9 +160,11 @@ pub(super) struct TerminalWindow {
     auxiliary: BTreeMap<usize, Auxiliary>,
     dialog_sizes: BTreeMap<dialogs::Kind, super::dialog::DialogSize>,
     sidebar: SidebarState,
+    bombyx_projects: Option<BTreeSet<crate::bombyx::ProjectKey>>,
     sidebar_selection: Option<sidebar::Target>,
     agent_launch: Option<agent_launch::AgentLaunch>,
     remove_project_dialog: Option<sidebar::RemoveProject>,
+    image_preview: Option<image_preview::ImagePreview>,
     sidebar_scroll: ScrollHandle,
     pane_menu: Option<PaneMenu>,
     quick_actions: Option<QuickActions>,
@@ -259,7 +263,7 @@ impl TerminalWindow {
         })
         .detach();
         if let Some(tab) = tabs.active() {
-            tab.view.read(cx).focus.focus(window);
+            tab.view.read(cx).focus.clone().focus(window, cx);
         }
         let title_icon = load_title_icon(window, cx);
         let default_interface_family =
@@ -270,9 +274,11 @@ impl TerminalWindow {
             auxiliary: BTreeMap::new(),
             dialog_sizes: BTreeMap::new(),
             sidebar: initial.sidebar,
+            bombyx_projects: None,
             sidebar_selection: None,
             agent_launch: None,
             remove_project_dialog: None,
+            image_preview: None,
             sidebar_scroll: ScrollHandle::new(),
             pane_menu: None,
             quick_actions: None,
@@ -295,6 +301,9 @@ impl TerminalWindow {
             status_bar: observer.is_none().then(|| StatusBar::new(cx)),
         };
         view.restore_auxiliary(initial.auxiliary, window, cx);
+        if view.shell_directory.is_some() {
+            Self::discover_sidebar_bombyx(cx);
+        }
         view.restore_bombyx(window, cx);
         view
     }
@@ -662,7 +671,7 @@ impl TerminalWindow {
         self.visit_active(cx);
         self.sync_theme(window, cx);
         if let Some(terminal) = self.active() {
-            terminal.read(cx).focus.focus(window);
+            terminal.read(cx).focus.clone().focus(window, cx);
         }
         cx.notify();
     }
@@ -761,7 +770,7 @@ fn with_provider_icon(
         })
 }
 
-fn tab_icon(path: &'static str, color: u32, size: Pixels) -> impl IntoElement {
+fn tab_icon(path: &'static str, color: u32, size: Pixels) -> Svg {
     svg()
         .path(path)
         .size(size)
@@ -774,6 +783,27 @@ struct TabBadge {
     label: &'static str,
     icon: &'static str,
     color: u32,
+}
+
+impl TabBadge {
+    fn render(self, size: Pixels, colors: super::UiColors) -> gpui::AnyElement {
+        let color = crate::terminal::readable_text(self.color, colors.selected);
+        let icon = tab_icon(self.icon, color, size);
+        if self.icon == icons::WORKING {
+            icon.with_animation(
+                "working-spinner",
+                Animation::new(Duration::from_millis(1200)).repeat(),
+                |icon, phase| {
+                    icon.with_transformation(Transformation::rotate(radians(
+                        std::f32::consts::TAU * phase,
+                    )))
+                },
+            )
+            .into_any_element()
+        } else {
+            icon.into_any_element()
+        }
+    }
 }
 
 impl From<Badge> for TabBadge {
@@ -884,7 +914,7 @@ impl Render for TerminalWindow {
                             }
                         }
                         if let Some(terminal) = view.active() {
-                            terminal.read(cx).focus.focus(window);
+                            terminal.read(cx).focus.clone().focus(window, cx);
                         }
                     },
                 ),

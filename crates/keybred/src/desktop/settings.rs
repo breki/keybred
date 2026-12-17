@@ -1312,28 +1312,43 @@ pub(super) fn action_button(
     label: impl IntoElement,
     action: super::actions::Action,
 ) -> gpui::Stateful<Div> {
-    let label = label.into_any_element();
-    let label = if let Some(path) = action.icon() {
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                gpui::svg()
-                    .path(path)
-                    .size(px(16.))
-                    .flex_none()
-                    .text_color(rgb(ui_colors(cx).foreground)),
-            )
-            .child(div().flex_1().min_w_0().child(label))
-            .into_any_element()
-    } else {
-        label
+    let button = match action.icon() {
+        Some(path) => button(cx, id, icon_label(cx, label, path)),
+        None => button(cx, id, label),
     };
+    super::shortcut_tooltip(button, action.title(), action.shortcut())
+}
+
+fn icon_label(
+    cx: &gpui::App,
+    label: impl IntoElement,
+    path: &'static str,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(
+            gpui::svg()
+                .path(path)
+                .size(px(16.))
+                .flex_none()
+                .text_color(rgb(ui_colors(cx).foreground)),
+        )
+        .child(div().flex_1().min_w_0().child(label))
+}
+
+pub(super) fn key_icon_button(
+    cx: &gpui::App,
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    shortcut: &'static str,
+    icon: &'static str,
+) -> gpui::Stateful<Div> {
     super::shortcut_tooltip(
-        button(cx, id, label),
-        action.title(),
-        action.shortcut(),
+        button(cx, id, icon_label(cx, label, icon)),
+        label,
+        shortcut,
     )
 }
 

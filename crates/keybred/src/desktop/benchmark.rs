@@ -45,7 +45,7 @@ pub fn run(executable: &Path) -> Result<(), DesktopError> {
             "the fixture executable path is not UTF-8".into(),
         )
     })?;
-    let application = Application::new();
+    let application = gpui_platform::application();
     let appearance = benchmark_appearance(&application)?;
     let directory = std::env::current_dir()
         .map_err(|error| DesktopError::Benchmark(error.to_string()))?;
@@ -111,7 +111,7 @@ pub fn run_protocol_window(
             DesktopError::Benchmark("the probe path is not UTF-8".into())
         })
     };
-    let application = Application::new();
+    let application = gpui_platform::application();
     let appearance = benchmark_appearance(&application)?;
     let directory = std::env::current_dir()
         .map_err(|error| DesktopError::Benchmark(error.to_string()))?;
@@ -193,13 +193,13 @@ impl Run {
             executor.timer(TIMEOUT).await;
             *timeout_result.borrow_mut() =
                 Some(Err("timed out waiting for a measured frame".into()));
-            let _ = cx.update(|app| app.quit());
+            cx.update(|app| app.quit());
         })
         .detach();
         cx.spawn(async move |cx| {
             let result = measure(window, cx, &self.samples).await;
             *self.result.borrow_mut() = Some(result);
-            let _ = cx.update(|app| app.quit());
+            cx.update(|app| app.quit());
         })
         .detach();
     }
@@ -254,13 +254,14 @@ async fn wait_for_paint(
 async fn key(
     window: WindowHandle<TerminalWindow>,
     cx: &mut AsyncApp,
-    key: &str,
+    key: &'static str,
 ) -> Result<(Instant, usize), String> {
     // Let the previous frame present before injecting another event.
     cx.background_executor().timer(SAMPLE_INTERVAL).await;
     let event = KeyDownEvent {
         keystroke: Keystroke::parse(key).map_err(|error| error.to_string())?,
         is_held: false,
+        prefer_character_input: false,
     };
     window
         .update(cx, |view, window, cx| {

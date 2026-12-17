@@ -44,7 +44,7 @@ impl TerminalWindow {
     ) {
         let previous = window.focused(cx);
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         self.quick_actions = Some(QuickActions {
             focus,
             previous,
@@ -68,7 +68,7 @@ impl TerminalWindow {
             .filter(|dialog| dialog.previous_terminal == self.tabs.active_id())
             .and_then(|dialog| dialog.previous)
         {
-            previous.focus(window);
+            previous.focus(window, cx);
         } else {
             self.focus_active(window, cx);
         }
@@ -98,6 +98,11 @@ impl TerminalWindow {
             | Action::RestartAgent => active
                 .filter(|tab| tab.location.bombyx.is_none())
                 .and_then(Tab::agent_program)
+                .is_some(),
+            Action::ToggleStreamFollow => self
+                .tabs
+                .active_id()
+                .and_then(|id| self.open_transcript(id))
                 .is_some(),
             Action::FocusAuxiliary
             | Action::ResizeAuxiliary
@@ -235,6 +240,15 @@ impl TerminalWindow {
                         AuxiliaryPane::Shell
                     };
                     self.toggle_auxiliary(id, pane, window, cx);
+                }
+            }
+            Action::ToggleStreamFollow => {
+                if let Some(stream) = self
+                    .tabs
+                    .active_id()
+                    .and_then(|id| self.open_transcript(id))
+                {
+                    stream.toggle_follow(cx);
                 }
             }
             Action::FocusAuxiliary => self.focus_auxiliary(window, cx),

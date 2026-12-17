@@ -82,6 +82,8 @@ and this project adheres to
   with confirmed startup and workspace reconnection.
 - Scroll terminal history one row with Shift+Up and Shift+Down, while passing
   those keys to alternate-screen applications.
+- Open Session Stream images in a zoomable viewer with mouse and keyboard
+  panning.
 
 ### Changed
 
@@ -135,8 +137,18 @@ and this project adheres to
   controls.
 - Use Ctrl+, to switch to the previous open terminal and Ctrl+Alt+, to open
   Recent Terminals.
-- Use a pulse, a circled check, and an alert diamond for agent activity
-  indicators.
+- Use a dotted spinner, a circled check, and a circled question mark for agent
+  activity indicators.
+- Rename the live transcript pane to Session Stream and render user attachments
+  and tool output images inline.
+- Add icons to the Shell, split, and Session Stream controls. Show Codex effort,
+  weekdays on quota resets, and a compact upstream sync indicator.
+- Toggle Follow or Pause for the active Session Stream from the agent terminal
+  with Ctrl+Shift+F.
+- Animate the dotted Working badge while its agent is working.
+- Show Bombyx projects alongside local projects, with a remote icon and hostname
+  in the Projects sidebar.
+- Upgrade to GPUI 0.3.0 and require Rust 1.100 or newer to build Keybred.
 
 ### Fixed
 
@@ -162,6 +174,8 @@ and this project adheres to
   the JSON wrapper.
 - Keep Open Project and worktree picker labels visible in resized dialogs and
   use the platform font for Auto interface typography.
+- Exit terminal copy mode after Ctrl+Shift+C copies the selection. Limit
+  animated WebP attachments in Session Stream to their first frame.
 
 ### Removed
 

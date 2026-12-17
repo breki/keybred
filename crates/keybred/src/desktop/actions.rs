@@ -25,6 +25,7 @@ pub(super) enum Action {
     Layout,
     HidePane,
     Transcript,
+    ToggleStreamFollow,
     AuxiliaryShell,
     FocusAuxiliary,
     ResizeAuxiliary,
@@ -55,6 +56,7 @@ impl Action {
         Self::Layout,
         Self::HidePane,
         Self::Transcript,
+        Self::ToggleStreamFollow,
         Self::AuxiliaryShell,
         Self::FocusAuxiliary,
         Self::ResizeAuxiliary,
@@ -99,7 +101,10 @@ impl Action {
             Self::ResizeSidebar => ("Resize Projects sidebar", "Ctrl+Alt+R"),
             Self::Layout => ("Choose pane layout", "Ctrl+Alt+Shift+L"),
             Self::HidePane => ("Hide active pane", "Ctrl+Alt+W"),
-            Self::Transcript => ("Show or hide live transcript", "Ctrl+Alt+2"),
+            Self::Transcript => ("Show or hide Session Stream", "Ctrl+Alt+2"),
+            Self::ToggleStreamFollow => {
+                ("Pause or resume Session Stream", "Ctrl+Shift+F")
+            }
             Self::AuxiliaryShell => {
                 ("Show or hide session shell", "Ctrl+Alt+1")
             }
@@ -133,6 +138,9 @@ impl Action {
             Self::Settings | Self::ProjectSettings => Some(icons::SETTINGS),
             Self::Layout => Some(icons::LAYOUT),
             Self::Transcript => Some(icons::TRANSCRIPT),
+            Self::ToggleStreamFollow => Some(icons::FOLLOW),
+            Self::AuxiliaryShell => Some(icons::SHELL),
+            Self::RotateAuxiliary => Some(icons::SWITCH_SPLIT),
             Self::HidePane => Some(icons::HIDE_PANE),
             Self::RecentTerminals
             | Self::RecentSessions
@@ -144,7 +152,8 @@ impl Action {
     #[cfg(test)]
     fn keystroke(self) -> Keystroke {
         let binding = self.shortcut().replace('+', "-").to_ascii_lowercase();
-        Keystroke::parse(&binding).expect("valid action shortcut")
+        Keystroke::parse_with_os(&binding, gpui::OperatingSystem::Unknown)
+            .expect("valid action shortcut")
     }
 
     pub(super) fn matches_query(self, query: &str) -> bool {
@@ -214,6 +223,7 @@ mod tests {
         for (action, binding) in [
             (Action::AuxiliaryShell, "ctrl-alt-1"),
             (Action::Transcript, "ctrl-alt-2"),
+            (Action::ToggleStreamFollow, "ctrl-shift-f"),
             (Action::FocusAuxiliary, "ctrl-shift-j"),
         ] {
             assert!(action.matches(&Keystroke::parse(binding).unwrap()));

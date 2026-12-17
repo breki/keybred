@@ -1,7 +1,7 @@
 # Desktop prototype
 
 GPUI was selected on 13 December 2026. The current prototype uses GPUI
-0.2.2, Alacritty terminal emulation 0.26.0 and portable-pty 0.9.0. It opens
+0.3.0, Alacritty terminal emulation 0.26.0 and portable-pty 0.9.0. It opens
 one window, with an interactive Bash shell on Linux or PowerShell on
 Windows, starting in the launching directory.
 
@@ -64,7 +64,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+click | Open a terminal web link in the default browser |
 | Ctrl+Shift+A | Search and run a Keybred action |
 | Ctrl+Alt+1 | Toggle the active agent session’s shell pane |
-| Ctrl+Alt+2 | Toggle the active agent session’s transcript pane |
+| Ctrl+Alt+2 | Toggle the active agent's Session Stream pane |
+| Ctrl+Shift+F | Pause or resume the active agent's visible Session Stream |
 | Ctrl+Shift+J | Switch focus between the agent and its visible auxiliary pane |
 | Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
 | Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
@@ -96,10 +97,10 @@ to confirm, or Escape to keep working.
 In copy mode, use the arrows to move and Shift+arrows to extend the
 selection. Press Shift+V to select whole lines or V to select characters.
 Whole-line selection follows soft wraps and preserves line breaks from
-the terminal output. Ctrl+Shift+C copies to the system clipboard. Press
-Enter to open the web link under the copy cursor, or Escape to return
-control to the terminal program. Links can be visible URLs or labeled
-links emitted by CLI tools.
+the terminal output. Ctrl+Shift+C copies to the system clipboard and exits
+copy mode. Press Enter to open the web link under the copy cursor, or Escape
+to return control to the terminal program. Links can be visible URLs or
+labeled links emitted by CLI tools.
 
 You can also drag across terminal text with the left mouse button and
 press Ctrl+Shift+C to copy it. Click terminal text without modifiers to
@@ -119,10 +120,10 @@ Follow System is the default and updates when the desktop theme changes.
 
 ### Agent session panes
 
-The bottom of each Claude Code or Codex terminal has **Transcript** and
-**Shell** tabs. The transcript follows the session’s local log. The shell
-starts in the folder where the agent session began. Use the agent's
-existing Projects sidebar entry to reach both panes.
+The bottom of each Claude Code or Codex terminal has **Session Stream** and
+**Shell** tabs. Session Stream follows the session's local log. The shell
+starts in the folder where the agent session began. Use the agent's existing
+Projects sidebar entry to reach both panes.
 
 Select a tab to show its pane. Select it again to hide it. Each agent
 session can show one auxiliary pane at a time. The shell keeps running
@@ -132,20 +133,22 @@ shell to end it.
 Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+F,
 then Left/Right for a side-by-side split or Up/Down for a stacked split.
 Enter or Escape returns to the agent. Use **Switch split**,
-Ctrl+Alt+Shift+O, or O in the transcript to change the split direction.
+Ctrl+Alt+Shift+O, or O in Session Stream to change the split direction.
 
 Keybred restores the pane selection, split direction and size, and
 auxiliary focus on restart. Keybred starts a fresh shell in its saved
 working directory on Linux when available and uses the agent's starting
-directory otherwise. An open transcript reloads from the session log.
+directory otherwise. An open Session Stream reloads from the session log.
 Hidden panes stay hidden.
 
-### Live transcripts
+### Session Stream
 
-The transcript scrolls to new messages by default. Scroll or select a
-block to pause automatic scrolling while messages keep arriving. With the
-transcript focused, press F or click **Follow** to resume and clear the
-selection. The transcript starts with the latest 200 blocks. Click
+Session Stream scrolls to new messages by default. Scroll or select a
+block to pause automatic scrolling while messages keep arriving.
+Ctrl+Shift+F toggles following while the active agent's Stream is visible.
+When the pane has focus, press F to toggle following. The toolbar button
+shows **Pause** while following and **Follow** while paused. Resuming
+clears the selection. The pane starts with the latest 200 blocks. Click
 **Load older** or press Shift+Page Up to pause following and reveal up
 to 200 earlier blocks without moving your reading position. Resuming
 **Follow** returns to the latest 200. Transcript balloons show recorded
@@ -186,19 +189,32 @@ commands, tool batches, terminal interactions, and edits. Selecting a
 balloon lightens its background. Recorded wall time appears in the footer
 before the timestamp, separated by `|` when both are shown.
 
-The view shows messages as the agent writes them to disk. It renders
-Markdown and embedded PNG, JPEG, and WebP images. On Unix, relative image
-paths can also resolve inside the terminal's launch folder. External
-images stay as labels.
+The pane shows messages as the agent writes them to disk. It renders
+Markdown and embedded PNG, JPEG, and WebP images, including attachments
+and images returned by tools. Animated WebP images show their first frame.
+Tool images appear on the activity card, even with its details collapsed.
+On Unix, Keybred opens regular files beneath the terminal's launch
+folder using relative or absolute paths and rejects symlinks below
+that folder. URL references, unsupported or oversized images, and older
+images beyond the cache limit stay as labels.
+
+Click an inline image to open its viewer, or select its row and press I.
+Use the mouse wheel or + and − to zoom. Drag or use the arrow keys to pan.
+Press 0 to fit the image and Escape to return to Session Stream. Page Up
+and Page Down switch between the rendered images in the same row.
 
 ### Navigating the workspace
 
 The **Projects** sidebar lists projects with open terminals first, then
 saved projects with no open terminals. Collapse a project to hide its
 terminal rows. The project still shows when an agent needs input. Select a
-saved project to open a terminal there. Agent terminals show the session
-title when available, with their provider icon. Other rows show the
-folder and terminal number.
+project in **Saved projects** to open its launcher. This section includes
+local folders saved in Keybred and projects discovered from Bombyx
+configuration. Bombyx projects have a remote icon and the host in
+parentheses, such as **jutro (frosti)**. Terminals on different hosts
+have separate groups, even if their projects share a name. Agent terminals
+show the session title when available, with their provider icon. Other rows
+show the launch folder for local terminals and the program for remote ones.
 
 Press **Ctrl+Alt+L** to navigate Projects. Use Up and Down to move between
 rows, and Tab or Shift+Tab to reach every control, including toolbar
@@ -208,11 +224,11 @@ return to the terminal. Press **Ctrl+Alt+R** to go straight to the resize
 handle, then use Left and Right. You can also drag the sidebar's right
 edge. Keybred remembers the width when it reopens.
 
-The **−** control beside a project opens a removal confirmation.
+The **−** control beside a local project opens a removal confirmation.
 Cancel is selected first. Press Tab or Right to select **Remove**, then
 Enter to confirm. Escape cancels the dialog.
 Removing a project preserves its files and Git worktrees. Its running
-terminals move to **Ungrouped**.
+terminals move to **No local project**.
 
 In Keybred's in-app dialogs, use **Maximize** or **Restore** in the header,
 or press Ctrl+Alt+M. Drag the bottom-right **Resize** handle or use
@@ -318,8 +334,8 @@ pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
 after the server is running. If a standalone Codex process already owns
 the conversation, exit it before reopening the tab.
 
-The sidebar shows a pulse for **Working**, a circled check for
-**Response ready**, and an alert diamond for **Needs input**. Hover over the
+The sidebar shows a rotating dotted spinner for **Working**, a circled check for
+**Response ready**, and a circled question mark for **Needs input**. Hover over the
 provider icon to see its name and current status. **Response ready** marks
 a finished turn in a terminal you haven't visited. **Needs input** marks
 a reported permission request or interactive question. Visiting a terminal
@@ -386,7 +402,7 @@ staged, modified, untracked, and deleted items. A file can appear in
 multiple counts, and Git can group an untracked directory into one item.
 Added and removed line counts combine staged and unstaged diffs.
 The ↑ and ↓ counts show how many commits the branch is ahead of or
-behind its configured upstream.
+behind its configured upstream. **↑↓ Synced** means both counts are zero.
 The comparison uses local Git data, which updates when you fetch. The
 bar indicates when the upstream is unconfigured or unavailable.
 When you switch to an open terminal with a cached Git sample, the bar
@@ -400,9 +416,10 @@ percentage used on the filesystem containing the terminal’s directory.
 On Linux it follows the terminal process’s working directory. On Windows
 and macOS it uses the directory where the tab started.
 
-For the active Codex terminal, the bar shows the last recorded model,
-context usage, and account quota windows with local reset times when
-available. Keybred reads these fields from the session's local log.
+For the active Codex terminal, the bar shows the last recorded model and
+reasoning effort, context usage, and account quotas when available. Reset
+times show the local weekday, date, and time. Keybred reads these fields
+from the session's local log.
 For Claude Code, Keybred can read the last reported model from the
 conversation. To show context and quota too, pipe Claude's status-line
 data through Keybred before your existing status-line command. In
@@ -441,8 +458,9 @@ Bombyx terminal** (Ctrl+Shift+B) for disconnected tabs and confirm
 try to resume inside the guest. If resume fails or Keybred has no ID,
 you get a guest shell. Closing a tab leaves the VM running.
 
-Use a Bombyx executable on PATH that supports `list --tsv` and
-`shell --program`. Remote transcripts and notifications are tracked
+Use a Bombyx executable on PATH that supports `list --tsv`,
+`list --tsv --offline`, and `shell --program`. The sidebar discovers
+projects with the offline list. Remote transcripts and notifications are tracked
 in [issue #4](https://github.com/breki/keybred/issues/4).
 
 ### Daily use on Linux
@@ -613,30 +631,30 @@ fourteen maintenance warnings.
 
 ## Dependency decisions
 
-GPUI 0.2.2 predates the 14-day cooldown and includes Linux and Windows
-backends. GPUI 0.3.0 remains within the cooldown until 23 December 2026.
-The current version choice is for the prototype, not a long-term pin.
+GPUI 0.3.0 uses the separate `gpui_platform` crate to start the native
+backend on Linux and Windows. The upgrade removes `proc-macro-error2`
+from the build. It requires Rust 1.100 or newer. The maintainer approved
+a local cooldown override to verify this upgrade before 23 December 2026.
+The local advisory database reports no known vulnerabilities and five
+unmaintained-dependency warnings for the updated lockfile.
 
-Preflight pinned fresh transitive dependencies to aged versions.
+For GPUI 0.2.2, preflight pinned fresh transitive dependencies to aged versions.
 pin-project-lite 0.2.19 is retained for its upstream soundness fixes;
 compatible predecessors were yanked. It clears the cooldown on 16 December.
 The existing serde_json security exception clears on 21 December.
 
-The published build checker cannot assess twelve suffixed versions used by
-this graph. Their dates and non-yanked status were checked directly against
-crates.io and recorded in `.dep-age-allow`. Those entries are checker
-workarounds for already-aged versions, not new-release exceptions. The
-waiver file must land separately on the comparison base before pushing the
-dependency changes. Local checks use the same explicit entries in
-`KEYBRED_DEP_AGE_ALLOW` until that happens.
+For GPUI 0.2.2, `.dep-age-allow` recorded workarounds for already-aged
+suffixed versions that the checker could not assess. The GPUI 0.3.0
+validation checked every changed version. See **Supply-chain hygiene** in
+[CLAUDE.md](../CLAUDE.md#supply-chain-hygiene) for the current waiver process.
 
-The lockfile audit found no known vulnerabilities and fourteen warnings for
+The GPUI 0.2.2 lockfile audit found no known vulnerabilities and warnings for
 unmaintained transitive libraries: async-std, instant, paste, pin-utils,
 proc-macro-error2, rustls-pemfile, rustybuzz (two versions), ttf-parser
 (three versions), zbus_names, zvariant and zvariant_derive. Reassess the
 dependency tree when upgrading GPUI.
 
-The licence gate includes the new BSD, ISC, Zlib, CC0, NCSA and LLVM
+The licence gate includes BSD, ISC, Zlib, CC0 and LLVM
 exception terms. MPL-2.0 exceptions are scoped to cbindgen, dwrote and
 option-ext. Distribution and third-party notices still need a packaging
 review; release CI currently publishes no binaries.

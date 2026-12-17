@@ -24,8 +24,8 @@ use crate::session_catalog::transcript_path;
 
 const MAX_RECORD: u64 = 8 * 1024 * 1024;
 const MAX_IMAGE: u64 = 4 * 1024 * 1024;
-const MAX_TRANSCRIPT_IMAGE_PIXELS: u64 = 24_000_000;
-const MAX_TRANSCRIPT_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_TRANSCRIPT_IMAGE_PIXELS: u64 = 24_000_000;
+pub(crate) const MAX_TRANSCRIPT_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RECORDS_PER_POLL: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,9 +59,14 @@ pub(crate) struct Block {
     pub(crate) kind: BlockKind,
     pub(crate) text: String,
     pub(crate) highlights: Vec<(Range<usize>, Inline)>,
-    pub(crate) image: Option<Arc<gpui::Image>>,
+    pub(crate) image: Option<LoadedImage>,
     pub(crate) activity: Option<Box<ToolEvent>>,
     image_target: Option<String>,
+}
+
+pub(crate) struct LoadedImage {
+    pub(crate) asset: Arc<gpui::Image>,
+    pub(crate) pixels: u64,
 }
 
 impl Block {
@@ -116,8 +121,6 @@ pub(crate) struct TranscriptReader {
     path: Option<PathBuf>,
     reader: LogReader,
     last_lookup: Option<Instant>,
-    image_pixels: u64,
-    image_bytes: u64,
 }
 
 impl TranscriptReader {
@@ -156,26 +159,25 @@ impl TranscriptReader {
         if let Some(path) = &self.path {
             match self.reader.read(path, agent.program) {
                 Ok(mut update) => {
-                    if update.reset {
-                        self.image_pixels = 0;
-                        self.image_bytes = 0;
-                    }
+                    // Bound each update independently. The panel retains the
+                    // newest images within the same limits across updates.
+                    let mut image_budget = ImageBudget {
+                        pixels: MAX_TRANSCRIPT_IMAGE_PIXELS,
+                        bytes: MAX_TRANSCRIPT_IMAGE_BYTES,
+                    };
                     for block in update
                         .messages
                         .iter_mut()
-                        .flat_map(|message| &mut message.blocks)
+                        .rev()
+                        .flat_map(|message| message.blocks.iter_mut().rev())
                     {
-                        if let Some(target) = block.image_target.take()
-                            && let Some((image, pixels)) = load_image(
-                                &target,
-                                directory,
-                                MAX_TRANSCRIPT_IMAGE_PIXELS - self.image_pixels,
-                                MAX_TRANSCRIPT_IMAGE_BYTES - self.image_bytes,
-                            )
+                        image_budget.prepare(block, directory);
+                        if let Some(ToolEvent::Result { result, .. }) =
+                            block.activity.as_deref_mut()
                         {
-                            self.image_pixels += pixels;
-                            self.image_bytes += image.bytes().len() as u64;
-                            block.image = Some(image);
+                            for image in result.images.iter_mut().rev() {
+                                image_budget.prepare(image, directory);
+                            }
                         }
                     }
                     update.reset |= changed;
@@ -184,8 +186,6 @@ impl TranscriptReader {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     self.path = None;
                     self.reader = LogReader::default();
-                    self.image_pixels = 0;
-                    self.image_bytes = 0;
                     return Update {
                         reset: true,
                         status: Status::WaitingForLog,
@@ -209,11 +209,35 @@ impl TranscriptReader {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+struct ImageBudget {
+    pixels: u64,
+    bytes: u64,
+}
+
+impl ImageBudget {
+    fn prepare(&mut self, block: &mut Block, directory: &Path) {
+        let Some(target) = block.image_target.take() else {
+            return;
+        };
+        if let Some((image, pixels)) =
+            load_image(&target, directory, self.pixels, self.bytes)
+        {
+            self.pixels -= pixels;
+            self.bytes -= image.bytes().len() as u64;
+            block.image = Some(LoadedImage {
+                asset: image,
+                pixels,
+            });
+        }
+    }
+}
+
+#[derive(Clone, Default)]
 struct LogReader {
     offset: u64,
     skipping: bool,
     previous_codex_message: Option<MessageStamp>,
+    codex_user_images: Option<Arc<[String]>>,
     identity: Option<LogIdentity>,
     checkpoint: Checkpoint,
 }
@@ -283,7 +307,7 @@ impl LogReader {
         let reset = length < self.offset
             || self.identity.is_some_and(|previous| previous != identity)
             || Checkpoint::read(&mut file, self.offset)? != self.checkpoint;
-        let mut next = if reset { Self::default() } else { *self };
+        let mut next = if reset { Self::default() } else { self.clone() };
         next.identity = Some(identity);
         let mut reader = BufReader::new(file);
         reader.seek(SeekFrom::Start(next.offset))?;
@@ -307,15 +331,10 @@ impl LogReader {
             if !next.skipping
                 && size <= MAX_RECORD
                 && let Ok(record) = serde_json::from_slice(&line)
-                && let Some(message) = message(program, &record)
-                && (program != TabProgram::Codex
-                    || message
-                        .blocks
-                        .iter()
-                        .any(|block| block.activity.is_some())
-                    || !next.duplicate_message(&record, &message))
             {
-                messages.push(message);
+                messages.extend(next.read_message(program, &record));
+            } else {
+                next.codex_user_images = None;
             }
             next.skipping = !complete;
             if bytes_read >= MAX_RECORD {
@@ -332,6 +351,64 @@ impl LogReader {
             status: Status::Following,
             more: !caught_up && self.offset < length,
         })
+    }
+
+    fn read_message(
+        &mut self,
+        program: TabProgram,
+        record: &Value,
+    ) -> Option<Message> {
+        if program != TabProgram::Codex {
+            return message(program, record);
+        }
+        let payload = &record["payload"];
+        let previous_images = self.codex_user_images.take();
+        if record["type"] == "response_item"
+            && payload["type"] == "message"
+            && payload["role"] == "user"
+        {
+            // The raw prompt contains wrappers plus the image bytes. Use the
+            // next user message for the visible text and attachment order.
+            if let Some(content) = payload["content"].as_array() {
+                let images: Vec<_> = content
+                    .iter()
+                    .filter_map(image_block)
+                    .filter_map(|block| block.image_target)
+                    .collect();
+                self.codex_user_images =
+                    (!images.is_empty()).then(|| Arc::from(images));
+            }
+            return None;
+        }
+        let mut message = message(program, record)?;
+        if message.blocks.iter().all(|block| block.activity.is_none())
+            && self.duplicate_message(record, &message)
+        {
+            return None;
+        }
+        if message.role == Role::User
+            && let Some(images) = previous_images
+        {
+            let count = message
+                .blocks
+                .iter()
+                .filter(|block| block.image_target.is_some())
+                .count();
+            if count == images.len() {
+                let targets = message
+                    .blocks
+                    .iter_mut()
+                    .filter_map(|block| block.image_target.as_mut());
+                for (target, embedded) in targets.zip(images.iter()) {
+                    if embedded.starts_with("data:")
+                        && !target.starts_with("data:")
+                    {
+                        target.clone_from(embedded);
+                    }
+                }
+            }
+        }
+        Some(message)
     }
 
     fn duplicate_message(&mut self, record: &Value, message: &Message) -> bool {
@@ -601,23 +678,34 @@ fn content_blocks(item: &Value) -> Vec<Block> {
         Some("Text" | "text" | "input_text" | "output_text") => {
             item["text"].as_str().map_or_else(Vec::new, markdown::parse)
         }
-        Some("image" | "input_image" | "local_image" | "localImage") => {
-            let target = ["image_url", "url", "path"]
-                .into_iter()
-                .find_map(|field| item[field].as_str().map(str::to_owned))
-                .or_else(|| item["source"]["url"].as_str().map(str::to_owned))
-                .or_else(|| {
-                    let source = &item["source"];
-                    let media = source["media_type"].as_str()?;
-                    let data = source["data"].as_str()?;
-                    Some(format!("data:{media};base64,{data}"))
-                });
-            target.map_or_else(Vec::new, |target| {
-                vec![Block::image(String::new(), target)]
-            })
-        }
-        _ => Vec::new(),
+        _ => image_block(item).into_iter().collect(),
     }
+}
+
+fn image_block(item: &Value) -> Option<Block> {
+    if !matches!(
+        item["type"].as_str(),
+        Some(
+            "image"
+                | "input_image"
+                | "output_image"
+                | "local_image"
+                | "localImage"
+        )
+    ) {
+        return None;
+    }
+    let target = ["image_url", "url", "path"]
+        .into_iter()
+        .find_map(|field| item[field].as_str().map(str::to_owned))
+        .or_else(|| item["source"]["url"].as_str().map(str::to_owned))
+        .or_else(|| {
+            let source = &item["source"];
+            let media = source["media_type"].as_str()?;
+            let data = source["data"].as_str()?;
+            Some(format!("data:{media};base64,{data}"))
+        })?;
+    Some(Block::image(String::new(), target))
 }
 
 fn load_image(
@@ -661,8 +749,33 @@ fn load_image(
             .into_dimensions()
             .ok()?;
     let pixels = u64::from(width) * u64::from(height);
-    (pixels > 0 && pixels <= remaining_pixels.min(8_000_000))
-        .then(|| (Arc::new(gpui::Image::from_bytes(display, bytes)), pixels))
+    if pixels == 0 || pixels > remaining_pixels.min(8_000_000) {
+        return None;
+    }
+    if format == image::ImageFormat::WebP {
+        let decoder =
+            image::codecs::webp::WebPDecoder::new(Cursor::new(&bytes)).ok()?;
+        if decoder.has_animation() {
+            // GPUI would retain all animation frames, while this budget
+            // accounts for one decoded canvas per attachment.
+            let first = image::DynamicImage::from_decoder(decoder).ok()?;
+            let mut png = Cursor::new(Vec::new());
+            first.write_to(&mut png, image::ImageFormat::Png).ok()?;
+            let bytes = png.into_inner();
+            return (u64::try_from(bytes.len()).ok()? <= byte_limit).then(
+                || {
+                    (
+                        Arc::new(gpui::Image::from_bytes(
+                            gpui::ImageFormat::Png,
+                            bytes,
+                        )),
+                        pixels,
+                    )
+                },
+            );
+        }
+    }
+    Some((Arc::new(gpui::Image::from_bytes(display, bytes)), pixels))
 }
 
 #[cfg(unix)]

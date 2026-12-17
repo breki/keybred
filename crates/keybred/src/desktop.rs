@@ -28,7 +28,7 @@ use gpui::{
     App, AppContext, Application, AsyncApp, Bounds, ClipboardItem, Context,
     Div, EventEmitter, FocusHandle, Font, FontStyle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement,
-    Pixels, Render, ResizeEdge, ScrollWheelEvent, ShapedLine,
+    Pixels, Render, ResizeEdge, ScrollEvent, ShapedLine,
     StatefulInteractiveElement, Styled, Task, TextRun, TitlebarOptions,
     UnderlineStyle, WeakEntity, Window, WindowBounds, WindowDecorations,
     WindowOptions, canvas, div, fill, img, point, px, rgb, size,
@@ -156,7 +156,7 @@ fn launch_profile(
     profile: &'static str,
     label: &'static str,
 ) -> Result<(), DesktopError> {
-    let application = Application::new();
+    let application = gpui_platform::application();
     let path = settings::preferences_path(profile);
     let preferences = path
         .as_deref()
@@ -362,12 +362,14 @@ fn run_session(
 ) -> Result<(), DesktopError> {
     let error = Rc::new(RefCell::new(None));
     let window_error = error.clone();
-    let application = application.with_assets(icons::Icons);
+    let application = application
+        .with_assets(icons::Icons)
+        .with_quit_mode(gpui::QuitMode::Explicit);
     application.run(move |cx: &mut App| {
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             // Let the native close callback finish before quitting the platform.
             cx.spawn(async |cx| {
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     if cx.windows().is_empty() {
                         cx.quit();
                     }
@@ -380,13 +382,13 @@ fn run_session(
             WindowPlacement::open(path.with_file_name("window.conf"), cx)
         });
         let bounds = placement.as_ref().map_or_else(
-            || WindowBounds::centered(size(px(1000.), px(640.)), cx),
+            || WindowBounds::centered(None, size(px(1000.), px(640.)), cx),
             WindowPlacement::bounds,
         );
         let remember_window = placement.is_some();
         let label = profile.label;
         let observer = benchmark.as_ref().map(benchmark::Run::observer);
-        match cx.open_window(
+        let open = cx.open_window(
             WindowOptions {
                 app_id: profile.app_id.map(str::to_owned),
                 window_bounds: Some(bounds),
@@ -423,30 +425,35 @@ fn run_session(
                 }
                 view
             },
-        ) {
-            Ok(window) => {
-                if remember_window {
-                    cx.on_app_quit(move |cx| {
-                        let _ = window.update(cx, |view, window, cx| {
-                            view.save_before_close(window, cx);
+        );
+        cx.spawn(async move |cx| {
+            let result = open.await;
+            cx.update(|cx| match result {
+                Ok(window) => {
+                    if remember_window {
+                        cx.on_app_quit(move |cx| {
+                            let _ = window.update(cx, |view, window, cx| {
+                                view.save_before_close(window, cx);
+                            });
+                            std::future::ready(())
+                        })
+                        .detach();
+                    }
+                    if let Some(benchmark) = benchmark {
+                        let _ = window.update(cx, |_, window, _| {
+                            window.set_window_title(label);
                         });
-                        std::future::ready(())
-                    })
-                    .detach();
+                        benchmark.start(window, cx);
+                    }
+                    cx.activate(true);
                 }
-                if let Some(benchmark) = benchmark {
-                    let _ = window.update(cx, |_, window, _| {
-                        window.set_window_title(label);
-                    });
-                    benchmark.start(window, cx);
+                Err(failure) => {
+                    *window_error.borrow_mut() = Some(failure.to_string());
+                    cx.quit();
                 }
-            }
-            Err(failure) => {
-                *window_error.borrow_mut() = Some(failure.to_string());
-                cx.quit();
-            }
-        }
-        cx.activate(true);
+            });
+        })
+        .detach();
     });
     let result = error.borrow_mut().take();
     result.map_or(Ok(()), |error| Err(DesktopError::Window(error)))
@@ -837,9 +844,11 @@ impl TerminalView {
     }
 
     fn copy_selection(&self, cx: &mut Context<Self>) {
-        if let Some(text) = self.model.borrow().copied_text() {
+        let text = self.model.borrow_mut().complete_copy();
+        if let Some(text) = text {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
+        cx.notify();
     }
 
     fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
@@ -899,7 +908,7 @@ impl TerminalView {
     #[allow(clippy::cast_possible_truncation)]
     fn scroll(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1014,7 +1023,7 @@ impl Render for TerminalView {
                 MouseButton::Left,
                 cx.listener(Self::terminal_mouse_up),
             )
-            .on_scroll_wheel(cx.listener(Self::scroll))
+            .on_scroll(cx.listener(Self::scroll))
             .child(
                 canvas(
                     move |bounds, _, _| bounds,
@@ -1331,6 +1340,8 @@ impl PaintCache {
                         if let Err(error) = line.paint(
                             origin + point(width * *column as f32, px(0.)),
                             height,
+                            gpui::TextAlign::Left,
+                            None,
                             window,
                             cx,
                         ) {

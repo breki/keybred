@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::agent_session::AgentSession;
+use crate::bombyx::ProjectKey;
 use crate::pane_layout::{Axis, Pane};
 use crate::preferences::write_config;
 
@@ -29,6 +30,13 @@ impl TabLocation {
             .find(|path| path.is_absolute() && path.is_dir())
             .unwrap_or(fallback)
             .to_owned()
+    }
+
+    pub(crate) fn sidebar_group(&self) -> SidebarGroup {
+        self.bombyx.as_ref().map_or_else(
+            || SidebarGroup::Local(self.project.clone()),
+            |target| SidebarGroup::Bombyx(ProjectKey::from(target)),
+        )
     }
 }
 
@@ -131,12 +139,22 @@ impl AuxiliaryState {
     }
 }
 
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize,
+)]
+#[serde(untagged)]
+pub(crate) enum SidebarGroup {
+    // Keep saved local groups as paths and the ungrouped row as null.
+    Local(Option<PathBuf>),
+    Bombyx(ProjectKey),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct SidebarState {
     pub(crate) hidden: bool,
     pub(crate) saved_collapsed: bool,
-    pub(crate) collapsed: BTreeSet<Option<PathBuf>>,
+    pub(crate) collapsed: BTreeSet<SidebarGroup>,
     pub(crate) width: u16,
 }
 
@@ -325,6 +343,38 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_groups_bombyx_terminals_by_project_and_host() {
+        let location = |host, program| TabLocation {
+            bombyx: Some(crate::bombyx::Target {
+                name: "jutro".into(),
+                host,
+                program,
+            }),
+            ..TabLocation::default()
+        };
+        let shell =
+            location("frosti".into(), crate::session::TabProgram::Shell);
+        let codex =
+            location("frosti".into(), crate::session::TabProgram::Codex);
+        let other = location("other".into(), crate::session::TabProgram::Shell);
+        assert_eq!(shell.sidebar_group(), codex.sidebar_group());
+        assert_ne!(shell.sidebar_group(), other.sidebar_group());
+
+        let mut state: SidebarState =
+            serde_json::from_str(r#"{"collapsed":[null,"old-project"]}"#)
+                .unwrap();
+        assert!(state.collapsed.contains(&SidebarGroup::Local(None)));
+        assert!(state.collapsed.contains(&SidebarGroup::Local(Some(
+            PathBuf::from("old-project")
+        ))));
+        state.collapsed.insert(shell.sidebar_group());
+        let decoded: SidebarState =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap())
+                .unwrap();
+        assert_eq!(decoded, state);
+    }
+
+    #[test]
     fn detaching_recent_terminals_preserves_their_launch_folders() {
         let root = PathBuf::from("project");
         let directory = root.join("worktree");
@@ -379,7 +429,7 @@ mod tests {
             sidebar: SidebarState {
                 hidden: true,
                 saved_collapsed: true,
-                collapsed: BTreeSet::from([None]),
+                collapsed: BTreeSet::from([SidebarGroup::Local(None)]),
                 width: 320,
             },
             tabs: vec![

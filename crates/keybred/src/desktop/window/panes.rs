@@ -96,7 +96,7 @@ impl TerminalWindow {
 
     pub(super) fn reveal_terminal(&mut self, id: usize) {
         if let Some(tab) = self.tab(id) {
-            let group = tab.location.project.clone();
+            let group = tab.location.sidebar_group();
             self.sidebar.collapsed.remove(&group);
         }
     }

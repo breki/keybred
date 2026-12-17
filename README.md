@@ -17,8 +17,8 @@ prototype; native desktop verification is still in progress.
 
 ## Development
 
-Install stable Rust with rustfmt, Clippy and llvm-tools-preview. Full
-validation also needs these gate tools (the release CI uses the same pins):
+Install stable Rust 1.100 or newer with rustfmt, Clippy and
+llvm-tools-preview. Full validation also uses the quality tools below.
 
 On Ubuntu, the GPUI build also needs desktop development libraries:
 

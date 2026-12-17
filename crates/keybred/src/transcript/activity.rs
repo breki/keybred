@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use super::{Block, image_block};
+
 mod edit;
 mod execution;
 
@@ -41,6 +43,7 @@ pub(crate) enum ClaudeCall {
 
 pub(crate) struct ToolResult {
     pub(crate) output: String,
+    pub(crate) images: Vec<Block>,
     pub(crate) failed: bool,
     pub(crate) status: Option<String>,
     pub(crate) wall_time: Option<f64>,
@@ -167,12 +170,23 @@ fn call(
 }
 
 fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
+    let mut images = Vec::new();
     let text = if let Some(items) = value.as_array() {
         items
             .iter()
-            .map(result_block)
+            .filter_map(|item| {
+                if let Some(image) = image_block(item) {
+                    images.push(image);
+                    None
+                } else {
+                    Some(result_block(item))
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")
+    } else if let Some(image) = image_block(value) {
+        images.push(image);
+        String::new()
     } else {
         value_text(value)
     };
@@ -194,6 +208,7 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
         });
     ToolResult {
         output: preview(&text, PREVIEW_BYTES),
+        images,
         failed,
         status,
         wall_time,
@@ -206,7 +221,10 @@ fn result_block(item: &Value) -> String {
         Some("text" | "input_text" | "output_text") => {
             value_text(&item["text"])
         }
-        Some("image" | "input_image" | "output_image") => "[Image]".into(),
+        Some(
+            "image" | "input_image" | "output_image" | "local_image"
+            | "localImage",
+        ) => "[Image]".into(),
         _ => value_text(item),
     }
 }

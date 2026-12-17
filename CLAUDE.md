@@ -385,6 +385,10 @@ application behavior manually. Desktop UI work must be exercised in the
 native application on the platforms affected; automated tests alone do
 not prove keyboard focus, rendering or interaction correctness.
 
+Use in-app events for automated tests on a live Wayland desktop.
+System-wide input simulation, including XTest through XWayland, can
+trigger Ubuntu's Remote Desktop permission prompt.
+
 Validation runs dependency cooldown first, then formatting, canon,
 records, script modes, duplication, Clippy, public/private rustdoc,
 licences, xtask tests, application coverage and audit. The gates enforce:

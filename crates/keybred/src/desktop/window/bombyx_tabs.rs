@@ -2,13 +2,39 @@
 
 use gpui::{Context, Window};
 
-use crate::bombyx::{self, State, Target, Vm};
+use crate::bombyx::{self, ProjectKey, State, Target, Vm};
 use crate::session::{Session, TabLaunch, TabProgram};
 use crate::workspace::TabLocation;
 
 use super::{TerminalRole, TerminalWindow};
 
 impl TerminalWindow {
+    pub(super) fn discover_sidebar_bombyx(cx: &mut Context<Self>) {
+        let reader = cx
+            .background_executor()
+            .spawn(async { bombyx::discover(true) });
+        cx.spawn(async move |entity, cx| {
+            if let Ok(projects) = reader.await {
+                let _ = entity.update(cx, |view, cx| {
+                    if view.bombyx_projects.is_none() {
+                        view.update_sidebar_bombyx(&projects);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn update_sidebar_bombyx(&mut self, projects: &[Vm]) {
+        self.bombyx_projects = Some(
+            projects
+                .iter()
+                .map(|vm| ProjectKey::from(&vm.target))
+                .collect(),
+        );
+    }
+
     pub(super) fn restore_bombyx(
         &self,
         window: &Window,

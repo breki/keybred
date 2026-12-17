@@ -19,6 +19,7 @@ pub(super) enum Kind {
     QuickActions,
     RemoveProject,
     AgentLaunch,
+    ImagePreview,
 }
 
 impl Kind {
@@ -32,6 +33,7 @@ impl Kind {
             }
             Self::Layout => (360., 280.),
             Self::QuickActions => (580., 440.),
+            Self::ImagePreview => (800., 620.),
         };
         size(px(width), px(height))
     }
@@ -40,6 +42,7 @@ impl Kind {
 impl TerminalWindow {
     fn open_dialogs(&self) -> impl DoubleEndedIterator<Item = Kind> {
         [
+            (self.image_preview.is_some(), Kind::ImagePreview),
             (self.agent_launch.is_some(), Kind::AgentLaunch),
             (self.remove_project_dialog.is_some(), Kind::RemoveProject),
             (self.quick_actions.is_some(), Kind::QuickActions),
@@ -65,6 +68,7 @@ impl TerminalWindow {
         self.open_dialogs()
             .rev()
             .filter_map(move |kind| match kind {
+                Kind::ImagePreview => self.render_image_preview(cx),
                 Kind::AgentLaunch => self.render_agent_launch(cx),
                 Kind::RemoveProject => self.render_remove_project(cx),
                 Kind::QuickActions => self.render_quick_actions(cx),
@@ -101,6 +105,9 @@ impl TerminalWindow {
             return true;
         }
         match current {
+            Some(Kind::ImagePreview) => {
+                self.image_preview_key(event, window, cx);
+            }
             Some(Kind::AgentLaunch) => {
                 return self.agent_launch_key(event, window, cx);
             }

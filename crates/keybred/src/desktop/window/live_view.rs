@@ -1,24 +1,27 @@
 //! Read-only, keyboard-navigable transcript for a single agent terminal.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Div, Entity, FocusHandle, Font,
-    FontStyle, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
-    KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton,
-    ParentElement, Render, StatefulInteractiveElement, StrikethroughStyle,
-    Styled, StyledText, WeakEntity, Window, div, img, list, px, relative, rgb,
+    App, AppContext, ClipboardItem, Context, CursorStyle, Div, Entity,
+    FocusHandle, Font, FontStyle, FontWeight, HighlightStyle,
+    InteractiveElement, IntoElement, KeyDownEvent, ListAlignment, ListOffset,
+    ListState, MouseButton, ParentElement, Render, StatefulInteractiveElement,
+    StrikethroughStyle, Styled, StyledText, WeakEntity, Window, div, img, list,
+    px, relative, rgb,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use crate::session::TabProgram;
 use crate::transcript::{
-    Block, BlockKind, ClaudeCall, Inline, Role, Status, ToolEvent, ToolKind,
-    ToolResult, TranscriptReader, Update,
+    Block, BlockKind, ClaudeCall, Inline, MAX_TRANSCRIPT_IMAGE_BYTES,
+    MAX_TRANSCRIPT_IMAGE_PIXELS, Role, Status, ToolEvent, ToolKind, ToolResult,
+    TranscriptReader, Update,
 };
 
 use super::{Tab, TerminalWindow, panes, settings};
@@ -116,6 +119,13 @@ impl LiveView {
         self.panel.read(cx).focus.clone()
     }
 
+    pub(super) fn toggle_follow(&self, cx: &mut App) {
+        self.panel.update(cx, |panel, cx| {
+            panel.toggle_follow();
+            cx.notify();
+        });
+    }
+
     pub(super) fn release_images(&self, cx: &mut App) {
         self.panel.update(cx, |panel, cx| panel.release_images(cx));
     }
@@ -128,6 +138,53 @@ struct Row {
     timestamp: Option<Timestamp>,
     block: Block,
     activity: Option<Box<Activity>>,
+}
+
+impl Row {
+    fn image_blocks(&self) -> &[Block] {
+        self.activity
+            .as_deref()
+            .map_or_else(|| std::slice::from_ref(&self.block), Activity::images)
+    }
+
+    fn image_blocks_mut(&mut self) -> &mut [Block] {
+        self.activity.as_deref_mut().map_or_else(
+            || std::slice::from_mut(&mut self.block),
+            |activity| {
+                activity
+                    .result
+                    .as_mut()
+                    .map_or(&mut [], |result| &mut result.images)
+            },
+        )
+    }
+
+    fn image_assets(&self) -> impl Iterator<Item = &Arc<gpui::Image>> {
+        self.image_blocks()
+            .iter()
+            .filter_map(|block| block.image.as_ref().map(|image| &image.asset))
+    }
+}
+
+#[derive(Clone)]
+struct ImageLinks {
+    parent: WeakEntity<TerminalWindow>,
+    focus: FocusHandle,
+    images: Arc<[Arc<gpui::Image>]>,
+}
+
+impl ImageLinks {
+    fn open(&self, index: usize, window: &mut Window, cx: &mut App) {
+        let _ = self.parent.update(cx, |view, cx| {
+            view.open_image_preview(
+                self.images.clone(),
+                index,
+                self.focus.clone(),
+                window,
+                cx,
+            );
+        });
+    }
 }
 
 fn ends_balloon(rows: &[Row], index: usize) -> bool {
@@ -315,6 +372,10 @@ fn edit_title(file: &str, project_root: &Path) -> String {
 }
 
 impl Activity {
+    fn images(&self) -> &[Block] {
+        self.result.as_ref().map_or(&[], |result| &result.images)
+    }
+
     fn status(&self) -> &str {
         match &self.result {
             None if self.claude.is_some() => "Awaiting result",
@@ -378,6 +439,7 @@ impl Activity {
         colors: UiColors,
         background: u32,
         monospace: &Font,
+        images: Option<&ImageLinks>,
     ) -> Div {
         let marker = if self.expanded { "▾" } else { "▸" };
         let muted = crate::terminal::readable_text(colors.muted, background);
@@ -431,6 +493,11 @@ impl Activity {
                     .child(div().text_color(rgb(muted)).child(label))
                     .child(div().font(monospace.clone()).child(text.to_owned()))
             }))
+            .children(self.images().iter().enumerate().map(|(index, image)| {
+                render_block(
+                    image, colors, background, monospace, images, index,
+                )
+            }))
             .children(
                 self.output_placeholder()
                     .map(|message| div().text_color(rgb(muted)).child(message)),
@@ -438,7 +505,7 @@ impl Activity {
     }
 
     fn output_placeholder(&self) -> Option<&'static str> {
-        if !self.expanded {
+        if !self.expanded || !self.images().is_empty() {
             return None;
         }
         if self.result.as_ref().is_some_and(|result| {
@@ -460,6 +527,7 @@ fn running_command_shows_no_output_yet_below_its_command() {
         expanded: true,
         result: Some(ToolResult {
             output: String::new(),
+            images: Vec::new(),
             failed: false,
             status: Some("Running".into()),
             wall_time: None,
@@ -482,6 +550,7 @@ fn terminal_output_shows_readable_result_without_raw_metadata() {
         claude: None,
         result: Some(ToolResult {
             output: "main -> main\n".into(),
+            images: Vec::new(),
             failed: false,
             status: Some("Succeeded".into()),
             wall_time: Some(0.0),
@@ -524,6 +593,7 @@ fn claude_edit_shows_the_applied_diff() {
 
     activity.result = Some(ToolResult {
         output: "The file has been updated successfully.".into(),
+        images: Vec::new(),
         failed: false,
         status: None,
         wall_time: None,
@@ -557,6 +627,7 @@ struct TranscriptPanel {
     focus: FocusHandle,
     list: ListState,
     rows: Vec<Row>,
+    image_rows: BTreeSet<usize>,
     calls: HashMap<String, usize>,
     last_message_key: Option<String>,
     selection: Option<Selection>,
@@ -647,6 +718,7 @@ impl TranscriptPanel {
             focus: cx.focus_handle(),
             list,
             rows: Vec::new(),
+            image_rows: BTreeSet::new(),
             calls: HashMap::new(),
             last_message_key: None,
             selection: None,
@@ -690,6 +762,7 @@ impl TranscriptPanel {
             self.generation = self.generation.wrapping_add(1);
             self.release_images(cx);
             self.rows.clear();
+            self.image_rows.clear();
             self.calls.clear();
             self.last_message_key = None;
             self.list.reset(0);
@@ -706,7 +779,7 @@ impl TranscriptPanel {
                 });
             for mut block in message.blocks {
                 if let Some(event) = block.activity.take() {
-                    if self.apply_activity(*event, message.timestamp) {
+                    if self.apply_activity(*event, message.timestamp, cx) {
                         self.last_message_key = None;
                         continuation = false;
                     }
@@ -722,6 +795,9 @@ impl TranscriptPanel {
                     .filter(|_| continuation)
                     .and_then(|row| row.timestamp)
                     .or(message.timestamp);
+                if block.image.is_some() {
+                    self.image_rows.insert(self.rows.len());
+                }
                 self.rows.push(Row {
                     role: message.role,
                     message: index,
@@ -734,6 +810,7 @@ impl TranscriptPanel {
                 continuation = true;
             }
         }
+        self.limit_images(cx);
         if let Some(index) = previous_last
             && !ends_balloon(&self.rows, index)
         {
@@ -758,6 +835,7 @@ impl TranscriptPanel {
         &mut self,
         event: ToolEvent,
         timestamp: Option<Timestamp>,
+        cx: &mut App,
     ) -> bool {
         let (id, activity) = match event {
             ToolEvent::Call {
@@ -799,7 +877,23 @@ impl TranscriptPanel {
                         .activity
                         .as_mut()
                         .expect("tool call index points to an activity row");
+                    for image in activity
+                        .images()
+                        .iter()
+                        .filter_map(|block| block.image.as_ref())
+                    {
+                        image.asset.clone().remove_asset(cx);
+                    }
                     activity.result = Some(result);
+                    if activity
+                        .images()
+                        .iter()
+                        .any(|block| block.image.is_some())
+                    {
+                        self.image_rows.insert(index);
+                    } else {
+                        self.image_rows.remove(&index);
+                    }
                     self.remeasure_row(index);
                     return false;
                 }
@@ -815,6 +909,9 @@ impl TranscriptPanel {
             return false;
         }
         self.calls.insert(id, self.rows.len());
+        if activity.images().iter().any(|block| block.image.is_some()) {
+            self.image_rows.insert(self.rows.len());
+        }
         self.rows.push(Row {
             role: Role::Assistant,
             message: self.rows.last().map_or(0, |row| row.message + 1),
@@ -909,9 +1006,45 @@ impl TranscriptPanel {
     }
 
     fn release_images(&self, cx: &mut App) {
-        for image in self.rows.iter().filter_map(|row| row.block.image.as_ref())
-        {
-            image.clone().remove_asset(cx);
+        for &index in &self.image_rows {
+            for block in self.rows[index].image_blocks() {
+                if let Some(image) = &block.image {
+                    image.asset.clone().remove_asset(cx);
+                }
+            }
+        }
+    }
+
+    fn limit_images(&mut self, cx: &mut App) {
+        let mut pixels = MAX_TRANSCRIPT_IMAGE_PIXELS;
+        let mut bytes = MAX_TRANSCRIPT_IMAGE_BYTES;
+        let mut changed = Vec::new();
+        for &index in self.image_rows.iter().rev() {
+            for block in self.rows[index].image_blocks_mut().iter_mut().rev() {
+                let Some(image) = &block.image else {
+                    continue;
+                };
+                let size = image.asset.bytes().len() as u64;
+                if image.pixels <= pixels && size <= bytes {
+                    pixels -= image.pixels;
+                    bytes -= size;
+                } else if let Some(image) = block.image.take() {
+                    image.asset.remove_asset(cx);
+                    if changed.last() != Some(&index) {
+                        changed.push(index);
+                    }
+                }
+            }
+        }
+        for index in changed {
+            if self.rows[index]
+                .image_blocks()
+                .iter()
+                .all(|block| block.image.is_none())
+            {
+                self.image_rows.remove(&index);
+            }
+            self.remeasure_row(index);
         }
     }
 
@@ -997,6 +1130,10 @@ impl TranscriptPanel {
                     copied.push('\n');
                     copied.push_str(text);
                 }
+                for image in activity.images() {
+                    copied.push('\n');
+                    copied.push_str(&image.text);
+                }
             } else {
                 copied.push_str(&row.block.text);
             }
@@ -1050,8 +1187,19 @@ impl TranscriptPanel {
         cx: &mut Context<Self>,
     ) {
         match key {
-            "escape" | "tab" => self.terminal.read(cx).focus.focus(window),
+            "escape" | "tab" => {
+                self.terminal.read(cx).focus.clone().focus(window, cx);
+            }
             "f" if !held => self.toggle_follow(),
+            "i" if !held => {
+                if let Some(images) = self
+                    .selection
+                    .and_then(|selected| self.rows.get(selected.cursor))
+                    .and_then(|row| self.image_links(row))
+                {
+                    images.open(0, window, cx);
+                }
+            }
             "pageup" if shift => self.load_older(),
             "enter" if !held && !shift => {
                 if let Some(selection) = self.selection {
@@ -1115,6 +1263,7 @@ impl TranscriptPanel {
         cx: &App,
     ) -> impl IntoElement {
         let row = &self.rows[index];
+        let images = self.image_links(row);
         let colors = ui_colors(cx);
         let cache = self.terminal.read(cx).paint_cache.borrow();
         let monospace = &cache.appearance.font;
@@ -1182,16 +1331,22 @@ impl TranscriptPanel {
                     }))
                     .when(starts_bubble, Styled::rounded_t_lg)
                     .when(ends_bubble, Styled::rounded_b_lg)
-                    .child(row.activity.as_ref().map_or_else(
-                        || {
-                            render_block(
-                                &row.block, colors, background, monospace,
-                            )
-                        },
-                        |activity| {
-                            activity.render(colors, background, monospace)
-                        },
-                    ))
+                    .child(match &row.activity {
+                        Some(activity) => activity.render(
+                            colors,
+                            background,
+                            monospace,
+                            images.as_ref(),
+                        ),
+                        None => render_block(
+                            &row.block,
+                            colors,
+                            background,
+                            monospace,
+                            images.as_ref(),
+                            0,
+                        ),
+                    })
                     .children(footer.map(|label| {
                         let message_size = window
                             .text_style()
@@ -1205,6 +1360,16 @@ impl TranscriptPanel {
                     })),
             )
     }
+
+    fn image_links(&self, row: &Row) -> Option<ImageLinks> {
+        let mut assets = row.image_assets().peekable();
+        assets.peek()?;
+        Some(ImageLinks {
+            parent: self.parent.clone(),
+            focus: self.focus.clone(),
+            images: assets.cloned().collect(),
+        })
+    }
 }
 
 fn render_block(
@@ -1212,6 +1377,8 @@ fn render_block(
     colors: UiColors,
     background: u32,
     monospace: &Font,
+    images: Option<&ImageLinks>,
+    slot: usize,
 ) -> Div {
     let text = StyledText::new(block.text.clone()).with_highlights(
         block.highlights.iter().map(|(range, style)| {
@@ -1238,12 +1405,25 @@ fn render_block(
                 .font(monospace.clone())
                 .bg(rgb(colors.background))
         })
-        .children(
-            block
-                .image
-                .as_ref()
-                .map(|image| img(image.clone()).max_w_full().max_h(px(320.))),
-        )
+        .children(block.image.as_ref().zip(images).map(|(image, images)| {
+            let images = images.clone();
+            let asset = image.asset.clone();
+            img(asset.clone())
+                .id(("stream-image", slot))
+                .max_w_full()
+                .max_h(px(320.))
+                .cursor(CursorStyle::PointingHand)
+                .on_click(move |_, window, cx| {
+                    if let Some(index) = images
+                        .images
+                        .iter()
+                        .position(|candidate| Arc::ptr_eq(candidate, &asset))
+                    {
+                        images.open(index, window, cx);
+                    }
+                    cx.stop_propagation();
+                })
+        }))
         .child(text)
         .when(
             block.kind == BlockKind::Image && block.image.is_none(),
@@ -1288,7 +1468,7 @@ impl Render for TranscriptPanel {
                 "Can’t read the conversation log. Retrying…"
             }
             Status::Following if self.history_start.is_none() => {
-                "Reading transcript…"
+                "Reading session log…"
             }
             Status::Following => "No messages yet",
         };
@@ -1306,7 +1486,7 @@ impl Render for TranscriptPanel {
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left, cx.listener(|panel, _, window, cx| {
                 let _ = panel.parent.update(cx, |view, cx| view.select_tab(panel.id, window, cx));
-                panel.focus.focus(window);
+                panel.focus.focus(window, cx);
                 cx.stop_propagation();
             }))
             .child(self.header(focused, cx))
@@ -1342,35 +1522,41 @@ impl TranscriptPanel {
                 div()
                     .flex_1()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Transcript"),
+                    .child("Session Stream"),
             )
             .children(focused.then(|| panes::focus_badge("Focused", colors)))
             .children(self.history_start.filter(|&start| start > 0).map(|_| {
-                settings::key_button(
+                settings::key_icon_button(
                     cx,
                     "transcript-older",
                     "Load older",
                     "Shift+PageUp",
+                    super::icons::LOAD_OLDER,
                 )
                 .on_click(cx.listener(
                     |panel, _, window, cx| {
                         panel.load_older();
-                        panel.focus.focus(window);
+                        panel.focus.focus(window, cx);
                         cx.notify();
                     },
                 ))
             }))
             .child(
-                settings::key_button(
+                settings::key_icon_button(
                     cx,
                     "transcript-follow",
                     if self.following { "Pause" } else { "Follow" },
-                    "F",
+                    super::Action::ToggleStreamFollow.shortcut(),
+                    if self.following {
+                        super::icons::PAUSE
+                    } else {
+                        super::icons::FOLLOW
+                    },
                 )
                 .on_click(cx.listener(
                     |panel, _, window, cx| {
                         panel.toggle_follow();
-                        panel.focus.focus(window);
+                        panel.focus.focus(window, cx);
                         cx.notify();
                     },
                 )),

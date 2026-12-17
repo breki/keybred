@@ -14,6 +14,23 @@ pub(crate) struct Target {
     pub(crate) program: TabProgram,
 }
 
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize,
+)]
+pub(crate) struct ProjectKey {
+    pub(crate) name: String,
+    pub(crate) host: String,
+}
+
+impl From<&Target> for ProjectKey {
+    fn from(target: &Target) -> Self {
+        Self {
+            name: target.name.clone(),
+            host: target.host.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
     Running,

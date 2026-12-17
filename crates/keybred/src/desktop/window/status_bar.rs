@@ -8,8 +8,8 @@ use std::{
 use crate::agent_status::{AgentStatus, AgentStatusReader, Limit};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Div, EntityId, InteractiveElement, ParentElement, Pixels, Styled,
-    Task, div, px, rgb,
+    AppContext, Context, Div, EntityId, InteractiveElement, ParentElement,
+    Pixels, StatefulInteractiveElement, Styled, Task, div, px, rgb,
 };
 
 use crate::desktop::status_data::{
@@ -17,7 +17,7 @@ use crate::desktop::status_data::{
 };
 use crate::session::{Session, TabProgram};
 
-use super::super::UiColors;
+use super::super::{Tooltip, UiColors};
 use super::{TerminalWindow, with_provider_icon};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
@@ -254,6 +254,7 @@ impl StatusBar {
                     .children(separated(
                         agents.into_iter().chain(metrics),
                         colors.border,
+                        current_agent.is_some(),
                     )),
             )
     }
@@ -268,12 +269,22 @@ fn agent_details(status: Option<&AgentStatus>, colors: UiColors) -> Div {
         |used| format!("Context {used:.0}% used"),
     );
     let limits = status.map_or(&[][..], |status| status.limits.as_slice());
+    let effort = status.and_then(|status| status.effort.as_deref());
     let items = [
         div()
             .min_w_0()
-            .max_w(px(180.))
-            .truncate()
-            .child(model.to_owned()),
+            .flex()
+            .gap_1()
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(180.))
+                    .truncate()
+                    .child(model.to_owned()),
+            )
+            .children(effort.map(|effort| {
+                status_text(format!("· {effort}"), colors.muted)
+            })),
         status_text(context, colors.muted),
     ];
     div()
@@ -293,6 +304,7 @@ fn agent_details(status: Option<&AgentStatus>, colors: UiColors) -> Div {
                     status_text(quota_label(limit), colors.muted)
                 })),
             colors.border,
+            false,
         ))
 }
 
@@ -342,25 +354,10 @@ fn git_details(git: &GitStatus, colors: UiColors) -> Div {
                 .child(status_text("/", colors.muted))
                 .child(status_text(format!("−{}", lines.removed), colors.error))
         });
-    let upstream = git.upstream.as_ref().map(|upstream| match upstream {
-        Upstream::Unconfigured => status_text("No upstream", colors.muted),
-        Upstream::Unavailable => {
-            status_text("Upstream unavailable", colors.muted)
-        }
-        Upstream::Tracked {
-            ahead: 0,
-            behind: 0,
-        } => status_text("Up to date", colors.muted),
-        Upstream::Tracked { ahead, behind } => div()
-            .flex()
-            .gap_1()
-            .when(*ahead > 0, |row| {
-                row.child(status_text(format!("↑{ahead}"), colors.success))
-            })
-            .when(*behind > 0, |row| {
-                row.child(status_text(format!("↓{behind}"), colors.error))
-            }),
-    });
+    let upstream = git
+        .upstream
+        .as_ref()
+        .map(|upstream| upstream_details(upstream, colors));
     let items = std::iter::once(branch)
         .chain(clean.then(|| status_text("Clean", colors.muted)))
         .chain(counts)
@@ -373,15 +370,48 @@ fn git_details(git: &GitStatus, colors: UiColors) -> Div {
         .min_w_0()
         .flex_wrap()
         .gap_x(px(6.))
-        .children(separated(items, colors.border))
+        .children(separated(items, colors.border, false))
+}
+
+fn upstream_details(upstream: &Upstream, colors: UiColors) -> Div {
+    let Upstream::Tracked { ahead, behind } = *upstream else {
+        let label = match upstream {
+            Upstream::Unconfigured => "No upstream",
+            _ => "Upstream unavailable",
+        };
+        return status_text(label, colors.muted);
+    };
+    let synced = ahead == 0 && behind == 0;
+    let tooltip = if synced {
+        "Local branch matches its upstream".to_owned()
+    } else {
+        format!("Upstream · {ahead} to push · {behind} to pull")
+    };
+    div().child(
+        div()
+            .id("status-git-upstream")
+            .flex()
+            .gap_1()
+            .when(synced, |row| {
+                row.child(status_text("↑↓ Synced", colors.muted))
+            })
+            .when(ahead > 0, |row| {
+                row.child(status_text(format!("↑{ahead}"), colors.success))
+            })
+            .when(behind > 0, |row| {
+                row.child(status_text(format!("↓{behind}"), colors.error))
+            })
+            .tooltip(move |_, cx| cx.new(|_| Tooltip(tooltip.clone())).into()),
+    )
 }
 
 fn separated(
     items: impl IntoIterator<Item = Div>,
     color: u32,
+    leading: bool,
 ) -> impl Iterator<Item = Div> {
     items.into_iter().enumerate().map(move |(index, item)| {
-        item.when(index > 0, |item| {
+        item.when(leading || index > 0, |item| {
             item.border_l_1().border_color(rgb(color)).pl(px(6.))
         })
     })
@@ -427,10 +457,13 @@ fn cached_git_status_follows_the_active_terminal() {
 
 #[test]
 fn status_items_get_a_divider_only_after_the_first_item() {
-    let borders = separated([div(), div(), div()], 0)
-        .map(|mut item| item.style().border_widths.left.is_some())
-        .collect::<Vec<_>>();
-    assert_eq!(borders, [false, true, true]);
+    let borders = |leading| {
+        separated([div(), div(), div()], 0, leading)
+            .map(|mut item| item.style().border_widths.left.is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(borders(false), [false, true, true]);
+    assert_eq!(borders(true), [true, true, true]);
 }
 
 #[test]

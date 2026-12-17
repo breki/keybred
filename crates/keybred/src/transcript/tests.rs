@@ -165,6 +165,24 @@ fn images_load_from_embedded_data_and_the_working_directory() {
     );
 }
 
+#[test]
+fn animated_webp_attachments_keep_only_the_first_frame() {
+    let target = concat!(
+        "data:image/webp;base64,",
+        "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1G",
+        "KAAAAAAAAAAAAAEAAAEAAGQAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1G",
+        "KAAAAAAAAAAAAAEAAAEAAGQAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/AQA="
+    );
+    let (asset, pixels) = load_image(target, Path::new("."), 4, 1024).unwrap();
+    assert_eq!(pixels, 4);
+    assert_eq!(
+        image::guess_format(asset.bytes()).unwrap(),
+        image::ImageFormat::Png
+    );
+    let frame = image::load_from_memory(asset.bytes()).unwrap().to_rgb8();
+    assert_eq!(frame.get_pixel(0, 0).0, [255, 0, 0]);
+}
+
 #[cfg(unix)]
 #[test]
 fn local_images_refuse_symlinks_and_parent_components() {
@@ -299,6 +317,53 @@ fn codex_keeps_one_copy_when_both_prompt_events_are_logged() {
 }
 
 #[test]
+fn codex_uses_embedded_bytes_for_a_clipboard_attachment() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    let data = STANDARD.encode(include_bytes!("../../assets/keybred.png"));
+    let raw = json!({"type":"response_item","payload":{
+        "type":"message","role":"user","content":[
+            {"type":"input_text","text":"Provider wrapper"},
+            {"type":"input_image","image_url":format!("data:image/png;base64,{data}")}
+        ]
+    }});
+    let visible = json!({"type":"event_msg","payload":{
+        "type":"item_completed","item":{"type":"UserMessage","content":[
+            {"type":"local_image","path":"/outside-the-project/clipboard.png"},
+            {"type":"text","text":"Use this screenshot"}
+        ]}
+    }});
+    writeln!(file, "{raw}").unwrap();
+    assert!(
+        reader
+            .read(file.path(), TabProgram::Codex)
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+    writeln!(file, "{visible}").unwrap();
+    let update = reader.read(file.path(), TabProgram::Codex).unwrap();
+    assert_eq!(update.messages.len(), 1);
+    let blocks = &update.messages[0].blocks;
+    assert_eq!(blocks.len(), 2);
+    assert!(
+        blocks[0]
+            .image_target
+            .as_deref()
+            .unwrap()
+            .starts_with("data:image/png;")
+    );
+    assert_eq!(blocks[1].text, "Use this screenshot");
+
+    writeln!(file, "{raw}\n{{}}\n{visible}").unwrap();
+    let update = reader.read(file.path(), TabProgram::Codex).unwrap();
+    assert_eq!(
+        update.messages[0].blocks[0].image_target.as_deref(),
+        Some("/outside-the-project/clipboard.png")
+    );
+}
+
+#[test]
 fn watcher_keeps_messages_bound_to_the_current_session() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("first.jsonl");
@@ -324,7 +389,6 @@ fn watcher_keeps_messages_bound_to_the_current_session() {
     assert_eq!(update.status, Status::Following);
     assert_eq!(update.messages[0].blocks[0].text, "First session");
     assert!(update.messages[0].blocks[1].image.is_some());
-    assert!(watcher.image_bytes > 0);
     assert!(!update.reset);
     assert!(
         watcher
@@ -336,7 +400,6 @@ fn watcher_keeps_messages_bound_to_the_current_session() {
     let update = watcher.poll(Some(agent), None, root.path());
     assert_eq!(update.status, Status::WaitingForLog);
     assert!(update.reset);
-    assert_eq!(watcher.image_bytes, 0);
     let update = watcher.poll(None, None, root.path());
     assert_eq!(update.status, Status::WaitingForSession);
     assert!(update.reset);
@@ -441,6 +504,7 @@ fn claude_reads_tool_results_and_embedded_images_in_order() {
         "type":"user","message":{"id":"fixture","content":[
             {"type":"tool_result","tool_use_id":"tool_1","is_error":true,
              "content":[{"type":"text","text":"Tool output"},
+                        {"type":"image","source":{"media_type":"image/png","data":"AA=="}},
                         {"type":"image","source":{"data":"AA=="}}]},
             {"type":"image","source":{"media_type":"image/png","data":"AA=="}},
             {"type":"image","source":{"url":"https://example.test/a.png"}}
@@ -454,6 +518,9 @@ fn claude_reads_tool_results_and_embedded_images_in_order() {
         Some(ToolEvent::Result { id, result })
             if id == "tool_1" && result.failed
                 && result.output == "Tool output\n[Image]"
+                && result.images.len() == 1
+                && result.images[0].image_target.as_deref()
+                    == Some("data:image/png;base64,AA==")
     ));
     assert_eq!(
         result.blocks[1].image_target.as_deref(),
@@ -585,18 +652,34 @@ fn codex_custom_tools_keep_bounded_plain_text_previews() {
 
 #[test]
 fn codex_tool_output_keeps_text_without_embedding_image_data() {
+    let data = STANDARD.encode(include_bytes!("../../assets/keybred.png"));
     let result = json!({"type":"response_item","payload":{
-        "type":"function_call_output","call_id":"call_2","output":[
+        "type":"custom_tool_call_output","call_id":"call_2","output":[
             {"type":"input_text","text":"Command output"},
-            {"type":"input_image","image_url":"data:image/png;base64,AA=="}
+            {"type":"input_image","image_url":format!("data:image/png;base64,{data}")}
         ]
     }});
-    let result = message(TabProgram::Codex, &result).unwrap();
-    assert!(matches!(
-        result.blocks[0].activity.as_deref(),
-        Some(ToolEvent::Result { result, .. })
-            if result.output == "Command output\n[Image]"
-    ));
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("codex.jsonl");
+    std::fs::write(&path, format!("{result}\n")).unwrap();
+    let agent = AgentSession {
+        program: TabProgram::Codex,
+        id: Some(uuid::Uuid::new_v4()),
+    };
+    let mut reader = TranscriptReader {
+        agent: Some(agent),
+        path: Some(path),
+        ..TranscriptReader::default()
+    };
+    let update = reader.poll(Some(agent), None, root.path());
+    let Some(ToolEvent::Result { result, .. }) =
+        update.messages[0].blocks[0].activity.as_deref()
+    else {
+        panic!("expected tool result");
+    };
+    assert_eq!(result.output, "Command output");
+    assert_eq!(result.images.len(), 1);
+    assert!(result.images[0].image.is_some());
 }
 
 #[test]

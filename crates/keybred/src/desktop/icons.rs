@@ -15,6 +15,12 @@ pub(super) const LAYOUT: &str = "layout.svg";
 pub(super) const TRANSCRIPT: &str = "transcript.svg";
 pub(super) const HIDE_PANE: &str = "hide-pane.svg";
 pub(super) const RECENT: &str = "recent.svg";
+pub(super) const SHELL: &str = "shell.svg";
+pub(super) const SWITCH_SPLIT: &str = "switch-split.svg";
+pub(super) const LOAD_OLDER: &str = "load-older.svg";
+pub(super) const FOLLOW: &str = "follow.svg";
+pub(super) const PAUSE: &str = "pause.svg";
+pub(super) const REMOTE_PROJECT: &str = "remote-project.svg";
 
 const ASSETS: &[(&str, &[u8])] = &[
     (
@@ -57,6 +63,21 @@ const ASSETS: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/icons/hide-pane.svg"),
     ),
     (RECENT, include_bytes!("../../assets/icons/recent.svg")),
+    (SHELL, include_bytes!("../../assets/icons/shell.svg")),
+    (
+        SWITCH_SPLIT,
+        include_bytes!("../../assets/icons/switch-split.svg"),
+    ),
+    (
+        LOAD_OLDER,
+        include_bytes!("../../assets/icons/load-older.svg"),
+    ),
+    (FOLLOW, include_bytes!("../../assets/icons/follow.svg")),
+    (PAUSE, include_bytes!("../../assets/icons/pause.svg")),
+    (
+        REMOTE_PROJECT,
+        include_bytes!("../../assets/icons/remote-project.svg"),
+    ),
 ];
 
 pub(super) struct Icons;
@@ -84,7 +105,7 @@ mod tests {
     #[test]
     fn serves_embedded_icons_without_external_files() {
         let paths = Icons.list("").unwrap();
-        assert_eq!(paths.len(), 10);
+        assert_eq!(paths.len(), 16);
         for path in paths {
             let bytes = Icons.load(&path).unwrap().unwrap();
             assert!(bytes.starts_with(b"<svg"));

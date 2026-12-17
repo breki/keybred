@@ -424,7 +424,7 @@ impl TerminalWindow {
                 });
         self.cancel_preview(cx);
         let focus = cx.focus_handle();
-        focus.focus(window);
+        focus.focus(window, cx);
         let mut picker = ProjectPicker {
             focus,
             control: Control::Input,
@@ -480,6 +480,10 @@ impl TerminalWindow {
                     .await;
                 let active = entity
                     .update(cx, |view, cx| {
+                        if offline && let Ok(projects) = &projects {
+                            view.update_sidebar_bombyx(projects);
+                            cx.notify();
+                        }
                         let Some(picker) = view
                             .project_picker
                             .as_mut()
@@ -526,6 +530,47 @@ impl TerminalWindow {
             picker.focus_control(Control::Submit);
             cx.notify();
         }
+    }
+
+    pub(super) fn open_sidebar_bombyx(
+        &mut self,
+        project: bombyx::ProjectKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_project_picker(window, cx);
+        self.choose_bombyx_program(
+            bombyx::Target {
+                name: project.name,
+                host: project.host,
+                program: TabProgram::Shell,
+            },
+            cx,
+        );
+    }
+
+    fn choose_bombyx_program(
+        &mut self,
+        target: bombyx::Target,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(picker), Some(directory)) =
+            (&mut self.project_picker, &self.shell_directory)
+        else {
+            return;
+        };
+        picker.switch_form(Form::Bombyx {
+            location: TabLocation {
+                directory: directory.clone(),
+                bombyx: Some(target),
+                ..Default::default()
+            },
+            replace: None,
+            choose_program: true,
+            from_history: false,
+        });
+        picker.focus_control(Control::Program);
+        cx.notify();
     }
 
     fn launch_bombyx_choice(
@@ -939,19 +984,8 @@ impl TerminalWindow {
                 self.show_project_launcher(root, cx);
             }
             Some(Choice::Bombyx(vm)) => {
-                let location = TabLocation {
-                    directory: directory.clone(),
-                    bombyx: Some(vm.target.clone()),
-                    ..Default::default()
-                };
-                picker.switch_form(Form::Bombyx {
-                    location,
-                    replace: None,
-                    choose_program: true,
-                    from_history: false,
-                });
-                picker.focus_control(Control::Program);
-                cx.notify();
+                let target = vm.target.clone();
+                self.choose_bombyx_program(target, cx);
             }
             Some(Choice::LaunchDirectory(path)) => {
                 let location = TabLocation {
@@ -1114,7 +1148,7 @@ impl TerminalWindow {
                             return;
                         };
                         picker.browsing = false;
-                        picker.focus.focus(window);
+                        picker.focus.focus(window, cx);
                         match result {
                             Ok(Ok(Some(paths))) => {
                                 if let Some(path) = paths.first() {

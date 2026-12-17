@@ -13,7 +13,9 @@ use gpui::{
     rgb, rgba,
 };
 
+use crate::bombyx::ProjectKey;
 use crate::projects::project_name;
+use crate::workspace::SidebarGroup;
 
 use super::panes::{DragLabel, TerminalDrag};
 use super::{
@@ -41,10 +43,11 @@ pub(super) enum Target {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum RowKey {
-    OpenProject(Option<PathBuf>),
+    OpenProject(SidebarGroup),
     Terminal(usize),
     SavedProjects,
     SavedProject(PathBuf),
+    SavedBombyx(ProjectKey),
 }
 
 pub(super) struct RemoveProject {
@@ -155,22 +158,26 @@ impl Render for SidebarResize {
 #[derive(Clone)]
 enum Row {
     OpenProject {
-        root: Option<PathBuf>,
-        count: usize,
+        group: SidebarGroup,
         needs_input: bool,
     },
     Terminal(usize),
     SavedProjects,
     SavedProject(PathBuf),
+    SavedBombyx(ProjectKey),
 }
 
 impl Row {
     fn owns(&self, target: &Target) -> bool {
         match (self, target) {
             (
-                Self::OpenProject { root, .. },
+                Self::OpenProject { group, .. },
                 Target::Row(RowKey::OpenProject(selected)),
-            ) => root == selected,
+            ) => group == selected,
+            (
+                Self::SavedBombyx(project),
+                Target::Row(RowKey::SavedBombyx(selected)),
+            ) => project == selected,
             (Self::SavedProjects, Target::Row(RowKey::SavedProjects)) => true,
             (
                 Self::SavedProject(root),
@@ -179,7 +186,8 @@ impl Row {
             | (
                 Self::SavedProject(root)
                 | Self::OpenProject {
-                    root: Some(root), ..
+                    group: SidebarGroup::Local(Some(root)),
+                    ..
                 },
                 Target::RemoveProject(selected),
             ) => root == selected,
@@ -195,10 +203,13 @@ impl Row {
 
     fn key(&self) -> RowKey {
         match self {
-            Self::OpenProject { root, .. } => RowKey::OpenProject(root.clone()),
+            Self::OpenProject { group, .. } => {
+                RowKey::OpenProject(group.clone())
+            }
             Self::Terminal(id) => RowKey::Terminal(*id),
             Self::SavedProjects => RowKey::SavedProjects,
             Self::SavedProject(root) => RowKey::SavedProject(root.clone()),
+            Self::SavedBombyx(project) => RowKey::SavedBombyx(project.clone()),
         }
     }
 
@@ -212,7 +223,8 @@ impl Row {
                 controls.push(Target::CloseTerminal(*id));
             }
             Self::OpenProject {
-                root: Some(root), ..
+                group: SidebarGroup::Local(Some(root)),
+                ..
             }
             | Self::SavedProject(root) => {
                 controls.push(Target::RemoveProject(root.clone()));
@@ -231,30 +243,45 @@ struct OpenGroup {
 
 impl TerminalWindow {
     fn sidebar_rows(&self, cx: &Context<Self>) -> Vec<Row> {
-        let mut groups = BTreeMap::<Option<&Path>, OpenGroup>::new();
+        let mut groups = BTreeMap::<SidebarGroup, OpenGroup>::new();
         for (id, tab) in self.tabs.entries() {
-            let group =
-                groups.entry(tab.location.project.as_deref()).or_default();
+            let group = groups.entry(tab.location.sidebar_group()).or_default();
             group.terminals.push(*id);
             group.needs_input |=
                 tab.view.read(cx).agent_badge() == Some(Badge::NeedsInput);
         }
-        let ungrouped = groups.remove(&None).map(|group| (None, group));
+        let ungrouped = SidebarGroup::Local(None);
+        let ungrouped =
+            groups.remove(&ungrouped).map(|group| (ungrouped, group));
         let saved = self
             .projects
             .matching("")
-            .filter(|root| !groups.contains_key(&Some(*root)));
+            .filter(|root| {
+                !groups.contains_key(&SidebarGroup::Local(Some(
+                    root.to_path_buf(),
+                )))
+            })
+            .map(|root| Row::SavedProject(root.to_owned()))
+            .chain(
+                self.bombyx_projects
+                    .iter()
+                    .flatten()
+                    .filter(|project| {
+                        !groups.contains_key(&SidebarGroup::Bombyx(
+                            (*project).clone(),
+                        ))
+                    })
+                    .cloned()
+                    .map(Row::SavedBombyx),
+            );
         let mut rows = Vec::new();
-        for (root, group) in groups
+        for (key, group) in groups
             .iter()
-            .map(|(root, group)| (*root, group))
-            .chain(ungrouped.as_ref().map(|(root, group)| (*root, group)))
+            .chain(ungrouped.as_ref().map(|(key, group)| (key, group)))
         {
-            let root = root.map(Path::to_owned);
-            let expanded = !self.sidebar.collapsed.contains(&root);
+            let expanded = !self.sidebar.collapsed.contains(key);
             rows.push(Row::OpenProject {
-                root,
-                count: group.terminals.len(),
+                group: key.clone(),
                 needs_input: group.needs_input,
             });
             if expanded {
@@ -265,9 +292,7 @@ impl TerminalWindow {
         if saved.peek().is_some() {
             rows.push(Row::SavedProjects);
             if !self.sidebar.saved_collapsed {
-                rows.extend(
-                    saved.map(|path| Row::SavedProject(path.to_owned())),
-                );
+                rows.extend(saved);
             }
         }
         rows
@@ -280,9 +305,9 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         match row {
-            RowKey::OpenProject(root) => {
-                if !self.sidebar.collapsed.remove(&root) {
-                    self.sidebar.collapsed.insert(root);
+            RowKey::OpenProject(group) => {
+                if !self.sidebar.collapsed.remove(&group) {
+                    self.sidebar.collapsed.insert(group);
                 }
             }
             RowKey::Terminal(id) if self.tab(id).is_some() => {
@@ -296,6 +321,10 @@ impl TerminalWindow {
             RowKey::SavedProject(root) => {
                 self.sidebar_selection = None;
                 self.open_saved_project(root, window, cx);
+            }
+            RowKey::SavedBombyx(project) => {
+                self.sidebar_selection = None;
+                self.open_sidebar_bombyx(project, window, cx);
             }
         }
         cx.notify();
@@ -620,7 +649,9 @@ impl TerminalWindow {
             }
         }
         self.recent.detach_project(&root);
-        self.sidebar.collapsed.remove(&Some(root));
+        self.sidebar
+            .collapsed
+            .remove(&SidebarGroup::Local(Some(root)));
         if let Err(error) = self.save_workspace(None, cx) {
             if let Some(dialog) = &mut self.remove_project_dialog {
                 dialog.error = Some(format!(
@@ -680,7 +711,7 @@ impl TerminalWindow {
             cx,
             super::dialogs::Kind::RemoveProject,
             format!("Remove {} from Keybred?", project_name(&dialog.root)),
-            "Files and Git worktrees are preserved. Open terminals keep running under Ungrouped.",
+            "Files and Git worktrees are preserved. Open terminals keep running.",
             dialog.error.as_deref(),
             [
                 settings::key_button(cx, "cancel-project-removal", "Cancel", "Esc")
@@ -738,16 +769,9 @@ impl TerminalWindow {
         let selected =
             self.sidebar_selection.as_ref() == Some(&Target::Row(key.clone()));
         let content = match row {
-            Row::OpenProject {
-                root,
-                count,
-                needs_input,
-            } => self.open_project_row(
-                root.as_deref(),
-                *count,
-                *needs_input,
-                colors,
-            ),
+            Row::OpenProject { group, needs_input } => {
+                self.open_project_row(group, *needs_input, colors)
+            }
             Row::Terminal(id) => self.terminal_row(*id, cx),
             Row::SavedProjects => div()
                 .mt(px(8.))
@@ -764,11 +788,13 @@ impl TerminalWindow {
                 .pl(px(13.))
                 .truncate()
                 .child(project_name(root).into_owned()),
+            Row::SavedBombyx(project) => {
+                remote_project_label(project, colors).pl(px(13.))
+            }
         };
         let remove = match &key {
-            RowKey::OpenProject(Some(root)) | RowKey::SavedProject(root) => {
-                Some(root.clone())
-            }
+            RowKey::OpenProject(SidebarGroup::Local(Some(root)))
+            | RowKey::SavedProject(root) => Some(root.clone()),
             _ => None,
         };
         let row = self
@@ -819,36 +845,34 @@ impl TerminalWindow {
 
     fn open_project_row(
         &self,
-        root: Option<&Path>,
-        count: usize,
+        group: &SidebarGroup,
         needs_input: bool,
         colors: super::super::UiColors,
     ) -> Div {
-        let name = root.map_or_else(
-            || "Ungrouped".into(),
-            |path| project_name(path).into_owned(),
-        );
-        let collapsed =
-            self.sidebar.collapsed.contains(&root.map(Path::to_owned));
+        let collapsed = self.sidebar.collapsed.contains(group);
         let arrow = if collapsed { "▸" } else { "▾" };
-        let color = root.map_or(colors.foreground, |path| {
-            crate::terminal::readable_text(
-                self.projects.color(path).rgb(),
-                colors.selected,
-            )
-        });
+        let label = match group {
+            SidebarGroup::Local(Some(path)) => div()
+                .truncate()
+                .text_color(rgb(crate::terminal::readable_text(
+                    self.projects.color(path).rgb(),
+                    colors.selected,
+                )))
+                .child(project_name(path).into_owned()),
+            SidebarGroup::Local(None) => {
+                div().truncate().child("No local project")
+            }
+            SidebarGroup::Bombyx(project) => {
+                remote_project_label(project, colors)
+            }
+        };
         div()
             .flex()
             .items_center()
             .gap(px(4.))
-            .text_color(rgb(color))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .child(format!("{arrow} {name} · {count}")),
-            )
+            .child(div().flex_none().child(arrow))
+            .child(label.min_w_0())
+            .child(div().flex_1())
             .children(needs_input.then(|| {
                 tab_icon(super::icons::NEEDS_INPUT, colors.attention, px(14.))
             }))
@@ -861,10 +885,15 @@ impl TerminalWindow {
         };
         let name = self.session_titles.get(&id).cloned().unwrap_or_else(|| {
             if let Some(target) = &tab.location.bombyx {
-                return format!("{} · {} · {id}", target.name, target.host);
+                if !tab.view.read(cx).session.is_bombyx() {
+                    return format!(
+                        "{} · disconnected",
+                        target.program.label()
+                    );
+                }
+                return tab.program.label().into();
             }
-            let folder = project_name(&tab.location.directory);
-            format!("{folder} · {id}")
+            project_name(&tab.location.directory).into_owned()
         });
         let badge = tab.view.read(cx).agent_badge().map(TabBadge::from);
         let drag_label = name.clone();
@@ -882,16 +911,7 @@ impl TerminalWindow {
         div().child(
             with_provider_icon(row, tab.program, badge, icon_size, colors)
                 .child(div().min_w_0().flex_1().truncate().child(name))
-                .children(badge.map(|badge| {
-                    tab_icon(
-                        badge.icon,
-                        crate::terminal::readable_text(
-                            badge.color,
-                            colors.selected,
-                        ),
-                        icon_size,
-                    )
-                }))
+                .children(badge.map(|badge| badge.render(icon_size, colors)))
                 .children((self.tabs.active_id() != Some(id)).then(|| {
                     self.focus_control(
                         super::super::shortcut_tooltip(
@@ -932,4 +952,27 @@ impl TerminalWindow {
                 ),
         )
     }
+}
+
+fn remote_project_label(
+    project: &ProjectKey,
+    colors: super::super::UiColors,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(tab_icon(
+            super::icons::REMOTE_PROJECT,
+            colors.accent,
+            px(14.),
+        ))
+        .child(div().min_w_0().truncate().child(project.name.clone()))
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(rgb(colors.muted))
+                .child(format!("({})", project.host)),
+        )
 }

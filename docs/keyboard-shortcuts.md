@@ -15,7 +15,8 @@ moving their hands far from the home row.
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
 | Toggle the agent session shell | Ctrl+Alt+1 | ActivateTerminalToolWindow |
-| Toggle the live transcript | Ctrl+Alt+2 | |
+| Toggle Session Stream | Ctrl+Alt+2 | |
+| Pause or resume Session Stream | Ctrl+Shift+F | |
 | Switch focus between the agent and its visible auxiliary pane | Ctrl+Shift+J | |
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |

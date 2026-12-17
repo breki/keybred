@@ -168,7 +168,7 @@ impl TerminalWindow {
                     && self.tabs.active_id() == Some(id)
                     && let Some(focus) = auxiliary.focus(cx)
                 {
-                    focus.focus(window);
+                    focus.focus(window, cx);
                 }
             }
         }
@@ -312,7 +312,7 @@ impl TerminalWindow {
         let focus = auxiliary.focus(cx);
         self.select_tab(id, window, cx);
         if let Some(focus) = focus {
-            focus.focus(window);
+            focus.focus(window, cx);
         }
     }
 
@@ -347,7 +347,7 @@ impl TerminalWindow {
         if focus.is_focused(window) {
             self.focus_active(window, cx);
         } else {
-            focus.focus(window);
+            focus.focus(window, cx);
             cx.notify();
         }
     }
@@ -365,7 +365,7 @@ impl TerminalWindow {
             .map(|aux| aux.divider.clone())
         {
             self.select_tab(id, window, cx);
-            focus.focus(window);
+            focus.focus(window, cx);
             cx.notify();
         }
     }
@@ -423,7 +423,7 @@ impl TerminalWindow {
             .child(button(
                 AuxiliaryPane::Transcript,
                 Action::Transcript,
-                "Transcript",
+                "Session Stream",
             ))
             .child(button(
                 AuxiliaryPane::Shell,
@@ -498,7 +498,7 @@ impl TerminalWindow {
                             if view.tabs.active_id() != Some(id) {
                                 view.select_tab(id, window, cx);
                             }
-                            focus.focus(window);
+                            focus.focus(window, cx);
                         }),
                     )
                     .child(shell.clone())
