@@ -15,7 +15,10 @@ pub(super) enum Action {
     RecentSessions,
     NextTerminal,
     PreviousTerminal,
+    NextSidebarTerminal,
+    PreviousSidebarTerminal,
     PreviousOpenTerminal,
+    NextAgentAttention,
     CloseTerminal,
     Settings,
     ProjectSettings,
@@ -46,7 +49,10 @@ impl Action {
         Self::RecentSessions,
         Self::NextTerminal,
         Self::PreviousTerminal,
+        Self::NextSidebarTerminal,
+        Self::PreviousSidebarTerminal,
         Self::PreviousOpenTerminal,
+        Self::NextAgentAttention,
         Self::CloseTerminal,
         Self::Settings,
         Self::ProjectSettings,
@@ -86,8 +92,17 @@ impl Action {
             Self::PreviousTerminal => {
                 ("Previous terminal tab", "Ctrl+Shift+Tab")
             }
+            Self::NextSidebarTerminal => {
+                ("Next terminal in sidebar order", "Ctrl+Shift+Down")
+            }
+            Self::PreviousSidebarTerminal => {
+                ("Previous terminal in sidebar order", "Ctrl+Shift+Up")
+            }
             Self::PreviousOpenTerminal => {
                 ("Switch to previous open terminal", "Ctrl+,")
+            }
+            Self::NextAgentAttention => {
+                ("Next agent needing attention", "Ctrl+Shift+K")
             }
             Self::CloseTerminal => ("End active terminal", "Ctrl+Shift+W"),
             Self::Settings => ("Terminal settings", "Ctrl+Alt+S"),
@@ -145,6 +160,7 @@ impl Action {
             Self::RecentTerminals
             | Self::RecentSessions
             | Self::PreviousOpenTerminal => Some(icons::RECENT),
+            Self::NextAgentAttention => Some(icons::NEEDS_INPUT),
             _ => None,
         }
     }

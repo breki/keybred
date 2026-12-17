@@ -722,13 +722,22 @@ impl TerminalWindow {
                     )
                 })
                 .find(|action| {
-                    action.matches(stroke) && self.action_available(*action, cx)
+                    action.matches(stroke)
+                        && (matches!(
+                            action,
+                            Action::NextAgentAttention
+                                | Action::NextSidebarTerminal
+                                | Action::PreviousSidebarTerminal
+                        ) || self.action_available(*action, cx))
                 })
         {
             if !event.is_held
                 || matches!(
                     action,
-                    Action::NextTerminal | Action::PreviousTerminal
+                    Action::NextTerminal
+                        | Action::PreviousTerminal
+                        | Action::NextSidebarTerminal
+                        | Action::PreviousSidebarTerminal
                 )
             {
                 self.run_action(action, window, cx);

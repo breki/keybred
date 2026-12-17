@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use super::{Action, Tab, TerminalWindow, settings, ui_colors};
+use crate::agent_activity::Badge;
 use crate::session::TabProgram;
 use crate::workspace::AuxiliaryPane;
 
@@ -111,10 +112,18 @@ impl TerminalWindow {
                 .active_id()
                 .and_then(|id| self.auxiliary.get(&id))
                 .is_some_and(super::Auxiliary::is_visible),
-            Action::NextTerminal => self.tabs.adjacent(true).is_some(),
-            Action::PreviousTerminal => self.tabs.adjacent(false).is_some(),
-            Action::PreviousOpenTerminal => {
-                self.previous_open_terminal().is_some()
+            Action::NextTerminal
+            | Action::PreviousTerminal
+            | Action::PreviousOpenTerminal
+            | Action::NextAgentAttention => {
+                self.terminal_action_target(action, cx).is_some()
+            }
+            Action::NextSidebarTerminal | Action::PreviousSidebarTerminal => {
+                self.adjacent_sidebar_terminal(
+                    action == Action::NextSidebarTerminal,
+                    cx,
+                )
+                .is_some()
             }
             Action::HidePane => self.tabs.entries().len() > 1,
             Action::CopySelection => active.is_some_and(|tab| {
@@ -132,8 +141,25 @@ impl TerminalWindow {
         }
     }
 
-    fn previous_open_terminal(&self) -> Option<usize> {
-        self.recent.previous_open(self.tabs.active_id()?)
+    fn terminal_action_target(
+        &self,
+        action: Action,
+        cx: &gpui::App,
+    ) -> Option<usize> {
+        match action {
+            Action::NextTerminal => self.tabs.adjacent(true),
+            Action::PreviousTerminal => self.tabs.adjacent(false),
+            Action::PreviousOpenTerminal => {
+                self.recent.previous_open(self.tabs.active_id()?)
+            }
+            Action::NextAgentAttention => self.tabs.next_matching(|tab| {
+                matches!(
+                    tab.view.read(cx).agent_badge(),
+                    Some(Badge::ResponseReady | Badge::NeedsInput)
+                )
+            }),
+            _ => None,
+        }
     }
 
     fn matching_actions(
@@ -145,8 +171,8 @@ impl TerminalWindow {
             .iter()
             .copied()
             .filter(|action| {
-                self.action_available(*action, cx)
-                    && action.matches_query(&dialog.query)
+                action.matches_query(&dialog.query)
+                    && self.action_available(*action, cx)
             })
             .collect()
     }
@@ -177,17 +203,20 @@ impl TerminalWindow {
             Action::ReconnectBombyx => self.reconnect_bombyx(window, cx),
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
-            Action::NextTerminal | Action::PreviousTerminal => {
-                if let Some(id) =
-                    self.tabs.adjacent(action == Action::NextTerminal)
-                {
+            Action::NextTerminal
+            | Action::PreviousTerminal
+            | Action::PreviousOpenTerminal
+            | Action::NextAgentAttention => {
+                if let Some(id) = self.terminal_action_target(action, cx) {
                     self.select_tab(id, window, cx);
                 }
             }
-            Action::PreviousOpenTerminal => {
-                if let Some(id) = self.previous_open_terminal() {
-                    self.select_tab(id, window, cx);
-                }
+            Action::NextSidebarTerminal | Action::PreviousSidebarTerminal => {
+                self.select_adjacent_sidebar_terminal(
+                    action == Action::NextSidebarTerminal,
+                    window,
+                    cx,
+                );
             }
             Action::CloseTerminal => {
                 if let Some(id) = self.tabs.active_id() {

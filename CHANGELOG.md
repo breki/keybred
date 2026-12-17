@@ -84,6 +84,9 @@ and this project adheres to
   those keys to alternate-screen applications.
 - Open Session Stream images in a zoomable viewer with mouse and keyboard
   panning.
+- Press Ctrl+Shift+K to jump to the next agent with a response ready or waiting
+  for input. Use Ctrl+Shift+Up and Ctrl+Shift+Down to focus terminals in
+  Projects sidebar order.
 
 ### Changed
 

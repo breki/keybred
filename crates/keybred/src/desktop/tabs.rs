@@ -56,6 +56,18 @@ impl<T> Tabs<T> {
         Some(self.entries[index].0)
     }
 
+    pub(super) fn next_matching(
+        &self,
+        mut matches: impl FnMut(&T) -> bool,
+    ) -> Option<usize> {
+        self.entries
+            .iter()
+            .cycle()
+            .skip(self.active + 1)
+            .take(self.entries.len().saturating_sub(1))
+            .find_map(|(id, value)| matches(value).then_some(*id))
+    }
+
     pub(super) fn select(&mut self, id: usize) -> bool {
         let Some(index) = self.index(id) else {
             return false;
@@ -89,6 +101,32 @@ impl<T> Tabs<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_matching_tabs_skip_the_active_tab_and_wrap() {
+        use crate::agent_activity::Badge;
+
+        let mut tabs = Tabs::new(Some(Badge::ResponseReady));
+        let shell = tabs.push(None);
+        let input = tabs.push(Some(Badge::NeedsInput));
+        let working = tabs.push(Some(Badge::Working));
+        let needs_attention = |badge: &Option<Badge>| {
+            matches!(badge, Some(Badge::ResponseReady | Badge::NeedsInput))
+        };
+
+        assert_eq!(tabs.next_matching(needs_attention), Some(1));
+        tabs.select(1);
+        assert_eq!(tabs.next_matching(needs_attention), Some(input));
+        tabs.remove(1);
+        tabs.select(input);
+        assert_eq!(tabs.next_matching(needs_attention), None);
+        tabs.select(shell);
+        assert_eq!(tabs.next_matching(needs_attention), Some(input));
+        tabs.remove(shell);
+        tabs.remove(input);
+        tabs.remove(working);
+        assert_eq!(tabs.next_matching(needs_attention), None);
+    }
 
     #[test]
     fn new_tabs_activate_and_switching_wraps_in_both_directions() {

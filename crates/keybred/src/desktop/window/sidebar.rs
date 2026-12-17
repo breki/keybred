@@ -241,8 +241,59 @@ struct OpenGroup {
     needs_input: bool,
 }
 
+fn adjacent_terminal_row(
+    rows: &[Row],
+    anchor: &Target,
+    forwards: bool,
+) -> Option<(usize, usize)> {
+    let index = rows.iter().position(|row| row.owns(anchor))?;
+    let rows = rows.iter().enumerate();
+    let terminal = |(index, row): (usize, &Row)| match row {
+        Row::Terminal(id) => Some((index, *id)),
+        _ => None,
+    };
+    if forwards {
+        rows.skip(index + 1).find_map(terminal)
+    } else {
+        rows.take(index).rev().find_map(terminal)
+    }
+}
+
 impl TerminalWindow {
-    fn sidebar_rows(&self, cx: &Context<Self>) -> Vec<Row> {
+    pub(super) fn adjacent_sidebar_terminal(
+        &self,
+        forwards: bool,
+        cx: &gpui::App,
+    ) -> Option<(usize, usize)> {
+        let id = self.tabs.active_id()?;
+        let group = self.tabs.active()?.location.sidebar_group();
+        let anchor = if self.sidebar.collapsed.contains(&group) {
+            RowKey::OpenProject(group)
+        } else {
+            RowKey::Terminal(id)
+        };
+        adjacent_terminal_row(
+            &self.sidebar_rows(cx),
+            &Target::Row(anchor),
+            forwards,
+        )
+    }
+
+    pub(super) fn select_adjacent_sidebar_terminal(
+        &mut self,
+        forwards: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((index, id)) = self.adjacent_sidebar_terminal(forwards, cx)
+        {
+            self.select_tab(id, window, cx);
+            self.sidebar_scroll
+                .scroll_to_item(index + SIDEBAR_HEADING_ROWS);
+        }
+    }
+
+    fn sidebar_rows(&self, cx: &gpui::App) -> Vec<Row> {
         let mut groups = BTreeMap::<SidebarGroup, OpenGroup>::new();
         for (id, tab) in self.tabs.entries() {
             let group = groups.entry(tab.location.sidebar_group()).or_default();
@@ -975,4 +1026,36 @@ fn remote_project_label(
                 .text_color(rgb(colors.muted))
                 .child(format!("({})", project.host)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_navigation_follows_visible_sidebar_rows() {
+        let collapsed = SidebarGroup::Local(Some(PathBuf::from("project")));
+        let rows = [
+            Row::Terminal(7),
+            Row::Terminal(2),
+            Row::OpenProject {
+                group: collapsed.clone(),
+                needs_input: false,
+            },
+            Row::Terminal(5),
+            Row::SavedProjects,
+            Row::SavedProject(PathBuf::from("saved")),
+        ];
+        let navigate = |anchor, forwards| {
+            adjacent_terminal_row(&rows, &Target::Row(anchor), forwards)
+        };
+        assert_eq!(navigate(RowKey::Terminal(2), true), Some((3, 5)));
+        assert_eq!(navigate(RowKey::Terminal(5), false), Some((1, 2)));
+        assert_eq!(navigate(RowKey::Terminal(7), false), None);
+        assert_eq!(navigate(RowKey::Terminal(5), true), None);
+        assert_eq!(
+            navigate(RowKey::OpenProject(collapsed), true),
+            Some((3, 5))
+        );
+    }
 }

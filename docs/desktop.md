@@ -77,8 +77,10 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+Shift+E | Restart the active agent in its existing terminal |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
+| Ctrl+Shift+Up / Ctrl+Shift+Down | Focus the previous / next terminal in sidebar order |
 | Ctrl+Alt+, | Find open terminals or reopen one from History |
 | Ctrl+, | Toggle between the two most recently focused open terminals |
+| Ctrl+Shift+K | Jump to the next agent with a response ready or waiting for input |
 | Ctrl+Alt+L | Focus the Projects sidebar |
 | Ctrl+Alt+R | Focus the sidebar resize handle |
 | Ctrl+Alt+B | Show or hide the project sidebar |
@@ -224,6 +226,11 @@ return to the terminal. Press **Ctrl+Alt+R** to go straight to the resize
 handle, then use Left and Right. You can also drag the sidebar's right
 edge. Keybred remembers the width when it reopens.
 
+Press **Ctrl+Shift+Up** or **Ctrl+Shift+Down** to switch terminals in
+sidebar order from the workspace. These shortcuts skip collapsed project
+rows and stop at either end of the list. They also work with the sidebar
+hidden.
+
 The **−** control beside a local project opens a removal confirmation.
 Cancel is selected first. Press Tab or Right to select **Remove**, then
 Enter to confirm. Escape cancels the dialog.
@@ -340,6 +347,9 @@ provider icon to see its name and current status. **Response ready** marks
 a finished turn in a terminal you haven't visited. **Needs input** marks
 a reported permission request or interactive question. Visiting a terminal
 clears its response badge and leaves outstanding prompts visible.
+Press Ctrl+Shift+K to find the next terminal with either badge in Ctrl+Tab
+order. It includes collapsed projects, skips the active terminal, and wraps
+at the end.
 
 Codex reports activity through its terminal protocol. Claude Code uses
 hooks configured for terminals launched from the project picker. Your

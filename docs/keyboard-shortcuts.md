@@ -24,7 +24,10 @@ moving their hands far from the home row.
 | Reconnect a disconnected Bombyx terminal | Ctrl+Shift+B | |
 | Next terminal tab | Ctrl+Tab | NextTab |
 | Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
+| Previous terminal in sidebar order | Ctrl+Shift+Up | |
+| Next terminal in sidebar order | Ctrl+Shift+Down | |
 | Switch to previous open terminal | Ctrl+, | |
+| Next agent needing attention | Ctrl+Shift+K | |
 | Open Recent Terminals | Ctrl+Alt+, | |
 | Close terminal tab | Ctrl+Shift+W | CloseActiveTab |
 | Confirm quitting Keybred | Ctrl+Shift+Q | |
