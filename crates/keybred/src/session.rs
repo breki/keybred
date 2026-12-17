@@ -521,3 +521,69 @@ impl Drop for Session {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal::TerminalModel;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn shell_starts_in_the_supplied_directory_and_exits() {
+        let directory =
+            tempfile::Builder::new().prefix("kb ").tempdir().unwrap();
+        let (program, args): (&str, &[&str]) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                &["-NoProfile", "-Command", "(Get-Location).Path"],
+            )
+        } else {
+            ("bash", &["--noprofile", "--norc", "-c", "pwd"])
+        };
+        let (session, output) =
+            Session::start(program, args, directory.path()).unwrap();
+        assert!(matches!(
+            session.write(&vec![0; 1024 * 1024 + 1]),
+            Err(SessionError::InputTooLarge)
+        ));
+
+        let expected = if cfg!(windows) {
+            directory.path().to_path_buf()
+        } else {
+            directory.path().canonicalize().unwrap()
+        };
+        let expected = expected.to_string_lossy();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut bytes = Vec::new();
+        let mut model = TerminalModel::new(80, 24);
+        while !String::from_utf8_lossy(&bytes).contains(expected.as_ref()) {
+            match output.recv_deadline(deadline) {
+                Ok(Output::Bytes(chunk)) => {
+                    // Windows ConPTY can wait for a cursor position reply at startup.
+                    model.feed(&chunk);
+                    let replies = model.take_responses();
+                    if !replies.is_empty() {
+                        session.write(&replies).unwrap();
+                    }
+                    bytes.extend(chunk);
+                }
+                result => panic!(
+                    "expected shell directory {expected:?}, received {result:?} after output {:?}",
+                    String::from_utf8_lossy(&bytes)
+                ),
+            }
+        }
+
+        // Check the child directly because the pseudoconsole can outlive it.
+        loop {
+            if let Some(status) =
+                session.child.0.lock().unwrap().try_wait().unwrap()
+            {
+                assert!(status.success(), "shell failed: {status}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "shell did not exit");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
