@@ -1,6 +1,5 @@
 use super::*;
 use serde_json::json;
-use std::fmt::Write as _;
 use std::io::Write;
 
 #[test]
@@ -254,6 +253,8 @@ fn codex_keeps_identical_messages_with_different_stable_ids() {
 #[cfg(unix)]
 #[test]
 fn replacing_a_log_resets_even_when_sampled_edges_are_unchanged() {
+    use std::fmt::Write as _;
+
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("transcript.jsonl");
     let replacement = root.path().join("replacement.jsonl");
