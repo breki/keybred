@@ -1111,6 +1111,70 @@ and `jsdom`; `test` script wired into the frontend.
 
 ## Suggestions to flow back to the template
 
+### tf-2026-12-17-isolate-coverage-artifacts-by-rust-toolchain -- Isolate coverage artifacts by Rust toolchain
+
+After Keybred moved from Rust 1.99.1 to 1.100.1 for GPUI 0.3.0
+(a58a9bb), the coverage gate reported 88.0 percent. The cargo-llvm-cov
+report still included test binaries built by the old compiler, even
+after the gate ran cargo llvm-cov clean --workspace. Old executables
+remained under target/llvm-cov-target/debug/deps, including
+keybred-4267501ee406efe9. Moving them aside and rerunning brought
+coverage to 94.0 percent with unchanged tests.
+
+In rustbase-xtask's coverage gate, isolate instrumented artifacts by
+toolchain identity or limit reporting to binaries built by the current
+test run. This gives another concrete case to check alongside rustbase
+issue #81. It does not establish that #81 has the same root cause.
+
+### tf-2026-12-17-generate-ci-licence-notices-for-private-packages -- Generate CI licence notices for private packages
+
+The generated CI notice check runs cargo xtask licenses without an
+explicit package. In a workspace with only private application crates,
+the Keybred licence job (run 49835304722) failed with "no crates found"
+because its default selection includes publishable workspace members.
+
+Keybred's f166f2c passes --package keybred in .github/workflows/ci.yml.
+Show downstream projects where to name the application package when
+it is marked publish = false. Keep the template's missing-notice
+policy independent of package selection. The per-target --max-missing
+limits in f166f2c are specific to Keybred's dependency graph.
+
+### tf-2026-12-17-keep-ci-test-caches-small -- Keep CI test caches small
+
+The generated test job in .github/workflows/ci.yml caches the entire
+target directory alongside Cargo downloads. For a large native
+dependency graph, that can restore gigabytes of build artifacts before
+the test job produces its own.
+
+Keybred's f166f2c keeps only Cargo dependency downloads in the test job
+cache, uses a new cache prefix so old target archives are not restored,
+and sets CARGO_PROFILE_TEST_DEBUG=0 and CARGO_INCREMENTAL=0 for CI tests.
+Offer that smaller test cache as the template default or as a documented
+option for projects with large native builds.
+
+### tf-2026-12-17-allow-time-for-cold-codex-stop-hook-builds -- Allow time for cold Codex Stop hook builds
+
+A cold build reached the generated Codex Stop hook's 120-second limit
+and reported "hook timed out after 120s" before validation could finish.
+The hook runs formatting, Clippy, rustdoc, and workspace tests, so its
+wall time can include substantially more than running existing tests.
+
+Keybred raised the .codex/hooks.json timeout to 300 seconds in bb929a7.
+Give the template a more generous default and document that downstream
+projects may need to tune it for their cold-build times.
+
+### tf-2026-12-17-resolve-xtask-root-from-the-active-git-worktree -- Resolve xtask root from the active Git worktree
+
+The generated workspace_root in xtask/src/helpers.rs relies on the
+compile-time CARGO_MANIFEST_DIR. When an xtask binary is reused through
+a target directory shared by Git worktrees, it can validate the original
+checkout instead of the active one.
+
+Keybred's bb929a7 fixes this by looking for the expected Cargo manifests
+above the runtime working directory and keeping the compiled path as a
+fallback. Apply that behavior to the template with a regression test
+that gives the runtime and compiled checkout paths different values.
+
 ### tf-2026-12-13-exact-suffixed-dependency-versions-and-registry -- Exact suffixed dependency versions and registry request throttling
 
 Adopting GPUI 0.2.2 in Keybred exposed two issues in rustbase-xtask 0.3.0.
