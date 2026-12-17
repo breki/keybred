@@ -520,12 +520,13 @@ mod tests {
     #[test]
     fn direnv_applies_after_mise_and_the_agent_uses_the_resulting_path() {
         let temp = tempfile::tempdir().unwrap();
-        let directory = temp.path();
+        // The helper's shell derives PWD from the physical working directory.
+        let directory = temp.path().canonicalize().unwrap();
         let bin = directory.join("project-bin");
         fs::create_dir(&bin).unwrap();
         helper(&bin, "codex", "exit 0");
         helper(
-            directory,
+            &directory,
             "mise",
             r#"
             test "$1 $2" = 'env --json' && test "$MISE_AUTO_INSTALL" = 0 || exit 1
@@ -533,7 +534,7 @@ mod tests {
         "#,
         );
         helper(
-            directory,
+            &directory,
             "direnv",
             r#"
           case "$1" in
@@ -545,8 +546,8 @@ mod tests {
         "#,
         );
         let mut env = Environment::new();
-        update_path(&mut env, &[directory.to_owned()]);
-        let env = resolve_with(directory, env, deadline()).unwrap();
+        update_path(&mut env, std::slice::from_ref(&directory));
+        let env = resolve_with(&directory, env, deadline()).unwrap();
         assert_eq!(agent(&env, "codex"), Some(bin.join("codex")));
         assert!(value(&env, "REMOVE_ME").is_none());
         let mut command = CommandBuilder::new("codex");

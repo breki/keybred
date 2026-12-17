@@ -206,7 +206,8 @@ mod tests {
         );
     }
 
-    fn linked(directory: &Path, checkout: &Path, branch: &str) {
+    // Git worktree add rejects the \\?\ prefix from canonicalize on Windows.
+    fn linked(directory: &Path, relative_checkout: &str, branch: &str) {
         git(
             directory,
             &[
@@ -215,7 +216,7 @@ mod tests {
                 "--quiet".as_ref(),
                 "-b".as_ref(),
                 branch.as_ref(),
-                checkout.as_os_str(),
+                relative_checkout.as_ref(),
             ],
         );
     }
@@ -230,10 +231,10 @@ mod tests {
         let task = root.join("task with spaces");
         let nested = root.join("branches/another");
         repository(&main);
-        linked(&main, &task, "task");
+        linked(&main, "../task with spaces", "task");
         fs::create_dir_all(nested.parent().unwrap()).unwrap();
-        linked(&main, &nested, "nested");
-        linked(&main, &base.join("outside"), "outside");
+        linked(&main, "../branches/another", "nested");
+        linked(&main, "../../outside", "outside");
         repository(&root.join("unrelated"));
 
         assert_eq!(
@@ -269,7 +270,7 @@ mod tests {
         let root = temp.path().canonicalize().unwrap();
         repository(&root);
         let checkout = root.join("task");
-        linked(&root, &checkout, "task");
+        linked(&root, "task", "task");
         assert_eq!(infer_root(&checkout).as_deref(), Some(root.as_path()));
         assert_eq!(project_worktrees(&root)[0].path, root);
     }
