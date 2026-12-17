@@ -80,6 +80,8 @@ and this project adheres to
   in the status bar when available.
 - Discover Bombyx projects in Open Project and launch a guest shell or agent,
   with confirmed startup and workspace reconnection.
+- Scroll terminal history one row with Shift+Up and Shift+Down, while passing
+  those keys to alternate-screen applications.
 
 ### Changed
 

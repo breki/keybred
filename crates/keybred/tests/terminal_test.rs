@@ -31,6 +31,30 @@ fn host_shortcuts_preserve_keys_needed_by_terminal_programs() {
 }
 
 #[test]
+fn shifted_arrows_scroll_one_row_only_on_the_primary_screen() {
+    let mut model = TerminalModel::new(80, 24);
+    for (name, rows, sequence) in
+        [("up", 1, b"\x1b[1;2A"), ("down", -1, b"\x1b[1;2B")]
+    {
+        let mut key = Key::text(name);
+        key.shift = true;
+        assert_eq!(input_action(&key, &model, 24), InputAction::Scroll(rows));
+        key.control = true;
+        assert!(matches!(
+            input_action(&key, &model, 24),
+            InputAction::Send(_)
+        ));
+        key.control = false;
+        model.feed(b"\x1b[?1049h");
+        assert_eq!(
+            input_action(&key, &model, 24),
+            InputAction::Send(sequence.to_vec()),
+        );
+        model.feed(b"\x1b[?1049l");
+    }
+}
+
+#[test]
 fn pixel_bounds_produce_nonzero_bounded_grid_dimensions() {
     assert_eq!(grid_dimensions(801.0, 481.0, 10.0, 20.0), (80, 24));
     assert_eq!(grid_dimensions(0.0, -10.0, 10.0, 20.0), (2, 1));

@@ -56,6 +56,7 @@ processes. Input messages may be up to one MiB.
 | Input | Effect |
 |-------|--------|
 | Ordinary keys | Forward to the terminal program |
+| Shift+Up / Shift+Down | Scroll one row on the primary screen. Forward to the program on the alternate screen. |
 | Shift+PageUp / Shift+PageDown | Navigate shell history output |
 | Shift+End | Return to live output |
 | Ctrl+Shift+X | Enter terminal copy mode |

@@ -339,6 +339,8 @@ pub fn input_action(
         && !model.alternate_screen()
     {
         match key.name.as_str() {
+            "up" => return InputAction::Scroll(1),
+            "down" => return InputAction::Scroll(-1),
             "pageup" => return InputAction::Scroll(i32::from(page_rows)),
             "pagedown" => return InputAction::Scroll(-i32::from(page_rows)),
             "end" => return InputAction::Bottom,
