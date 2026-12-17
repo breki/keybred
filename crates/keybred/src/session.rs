@@ -547,16 +547,25 @@ mod tests {
             Err(SessionError::InputTooLarge)
         ));
 
-        let expected = if cfg!(windows) {
-            directory.path().to_path_buf()
-        } else {
-            directory.path().canonicalize().unwrap()
-        };
+        // The shell can expand a short Windows path or resolve a Unix symlink.
+        let expected = directory.path().canonicalize().unwrap();
         let expected = expected.to_string_lossy();
+        // PowerShell prints drive and network paths without the verbatim prefix.
+        #[cfg(windows)]
+        let expected = expected
+            .strip_prefix(r"\\?\UNC\")
+            .map(|path| format!(r"\\{path}"))
+            .unwrap_or_else(|| {
+                expected
+                    .strip_prefix(r"\\?\")
+                    .unwrap_or(&expected)
+                    .to_owned()
+            });
+        let expected: &str = expected.as_ref();
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut bytes = Vec::new();
         let mut model = TerminalModel::new(80, 24);
-        while !String::from_utf8_lossy(&bytes).contains(expected.as_ref()) {
+        while !String::from_utf8_lossy(&bytes).contains(expected) {
             match output.recv_deadline(deadline) {
                 Ok(Output::Bytes(chunk)) => {
                     // Windows ConPTY can wait for a cursor position reply at startup.
