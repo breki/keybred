@@ -2,9 +2,9 @@
 
 use std::fmt::Write as _;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use super::RUNNING_STATUS;
+use super::{RUNNING_STATUS, ShellResult, TerminalInteraction};
 
 pub(super) fn command(name: &str, input: &Value) -> Option<String> {
     let field = match name {
@@ -27,6 +27,71 @@ pub(super) fn is_terminal_interaction(name: &str, input: &Value) -> bool {
                 script.starts_with("text(await tools.write_stdin(")
                     || script.starts_with("text((await tools.write_stdin(")
             })
+}
+
+pub(super) fn terminal_interaction(
+    name: &str,
+    input: &Value,
+) -> Option<TerminalInteraction> {
+    let args = match name {
+        "write_stdin" => match input.as_str() {
+            Some(json) => serde_json::from_str(json).ok()?,
+            None => input.clone(),
+        },
+        "exec" => {
+            let script = script_body(input.as_str()?)?.trim_end();
+            let script = script.strip_suffix(';').unwrap_or(script).trim_end();
+            let arguments = [
+                ("text(await tools.write_stdin(", "))"),
+                ("text((await tools.write_stdin(", ")))"),
+                ("text((await tools.write_stdin(", ")).output)"),
+            ]
+            .into_iter()
+            .find_map(|(prefix, suffix)| {
+                script.strip_prefix(prefix)?.strip_suffix(suffix)
+            })?;
+            literal_arguments(arguments.trim())?
+        }
+        _ => return None,
+    };
+    Some(TerminalInteraction {
+        session: args["session_id"].as_u64()?,
+        sent_input: !args["chars"].as_str()?.is_empty(),
+    })
+}
+
+fn literal_arguments(input: &str) -> Option<Value> {
+    let mut rest = input.strip_prefix('{')?.strip_suffix('}')?.trim();
+    let mut args = Map::new();
+    while !rest.is_empty() {
+        let (key, value) = rest.split_once(':')?;
+        let key = key.trim();
+        let key = if let Some(quoted) = key.strip_prefix('"') {
+            quoted.strip_suffix('"')?
+        } else {
+            key
+        };
+        if !matches!(
+            key,
+            "session_id" | "chars" | "yield_time_ms" | "max_output_tokens"
+        ) {
+            return None;
+        }
+        let value = value.trim_start();
+        let mut values =
+            serde_json::Deserializer::from_str(value).into_iter::<Value>();
+        let parsed = values.next()?.ok()?;
+        if !matches!(&parsed, Value::String(_) | Value::Number(_))
+            || args.insert(key.into(), parsed).is_some()
+        {
+            return None;
+        }
+        rest = value[values.byte_offset()..].trim_start();
+        if !rest.is_empty() {
+            rest = rest.strip_prefix(',')?.trim_start();
+        }
+    }
+    Some(Value::Object(args))
 }
 
 fn script_body(script: &str) -> Option<&str> {
@@ -73,6 +138,26 @@ pub(super) struct Output {
     pub(super) status: Option<String>,
     pub(super) failed: bool,
     pub(super) wall_time: Option<f64>,
+    pub(super) shell: Option<ShellResult>,
+}
+
+pub(super) fn raw_output(text: &str) -> Option<Output> {
+    if let Some(value) = structured(text)
+        && let Some(shell) = single_shell_result(&value)
+    {
+        let mut output = Output {
+            text: String::new(),
+            status: None,
+            failed: false,
+            wall_time: None,
+            shell: Some(shell),
+        };
+        let mut formatted = String::new();
+        readable(single_record(&value), &mut output, &mut formatted, false);
+        output.text = formatted;
+        return Some(output);
+    }
+    None
 }
 
 pub(super) fn output(text: &str) -> Option<Output> {
@@ -94,10 +179,16 @@ pub(super) fn output(text: &str) -> Option<Output> {
             .strip_suffix(" seconds")
             .and_then(|seconds| seconds.parse::<f64>().ok())
             .filter(|seconds| seconds.is_finite() && *seconds >= 0.),
+        shell: None,
     };
     let mut formatted = String::new();
     if let Some(value) = structured(body) {
-        readable(&value, &mut output, &mut formatted, false);
+        output.shell = single_shell_result(&value);
+        if output.shell.is_some() {
+            readable(single_record(&value), &mut output, &mut formatted, false);
+        } else {
+            readable(&value, &mut output, &mut formatted, false);
+        }
     } else {
         for line in body.split_inclusive('\n') {
             if let Some(value) = structured(line) {
@@ -116,6 +207,38 @@ pub(super) fn output(text: &str) -> Option<Output> {
     }
     output.text = formatted;
     Some(output)
+}
+
+fn shell_value(value: &Value) -> &Value {
+    value
+        .as_object()
+        .filter(|fields| fields.len() == 2 && value["status"] == "fulfilled")
+        .and_then(|fields| fields.get("value"))
+        .unwrap_or(value)
+}
+
+fn single_shell_result(value: &Value) -> Option<ShellResult> {
+    shell_result(shell_value(single_record(value)))
+}
+
+fn single_record(value: &Value) -> &Value {
+    if let Some([item]) = value.as_array().map(Vec::as_slice) {
+        item
+    } else {
+        value
+    }
+}
+
+fn shell_result(value: &Value) -> Option<ShellResult> {
+    if !value["chunk_id"].is_string() || !value["output"].is_string() {
+        return None;
+    }
+    let session = value["session_id"].as_u64();
+    // A live session can report zero before the process has exited.
+    let exit = value["exit_code"]
+        .as_i64()
+        .filter(|&code| code != 0 || !value["session_id"].is_number());
+    Some(ShellResult { session, exit })
 }
 
 fn structured(text: &str) -> Option<Value> {
@@ -149,15 +272,7 @@ fn read_result(
 ) {
     // Unwrap a fulfilled result only when it contains a shell record.
     // Other status fields belong to the displayed data.
-    if let Some(inner) = value
-        .as_object()
-        .filter(|fields| fields.len() == 2 && value["status"] == "fulfilled")
-        .and_then(|fields| fields.get("value"))
-        && read_shell(inner, output, formatted, show_caption)
-    {
-        return;
-    }
-    if !read_shell(value, output, formatted, show_caption) {
+    if !read_shell(shell_value(value), output, formatted, show_caption) {
         read_data(value, formatted);
     }
 }
@@ -168,14 +283,9 @@ fn read_shell(
     formatted: &mut String,
     show_caption: bool,
 ) -> bool {
-    if value["chunk_id"].is_string()
+    if let Some(ShellResult { session, exit }) = shell_result(value)
         && let Some(text) = value["output"].as_str()
     {
-        let has_session = value["session_id"].is_number();
-        // A live session can report zero before the process has exited.
-        let exit = value["exit_code"]
-            .as_i64()
-            .filter(|&code| code != 0 || !has_session);
         output.wall_time = output.wall_time.or_else(|| {
             value["wall_time_seconds"]
                 .as_f64()
@@ -184,7 +294,7 @@ fn read_shell(
         let (status, failed) = match exit {
             Some(0) => ("Succeeded".into(), false),
             Some(code) => (format!("Failed · exit {code}"), true),
-            None if has_session => (RUNNING_STATUS.into(), false),
+            None if session.is_some() => (RUNNING_STATUS.into(), false),
             None => ("Result".into(), false),
         };
         if show_caption {
@@ -241,6 +351,29 @@ fn read_data(value: &Value, formatted: &mut String) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn terminal_checks_extract_only_literal_session_and_input_presence() {
+        let direct = json!({"chars":"yes\n","session_id":23});
+        let interaction = terminal_interaction("write_stdin", &direct).unwrap();
+        assert_eq!(interaction.session, 23);
+        assert!(interaction.sent_input);
+        let script = json!(concat!(
+            "// @exec: {}\n",
+            r#"text((await tools.write_stdin({chars:"",session_id:23})).output);"#
+        ));
+        let interaction = terminal_interaction("exec", &script).unwrap();
+        assert_eq!(interaction.session, 23);
+        assert!(!interaction.sent_input);
+        for script in [
+            r#"text(await tools.write_stdin({session_id:id,chars:""}))"#,
+            r#"text(await tools.write_stdin({session_id:23,chars:"" + input}))"#,
+            r#"text(await tools.write_stdin({session_id:23,session_id:24,chars:""}))"#,
+            r#"text(await tools.write_stdin({session_id:23,chars:""})); other()"#,
+        ] {
+            assert!(terminal_interaction("exec", &json!(script)).is_none());
+        }
+    }
 
     #[test]
     fn extracts_literal_commands_without_interpreting_tool_scripts() {

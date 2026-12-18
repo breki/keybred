@@ -90,6 +90,9 @@ impl TerminalWindow {
                 tab.location.bombyx.is_some()
                     && !tab.view.read(cx).session.is_running()
             }),
+            Action::ReconnectCodex => active.is_some_and(|tab| {
+                tab.view.read(cx).session.is_standalone_codex()
+            }),
             Action::ProjectSettings => active.is_some_and(|tab| {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
@@ -199,7 +202,13 @@ impl TerminalWindow {
             Action::QuickActions => self.open_quick_actions(window, cx),
             Action::NewTerminal => self.open_project_picker(window, cx),
             Action::NewAgentSession => self.open_another_agent(window, cx),
-            Action::RestartAgent => self.restart_agent(window, cx),
+            Action::RestartAgent | Action::ReconnectCodex => {
+                self.restart_agent(
+                    action == Action::ReconnectCodex,
+                    window,
+                    cx,
+                );
+            }
             Action::ReconnectBombyx => self.reconnect_bombyx(window, cx),
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
@@ -228,29 +237,7 @@ impl TerminalWindow {
             | Action::CopyMode
             | Action::CopySelection
             | Action::Paste => {
-                self.sidebar_selection = None;
-                let auxiliary = matches!(
-                    action,
-                    Action::CopyMode | Action::CopySelection | Action::Paste
-                )
-                .then(|| self.focused_auxiliary_shell(window, cx))
-                .flatten();
-                if auxiliary.is_none() {
-                    self.focus_active(window, cx);
-                }
-                if let Some(terminal) =
-                    auxiliary.as_ref().or_else(|| self.active())
-                {
-                    terminal.update(cx, |terminal, cx| match action {
-                        Action::CopyMode => terminal.start_copy_action(cx),
-                        Action::CopySelection => terminal.copy_selection(cx),
-                        Action::Paste => terminal.paste_clipboard(cx),
-                        _ => terminal.toggle_appearance_settings(
-                            action == Action::ProjectSettings,
-                            cx,
-                        ),
-                    });
-                }
+                self.run_terminal_action(action, window, cx);
             }
             Action::ToggleSidebar => self.toggle_sidebar(cx),
             Action::FocusSidebar => self.focus_sidebar(cx),
@@ -292,6 +279,35 @@ impl TerminalWindow {
                 }
             }
             Action::Quit => self.open_quit(cx),
+        }
+    }
+
+    fn run_terminal_action(
+        &mut self,
+        action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar_selection = None;
+        let auxiliary = matches!(
+            action,
+            Action::CopyMode | Action::CopySelection | Action::Paste
+        )
+        .then(|| self.focused_auxiliary_shell(window, cx))
+        .flatten();
+        if auxiliary.is_none() {
+            self.focus_active(window, cx);
+        }
+        if let Some(terminal) = auxiliary.as_ref().or_else(|| self.active()) {
+            terminal.update(cx, |terminal, cx| match action {
+                Action::CopyMode => terminal.start_copy_action(cx),
+                Action::CopySelection => terminal.copy_selection(cx),
+                Action::Paste => terminal.paste_clipboard(cx),
+                _ => terminal.toggle_appearance_settings(
+                    action == Action::ProjectSettings,
+                    cx,
+                ),
+            });
         }
     }
 

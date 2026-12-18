@@ -87,6 +87,8 @@ and this project adheres to
 - Press Ctrl+Shift+K to jump to the next agent with a response ready or waiting
   for input. Use Ctrl+Shift+Up and Ctrl+Shift+Down to focus terminals in
   Projects sidebar order.
+- Show a standalone warning in Codex terminals and offer a Reconnect action that
+  resumes the saved conversation on the shared server.
 
 ### Changed
 
@@ -152,6 +154,8 @@ and this project adheres to
 - Show Bombyx projects alongside local projects, with a remote icon and hostname
   in the Projects sidebar.
 - Upgrade to GPUI 0.3.0 and require Rust 1.100 or newer to build Keybred.
+- Fold Codex terminal checks into the original Run command entry in Session
+  Stream and update it with output, input activity, and exit status.
 
 ### Fixed
 

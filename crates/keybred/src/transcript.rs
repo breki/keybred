@@ -16,7 +16,12 @@ use std::time::{Duration, Instant};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 
-pub(crate) use activity::{ClaudeCall, ToolEvent, ToolKind, ToolResult};
+#[cfg(test)]
+pub(crate) use activity::ShellResult;
+use activity::TerminalCalls;
+pub(crate) use activity::{
+    ClaudeCall, TerminalFollowup, ToolEvent, ToolKind, ToolResult,
+};
 
 use crate::agent_session::{AgentSession, CodexReference};
 use crate::session::TabProgram;
@@ -238,6 +243,7 @@ struct LogReader {
     skipping: bool,
     previous_codex_message: Option<MessageStamp>,
     codex_user_images: Option<Arc<[String]>>,
+    terminal_calls: Arc<TerminalCalls>,
     identity: Option<LogIdentity>,
     checkpoint: Checkpoint,
 }
@@ -380,7 +386,10 @@ impl LogReader {
             }
             return None;
         }
-        let mut message = message(program, record)?;
+        let shell_result = payload["call_id"]
+            .as_str()
+            .is_some_and(|id| self.terminal_calls.expects_shell_result(id));
+        let mut message = message_with_context(program, record, shell_result)?;
         if message.blocks.iter().all(|block| block.activity.is_none())
             && self.duplicate_message(record, &message)
         {
@@ -407,6 +416,14 @@ impl LogReader {
                     }
                 }
             }
+        }
+        message.blocks.retain_mut(|block| {
+            block.activity.as_deref_mut().is_none_or(|event| {
+                Arc::make_mut(&mut self.terminal_calls).retain(event)
+            })
+        });
+        if message.blocks.is_empty() {
+            return None;
         }
         Some(message)
     }
@@ -474,11 +491,15 @@ pub(crate) fn open_log(path: &Path) -> io::Result<File> {
     }
 }
 
-fn codex_special_message(kind: &str, record: &Value) -> Option<Message> {
+fn codex_special_message(
+    kind: &str,
+    record: &Value,
+    shell_result: bool,
+) -> Option<Message> {
     let payload = &record["payload"];
     let item = &payload["item"];
     if kind == "response_item"
-        && let Some(event) = ToolEvent::codex(payload)
+        && let Some(event) = ToolEvent::codex(payload, shell_result)
     {
         return Some(Message {
             role: Role::Assistant,
@@ -512,7 +533,15 @@ fn codex_special_message(kind: &str, record: &Value) -> Option<Message> {
 }
 
 fn message(program: TabProgram, record: &Value) -> Option<Message> {
-    let mut message = decode_message(program, record)?;
+    message_with_context(program, record, false)
+}
+
+fn message_with_context(
+    program: TabProgram,
+    record: &Value,
+    shell_result: bool,
+) -> Option<Message> {
+    let mut message = decode_message(program, record, shell_result)?;
     message.timestamp = [
         &record["timestamp"],
         &record["payload"]["timestamp"],
@@ -524,12 +553,16 @@ fn message(program: TabProgram, record: &Value) -> Option<Message> {
     Some(message)
 }
 
-fn decode_message(program: TabProgram, record: &Value) -> Option<Message> {
+fn decode_message(
+    program: TabProgram,
+    record: &Value,
+    shell_result: bool,
+) -> Option<Message> {
     let kind = record["type"].as_str()?;
     let payload = &record["payload"];
     let item = &payload["item"];
     if program == TabProgram::Codex
-        && let Some(message) = codex_special_message(kind, record)
+        && let Some(message) = codex_special_message(kind, record, shell_result)
     {
         return Some(message);
     }

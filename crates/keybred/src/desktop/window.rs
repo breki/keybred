@@ -94,7 +94,11 @@ impl AgentLookup {
                     .id()
                     .or(agent.id.filter(|id| reference.matches(*id)))
             } else {
-                reference.resolve(agent.id, worked)
+                reference.resolve_from(
+                    agent.id,
+                    worked,
+                    self.probe.as_ref().and_then(AgentSessionProbe::codex_home),
+                )
             };
         }
         Some(agent)

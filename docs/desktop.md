@@ -75,6 +75,7 @@ processes. Input messages may be up to one MiB.
 | Ctrl+O inside the picker’s folder steps | Browse for a starting folder or project root |
 | Ctrl+Shift+T | Start a new session with the active agent and project |
 | Ctrl+Alt+Shift+E | Restart the active agent in its existing terminal |
+| Ctrl+Alt+Shift+R | Reconnect a standalone Codex terminal to the shared server |
 | Ctrl+Alt+Shift+T | Open Recent agent sessions |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
 | Ctrl+Shift+Up / Ctrl+Shift+Down | Focus the previous / next terminal in sidebar order |
@@ -171,10 +172,11 @@ the terminal.
 Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see its details. Run tools
 shows readable results with the exit status and wall time when available.
-**Terminal interaction** shows output retrieved from a running command or
-the result of sending it input. Wall time shows the recorded call
-duration. A call that starts or checks a background command can return
-while that command is still running.
+In Codex, **Run command** collects output and the final exit status from
+later checks on the same command. Empty polls are hidden. The expanded
+entry shows input sent and failed checks, and keeps the original call's
+recorded wall time. A check appears separately as
+**Terminal interaction** when Keybred can't link it to a command.
 
 Claude Code Edit cards show the project-relative path when available and
 a diff. Bash cards show the command description when recorded and the
@@ -334,12 +336,18 @@ agent's resume picker. In Codex that picker includes conversations from
 other folders. Tabs saved by older
 versions without agent information reopen as shells.
 
-When a local Codex background server is available, Keybred opens new and
-resumed Codex tabs on that server. On a host that supports these commands,
-run `codex remote-control start`, then `codex remote-control pair` to get a
-pairing code for ChatGPT Remote on your phone. Reopen the Keybred Codex tab
-after the server is running. If a standalone Codex process already owns
-the conversation, exit it before reopening the tab.
+When the local Codex app server is available, Keybred opens new and
+resumed Codex tabs on that server. A **Codex standalone** banner means
+ChatGPT Remote can read saved messages but cannot reply to that tab.
+On the terminal host, check the daemon with
+`codex app-server daemon version`. If it is stopped, run
+`codex app-server daemon start`.
+Once the server is available, click **Reconnect** or press
+**Ctrl+Alt+Shift+R**. You can also find **Reconnect Codex to shared server**
+in Quick Actions. Keybred restarts the tab on the shared server using
+its saved conversation ID. Keybred checks the shared server before stopping
+the current terminal. If that check fails or the conversation ID is missing,
+the current terminal keeps running.
 
 The sidebar shows a rotating dotted spinner for **Working**, a circled check for
 **Response ready**, and a circled question mark for **Needs input**. Hover over the
