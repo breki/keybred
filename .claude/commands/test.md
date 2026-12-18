@@ -1,23 +1,11 @@
 ---
 description: Run tests with minimal agent-friendly output
-allowed-tools: Bash(cargo xtask:*), Bash(cargo -q xtask:*)
+allowed-tools: Bash(cargo xtask:*), Bash(cargo -q xtask:*), Read
 ---
 
-Run tests with agent-friendly output.
+Read `.rustbase/.claude/commands/test.md` in full. Follow that
+procedure in the Keybred worktree, using Keybred's project settings
+and the arguments supplied to this command.
 
-## Usage
-
-- `/test` -- run all tests
-- `/test search` -- run tests matching "search"
-
-## Output
-
-**Success:** `Test OK`
-**Failure:** shows only failing tests with assertion
-details
-
-## Implementation
-
-```
-cargo -q xtask test $ARGUMENTS
-```
+If those instructions are unavailable, stop and see
+"Pinned Rustbase workflows" in `docs/ai-agents/codex.md`.

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.sh\"",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && bash scripts/check-rustbase-pin.sh && bash .rustbase/.claude/hooks/stop-check.sh",
             "timeout": 120
           }
         ]
