@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::agent_session::{AgentSession, AgentSessionProbe, AgentTracking};
 use crate::terminal::MIN_PTY_COLUMNS;
@@ -46,6 +47,9 @@ pub enum SessionError {
     /// The agent command was not found in the resolved environment.
     #[error("{0} was not found on the terminal's PATH")]
     AgentUnavailable(&'static str),
+    /// An explicit Codex reconnect requires the shared server.
+    #[error("the shared Codex server is unavailable")]
+    CodexServerUnavailable,
     /// Direnv found a file that cannot be loaded without approval.
     #[error(
         "direnv has not approved {path}. Review the file and run direnv allow in its folder."
@@ -100,6 +104,7 @@ impl TabProgram {
 pub(crate) enum TabLaunch {
     New(TabProgram),
     Resume(AgentSession),
+    ReconnectCodex(Uuid),
 }
 
 impl TabLaunch {
@@ -107,8 +112,29 @@ impl TabLaunch {
         match self {
             Self::New(program) => program,
             Self::Resume(session) => session.program,
+            Self::ReconnectCodex(_) => TabProgram::Codex,
         }
     }
+
+    fn resume(self) -> Option<AgentSession> {
+        match self {
+            Self::New(_) => None,
+            Self::Resume(session) => Some(session),
+            Self::ReconnectCodex(id) => Some(AgentSession {
+                program: TabProgram::Codex,
+                id: Some(id),
+            }),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn windows_agent_needs_powershell(executable: &Path) -> bool {
+    executable.extension().is_some_and(|ext| {
+        ["cmd", "bat", "ps1"]
+            .iter()
+            .any(|kind| ext.eq_ignore_ascii_case(kind))
+    })
 }
 
 pub(crate) fn find_path_executable(
@@ -213,10 +239,7 @@ impl Session {
         launch: TabLaunch,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         let program = launch.program();
-        let resume = match launch {
-            TabLaunch::New(_) => None,
-            TabLaunch::Resume(agent) => Some(agent),
-        };
+        let resume = launch.resume();
         let executable = crate::bombyx::executable()
             .ok_or(SessionError::AgentUnavailable("bombyx"))?;
         let mut command = CommandBuilder::new(executable);
@@ -272,10 +295,7 @@ impl Session {
         previous: Option<SessionChild>,
     ) -> Result<(Self, flume::Receiver<Output>), SessionError> {
         let program = launch.program();
-        let resume = match launch {
-            TabLaunch::New(_) => None,
-            TabLaunch::Resume(session) => Some(session),
-        };
+        let resume = launch.resume();
         let Some(name) = program.executable() else {
             #[cfg(target_os = "windows")]
             let (shell, args): (&str, &[&str]) =
@@ -287,17 +307,25 @@ impl Session {
         let env = environment::resolve(directory, deadline)?;
         let executable = environment::agent(&env, name)
             .ok_or(SessionError::AgentUnavailable(name))?;
-        let tracking =
+        let reconnect = matches!(launch, TabLaunch::ReconnectCodex(_));
+        #[cfg(windows)]
+        if reconnect
+            && !environment::codex_daemon_running(
+                &executable,
+                directory,
+                &env,
+                deadline,
+            )
+        {
+            return Err(SessionError::CodexServerUnavailable);
+        }
+        let mut tracking =
             AgentTracking::new(program, resume).map_err(|error| {
                 failure("prepare agent session tracking", error)
             })?;
         let mut args = tracking.launch_args(resume);
         #[cfg(target_os = "windows")]
-        let use_powershell = executable.extension().is_some_and(|ext| {
-            ["cmd", "bat", "ps1"]
-                .iter()
-                .any(|kind| ext.eq_ignore_ascii_case(kind))
-        });
+        let use_powershell = windows_agent_needs_powershell(&executable);
         #[cfg(target_os = "windows")]
         let mut command = if use_powershell {
             let mut command = CommandBuilder::new("powershell.exe");
@@ -319,9 +347,17 @@ impl Session {
             command.env("KEYBRED_AGENT_PATH", &executable);
         }
         args.extend(
-            tracking.hook_args(&mut command).map_err(|error| {
-                failure("configure agent session hook", error)
-            })?,
+            tracking
+                .hook_args(&mut command, directory, reconnect)
+                .map_err(|error| {
+                    if reconnect
+                        && error.kind() == std::io::ErrorKind::NotConnected
+                    {
+                        SessionError::CodexServerUnavailable
+                    } else {
+                        failure("configure agent session hook", error)
+                    }
+                })?,
         );
         #[cfg(target_os = "windows")]
         if use_powershell {
@@ -355,6 +391,12 @@ impl Session {
 
     pub(crate) fn agent_program(&self) -> Option<TabProgram> {
         self.agent.as_ref().map(AgentTracking::program)
+    }
+
+    pub(crate) fn is_standalone_codex(&self) -> bool {
+        self.agent
+            .as_ref()
+            .is_some_and(|agent| agent.codex_standalone)
     }
 
     pub(crate) fn child(&self) -> SessionChild {

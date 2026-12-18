@@ -1,0 +1,3 @@
+[submodule "rustbase-agent-tooling"]
+	path = .rustbase
+	url = https://github.com/breki/rustbase.git

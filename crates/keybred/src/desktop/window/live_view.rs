@@ -20,8 +20,8 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use crate::session::TabProgram;
 use crate::transcript::{
     Block, BlockKind, ClaudeCall, Inline, MAX_TRANSCRIPT_IMAGE_BYTES,
-    MAX_TRANSCRIPT_IMAGE_PIXELS, Role, Status, ToolEvent, ToolKind, ToolResult,
-    TranscriptReader, Update,
+    MAX_TRANSCRIPT_IMAGE_PIXELS, Role, Status, TerminalFollowup, ToolEvent,
+    ToolKind, ToolResult, TranscriptReader, Update,
 };
 
 use super::{Tab, TerminalWindow, panes, settings};
@@ -360,6 +360,8 @@ struct Activity {
     claude: Option<ClaudeCall>,
     result: Option<ToolResult>,
     expanded: bool,
+    terminal_input_sent: bool,
+    terminal_check_failed: bool,
 }
 
 fn edit_title(file: &str, project_root: &Path) -> String {
@@ -374,6 +376,30 @@ fn edit_title(file: &str, project_root: &Path) -> String {
 impl Activity {
     fn images(&self) -> &[Block] {
         self.result.as_ref().map_or(&[], |result| &result.images)
+    }
+
+    fn append_terminal_result(&mut self, mut next: ToolResult) {
+        let Some(result) = &mut self.result else {
+            self.result = Some(next);
+            return;
+        };
+        self.terminal_input_sent |=
+            next.followup == Some(TerminalFollowup::InputSent);
+        let exit = next.shell.and_then(|shell| shell.exit);
+        self.terminal_check_failed |= next.failed && exit.is_none();
+        result.append_terminal_output(&next);
+        result.images.append(&mut next.images);
+        if let Some(exit) = exit
+            && result.shell.is_none_or(|shell| shell.exit.is_none())
+        {
+            result.shell = next.shell;
+            result.failed = exit != 0;
+            result.status = Some(if exit == 0 {
+                "Succeeded".into()
+            } else {
+                format!("Failed · exit {exit}")
+            });
+        }
     }
 
     fn status(&self) -> &str {
@@ -429,6 +455,22 @@ impl Activity {
                 },
             ),
             ("Tool input", self.input.as_str()),
+            (
+                "Terminal input",
+                if self.terminal_input_sent {
+                    "Input sent"
+                } else {
+                    ""
+                },
+            ),
+            (
+                "Terminal check",
+                if self.terminal_check_failed {
+                    "A check failed"
+                } else {
+                    ""
+                },
+            ),
         ]
         .into_iter()
         .filter(|(_, text)| self.expanded && !text.is_empty())
@@ -521,6 +563,53 @@ impl Activity {
 }
 
 #[test]
+fn terminal_followups_preserve_timing_and_the_first_explicit_exit() {
+    use crate::transcript::ShellResult;
+
+    let mut activity = Activity {
+        command: Some("build".into()),
+        expanded: true,
+        result: Some(ToolResult {
+            output: "first ".into(),
+            status: Some("Running".into()),
+            wall_time: Some(0.3),
+            ..ToolResult::default()
+        }),
+        ..Activity::default()
+    };
+    activity.append_terminal_result(ToolResult {
+        output: "line\n".into(),
+        followup: Some(TerminalFollowup::InputSent),
+        ..ToolResult::default()
+    });
+    activity.append_terminal_result(ToolResult {
+        failed: true,
+        followup: Some(TerminalFollowup::Poll),
+        ..ToolResult::default()
+    });
+    assert_eq!(activity.status(), "Running");
+    activity.append_terminal_result(ToolResult {
+        output: "last line\n".into(),
+        shell: Some(ShellResult {
+            session: None,
+            exit: Some(2),
+        }),
+        ..ToolResult::default()
+    });
+    activity.append_terminal_result(ToolResult {
+        status: Some("Running".into()),
+        wall_time: Some(5.0),
+        ..ToolResult::default()
+    });
+    assert_eq!(activity.status(), "Failed · exit 2");
+    assert_eq!(activity.wall_time().as_deref(), Some("Wall time: 0.3 s"));
+    let details: Vec<_> = activity.details().collect();
+    assert!(details.contains(&("Output", "first line\nlast line\n")));
+    assert!(details.contains(&("Terminal input", "Input sent")));
+    assert!(details.contains(&("Terminal check", "A check failed")));
+}
+
+#[test]
 fn running_command_shows_no_output_yet_below_its_command() {
     let mut activity = Activity {
         command: Some("git status".into()),
@@ -532,6 +621,7 @@ fn running_command_shows_no_output_yet_below_its_command() {
             status: Some("Running".into()),
             wall_time: None,
             edit_patch: None,
+            ..ToolResult::default()
         }),
         ..Activity::default()
     };
@@ -555,9 +645,11 @@ fn terminal_output_shows_readable_result_without_raw_metadata() {
             status: Some("Succeeded".into()),
             wall_time: Some(0.0),
             edit_patch: None,
+            ..ToolResult::default()
         }),
         expanded: true,
         kind: ToolKind::TerminalInteraction,
+        ..Activity::default()
     };
     assert_eq!(activity.status(), "Succeeded");
     assert_eq!(activity.wall_time().as_deref(), Some("Wall time: 0 s"));
@@ -583,6 +675,7 @@ fn claude_edit_shows_the_applied_diff() {
         result: None,
         expanded: true,
         kind: ToolKind::Edit,
+        ..Activity::default()
     };
     assert_eq!(activity.title, "Edit · src/main.rs");
     assert_eq!(activity.status(), "Awaiting result");
@@ -598,6 +691,7 @@ fn claude_edit_shows_the_applied_diff() {
         status: None,
         wall_time: None,
         edit_patch: Some(" line 1\n-old\n+new\n line 3".into()),
+        ..ToolResult::default()
     });
     assert_eq!(activity.status(), "Applied");
     assert_eq!(
@@ -845,6 +939,7 @@ impl TranscriptPanel {
                 input,
                 command,
                 claude,
+                ..
             } => {
                 let input = if kind == ToolKind::Other
                     && !input.trim_start().starts_with(['{', '['])
@@ -873,35 +968,26 @@ impl TranscriptPanel {
             }
             ToolEvent::Result { id, result } => {
                 if let Some(&index) = self.calls.get(&id) {
-                    let activity = self.rows[index]
-                        .activity
-                        .as_mut()
-                        .expect("tool call index points to an activity row");
-                    for image in activity
-                        .images()
-                        .iter()
-                        .filter_map(|block| block.image.as_ref())
-                    {
-                        image.asset.clone().remove_asset(cx);
-                    }
-                    activity.result = Some(result);
-                    if activity
-                        .images()
-                        .iter()
-                        .any(|block| block.image.is_some())
-                    {
-                        self.image_rows.insert(index);
-                    } else {
-                        self.image_rows.remove(&index);
-                    }
-                    self.remeasure_row(index);
+                    self.update_activity_result(index, result, cx);
                     return false;
                 }
-                let mut activity = Activity {
-                    title: "Tool result".into(),
+                let unlinked =
+                    result.followup == Some(TerminalFollowup::Unlinked);
+                let activity = Activity {
+                    title: if unlinked {
+                        "Terminal interaction"
+                    } else {
+                        "Tool result"
+                    }
+                    .into(),
+                    kind: if unlinked {
+                        ToolKind::TerminalInteraction
+                    } else {
+                        ToolKind::Other
+                    },
+                    result: Some(result),
                     ..Activity::default()
                 };
-                activity.result = Some(result);
                 (id, activity)
             }
         };
@@ -921,6 +1007,39 @@ impl TranscriptPanel {
             activity: Some(Box::new(activity)),
         });
         true
+    }
+
+    fn update_activity_result(
+        &mut self,
+        index: usize,
+        result: ToolResult,
+        cx: &mut App,
+    ) {
+        let activity = self.rows[index]
+            .activity
+            .as_mut()
+            .expect("tool call index points to an activity row");
+        if matches!(
+            result.followup,
+            Some(TerminalFollowup::Poll | TerminalFollowup::InputSent)
+        ) {
+            activity.append_terminal_result(result);
+        } else {
+            for image in activity
+                .images()
+                .iter()
+                .filter_map(|block| block.image.as_ref())
+            {
+                image.asset.clone().remove_asset(cx);
+            }
+            activity.result = Some(result);
+        }
+        if activity.images().iter().any(|block| block.image.is_some()) {
+            self.image_rows.insert(index);
+        } else {
+            self.image_rows.remove(&index);
+        }
+        self.remeasure_row(index);
     }
 
     fn remeasure_row(&self, index: usize) {

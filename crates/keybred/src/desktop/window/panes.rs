@@ -326,6 +326,13 @@ impl TerminalWindow {
                 }),
             )
             .child(self.pane_header(id, tab, terminal_focused, cx))
+            .children(
+                tab.view
+                    .read(cx)
+                    .session
+                    .is_standalone_codex()
+                    .then(|| Self::standalone_codex_banner(id, cx)),
+            )
             .child(self.render_pane_content(
                 id,
                 tab,
@@ -347,6 +354,44 @@ impl TerminalWindow {
                     .then(|| Self::drop_zone(id, Placement::Below, cx)),
             )
             .into_any_element()
+    }
+
+    fn standalone_codex_banner(id: usize, cx: &Context<Self>) -> Div {
+        let colors = ui_colors(cx);
+        div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_x_2()
+            .px_2()
+            .py_1()
+            .bg(rgb(colors.panel))
+            .text_color(rgb(colors.foreground))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .child(
+                div()
+                    .text_color(rgb(colors.attention))
+                    .child("Codex standalone · Remote unavailable"),
+            )
+            .child(
+                settings::action_button(
+                    cx,
+                    ("reconnect-codex", id),
+                    "Reconnect",
+                    Action::ReconnectCodex,
+                )
+                .bg(rgb(colors.raised))
+                .border_1()
+                .border_color(rgb(colors.border))
+                .on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        view.replace_agent(id, true, window, cx);
+                    },
+                )),
+            )
     }
 
     fn render_pane_content(

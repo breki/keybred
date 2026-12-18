@@ -10,6 +10,7 @@ pub(super) enum Action {
     NewTerminal,
     NewAgentSession,
     RestartAgent,
+    ReconnectCodex,
     ReconnectBombyx,
     RecentTerminals,
     RecentSessions,
@@ -44,6 +45,7 @@ impl Action {
         Self::NewTerminal,
         Self::NewAgentSession,
         Self::RestartAgent,
+        Self::ReconnectCodex,
         Self::ReconnectBombyx,
         Self::RecentTerminals,
         Self::RecentSessions,
@@ -81,6 +83,9 @@ impl Action {
                 ("New session with the current agent", "Ctrl+Shift+T")
             }
             Self::RestartAgent => ("Restart agent", "Ctrl+Alt+Shift+E"),
+            Self::ReconnectCodex => {
+                ("Reconnect Codex to shared server", "Ctrl+Alt+Shift+R")
+            }
             Self::ReconnectBombyx => {
                 ("Reconnect Bombyx terminal", "Ctrl+Shift+B")
             }

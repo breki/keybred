@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(git rev-parse --show-toplevel)/scripts/codex-stop-check.sh\"",
+            "command": "root=\"$(git rev-parse --show-toplevel)\" && bash \"$root/scripts/check-rustbase-pin.sh\" && bash \"$root/.rustbase/scripts/codex-stop-check.sh\"",
             "timeout": 300
           }
         ]

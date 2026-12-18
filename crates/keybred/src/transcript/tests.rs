@@ -779,6 +779,81 @@ fn codex_terminal_poll_shows_stdout_without_json_wrapper() {
 }
 
 #[test]
+fn ordinary_codex_tool_results_keep_shell_shaped_json() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("codex.jsonl");
+    let output =
+        r#"{"chunk_id":"record","output":"text","metadata":"keep this"}"#;
+    let call = json!({"type":"response_item","payload":{
+        "type":"function_call","call_id":"ordinary","name":"mcp__example__describe","arguments":"{}"
+    }});
+    let result = json!({"type":"response_item","payload":{
+        "type":"function_call_output","call_id":"ordinary","output":output
+    }});
+    std::fs::write(&path, format!("{call}\n{result}\n")).unwrap();
+    let update = LogReader::default().read(&path, TabProgram::Codex).unwrap();
+    assert!(matches!(
+        update.messages[1].blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { result, .. })
+            if result.output == output && result.status.is_none()
+    ));
+}
+
+#[test]
+fn terminal_checks_stay_with_the_command_across_log_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("codex.jsonl");
+    let event = |payload| json!({"type":"response_item","payload":payload});
+    let call = |id, input| {
+        event(
+            json!({"type":"custom_tool_call","call_id":id,"name":"exec","input":input}),
+        )
+    };
+    let result = |id, shell: Value| {
+        event(json!({
+            "type":"custom_tool_call_output","call_id":id,
+            "output":format!("Script completed\nWall time: 0.3 seconds\nOutput:\n{shell}")
+        }))
+    };
+    let start = call(
+        "start",
+        r#"text(await tools.exec_command({cmd:"cargo check"}))"#,
+    );
+    let running = json!({"chunk_id":"first","session_id":123,"output":""});
+    let initial_result = result("start", running.clone());
+    std::fs::write(&path, format!("{start}\n{initial_result}\n")).unwrap();
+    let mut reader = LogReader::default();
+    let initial = reader.read(&path, TabProgram::Codex).unwrap();
+    assert_eq!(initial.messages.len(), 2);
+
+    let check = call(
+        "check",
+        r#"text(await tools.write_stdin({session_id:123,chars:""}))"#,
+    );
+    let empty_result = result("check", running);
+    let finish = call(
+        "finish",
+        r#"text(await tools.write_stdin({session_id:123,chars:"yes\n"}))"#,
+    );
+    let output = result(
+        "finish",
+        json!({"chunk_id":"last","exit_code":0,"output":"done\n"}),
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    writeln!(file, "{check}\n{empty_result}\n{finish}\n{output}").unwrap();
+    let updated = reader.read(&path, TabProgram::Codex).unwrap();
+    assert_eq!(updated.messages.len(), 1);
+    assert!(matches!(
+        updated.messages[0].blocks[0].activity.as_deref(),
+        Some(ToolEvent::Result { id, result })
+            if id == "start" && result.output == "done\n"
+    ));
+}
+
+#[test]
 fn uses_recorded_timestamps_for_messages_and_activity() {
     let codex = json!({
         "timestamp": "2026-12-15T10:20:30.123Z",

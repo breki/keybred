@@ -1,6 +1,6 @@
 //! Per-tab conversation identity from the agent's terminal or lifecycle hook.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -66,14 +66,26 @@ impl CodexReference {
         saved: Option<Uuid>,
         worked: bool,
     ) -> Option<Uuid> {
+        self.resolve_from(saved, worked, None)
+    }
+
+    pub(crate) fn resolve_from(
+        self,
+        saved: Option<Uuid>,
+        worked: bool,
+        home: Option<&Path>,
+    ) -> Option<Uuid> {
         if saved.is_some_and(|id| self.matches(id)) {
             return saved;
         }
         if worked && self.id.is_some() {
             return self.id;
         }
-        let home = codex_home()?;
-        self.resolve_in(&home, worked)
+        if let Some(home) = home {
+            self.resolve_in(home, worked)
+        } else {
+            self.resolve_in(&codex_home()?, worked)
+        }
     }
 
     fn resolve_in(self, home: &Path, worked: bool) -> Option<Uuid> {
@@ -117,16 +129,20 @@ fn has_codex_rollout(folder: &Path, depth: u8, id: Uuid) -> bool {
 }
 
 pub(crate) fn codex_home() -> Option<PathBuf> {
-    std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-            Some(PathBuf::from(std::env::var_os(home)?).join(".codex"))
-        })
+    codex_home_from(|name| std::env::var_os(name))
 }
 
-fn codex_shared_server_available() -> bool {
-    let Some(home) = codex_home() else {
+fn codex_home_from(
+    mut variable: impl FnMut(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    variable("CODEX_HOME").map(PathBuf::from).or_else(|| {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        Some(PathBuf::from(variable(home)?).join(".codex"))
+    })
+}
+
+fn codex_shared_server_available(home: Option<&Path>) -> bool {
+    let Some(home) = home else {
         return false;
     };
     let socket = home.join("app-server-control/app-server-control.sock");
@@ -138,6 +154,15 @@ fn codex_shared_server_available() -> bool {
     {
         socket.exists()
     }
+}
+
+fn codex_launch_home(
+    command: &CommandBuilder,
+    directory: &Path,
+) -> Option<PathBuf> {
+    let home =
+        codex_home_from(|key| command.get_env(key).map(OsStr::to_owned))?;
+    Some(directory.join(home))
 }
 
 fn codex_args(shared_server: bool) -> Vec<OsString> {
@@ -178,14 +203,21 @@ impl AgentSession {
 pub(crate) struct AgentTracking {
     directory: TempDir,
     launch: AgentSession,
+    pub(crate) codex_standalone: bool,
+    codex_home: Option<PathBuf>,
 }
 
 pub(crate) struct AgentSessionProbe {
     path: PathBuf,
     launch: AgentSession,
+    codex_home: Option<PathBuf>,
 }
 
 impl AgentSessionProbe {
+    pub(crate) fn codex_home(&self) -> Option<&Path> {
+        self.codex_home.as_deref()
+    }
+
     pub(crate) fn state_dir(&self) -> Option<&Path> {
         self.path.parent()
     }
@@ -211,6 +243,8 @@ impl AgentTracking {
             .tempdir()?;
         Ok(Self {
             directory,
+            codex_standalone: false,
+            codex_home: None,
             launch: AgentSession {
                 program,
                 id: match resume {
@@ -225,11 +259,25 @@ impl AgentTracking {
     }
 
     pub(crate) fn hook_args(
-        &self,
+        &mut self,
         command: &mut CommandBuilder,
+        directory: &Path,
+        require_shared: bool,
     ) -> io::Result<Vec<OsString>> {
         Ok(match self.launch.program {
-            TabProgram::Codex => codex_args(codex_shared_server_available()),
+            TabProgram::Codex => {
+                self.codex_home = codex_launch_home(command, directory);
+                let shared =
+                    codex_shared_server_available(self.codex_home.as_deref());
+                if require_shared && !shared {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotConnected,
+                        "the shared Codex server is unavailable",
+                    ));
+                }
+                self.codex_standalone = !shared;
+                codex_args(shared)
+            }
             TabProgram::Claude => {
                 let executable = std::env::current_exe()?;
                 command.env(STATE_DIR, self.directory.path());
@@ -264,6 +312,7 @@ impl AgentTracking {
         AgentSessionProbe {
             path: self.directory.path().join(SESSION_FILE),
             launch: self.launch,
+            codex_home: self.codex_home.clone(),
         }
     }
 
@@ -367,8 +416,10 @@ mod tests {
             ]
         );
 
-        let claude = AgentTracking::new(TabProgram::Claude, None).unwrap();
-        let args = claude.hook_args(&mut command).unwrap();
+        let mut claude = AgentTracking::new(TabProgram::Claude, None).unwrap();
+        let args = claude
+            .hook_args(&mut command, Path::new("."), false)
+            .unwrap();
         let [flag, config] = args.as_slice() else {
             panic!("expected a settings flag and value")
         };
@@ -389,6 +440,27 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_requires_the_server_in_the_agents_environment() {
+        let home = tempfile::tempdir().unwrap();
+        let mut codex = AgentTracking::new(TabProgram::Codex, None).unwrap();
+        let mut command = CommandBuilder::new("codex");
+        command.env("CODEX_HOME", home.path());
+        assert_eq!(
+            codex.hook_args(&mut command, home.path(), false).unwrap(),
+            codex_args(false)
+        );
+        assert!(codex.codex_standalone);
+        assert_eq!(
+            codex
+                .hook_args(&mut command, home.path(), true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotConnected
+        );
+        assert_eq!(codex.probe().codex_home(), Some(home.path()));
+    }
+
+    #[test]
     fn codex_named_title_resolves_to_existing_history_and_never_guesses() {
         let home = tempfile::tempdir().unwrap();
         let cache = home.path().join("tui-thread-reference-capabilities");
@@ -406,7 +478,10 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join(format!("rollout-fixture-{id}.jsonl")), "")
             .unwrap();
-        assert_eq!(reference.resolve_in(home.path(), false), Some(id));
+        assert_eq!(
+            reference.resolve_from(None, false, Some(home.path())),
+            Some(id)
+        );
         fs::write(cache.join("01a27624-682d-7e73-9a07-f9c247e080e6"), "")
             .unwrap();
         assert_eq!(reference.resolve_in(home.path(), true), None);

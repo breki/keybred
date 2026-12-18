@@ -1,33 +1,11 @@
 ---
 description: Type-check all targets without running tests
-allowed-tools: Bash(cargo xtask:*), Bash(cargo -q xtask:*)
+allowed-tools: Bash(cargo xtask:*), Bash(cargo -q xtask:*), Read
 ---
 
-Type-check the whole workspace, compiling every target
-(library, binary, **and** tests/benches/examples) but
-running no tests. Compiling the test targets is what
-catches a broken call site -- an altered signature, a
-renamed field -- that a lib-and-binary-only check would
-miss and only surface later under `cargo xtask test`.
+Read `.rustbase/.claude/commands/check.md` in full. Follow that
+procedure in the Keybred worktree, using Keybred's project settings
+and the arguments supplied to this command.
 
-## Usage
-
-`/check` -- check if code compiles
-
-## Output
-
-**Success:** `Check OK`
-**Failure:** shows compilation errors (first 10)
-
-## When to use
-
-After making code changes, before running tests --
-catches syntax/type errors across every target without
-paying for the lint passes (`clippy`) or the test run
-(`test`).
-
-## Implementation
-
-```
-cargo -q xtask check
-```
+If those instructions are unavailable, stop and see
+"Pinned Rustbase workflows" in `docs/ai-agents/codex.md`.

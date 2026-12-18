@@ -1,9 +1,25 @@
 # Codex setup
 
-Open this repository in Codex, or run `codex` from its root.
-`AGENTS.md` tells Codex to read the full shared `CLAUDE.md` and maps
-Claude tool names to the tools available in the current client.
-There is no model pin or repository override of your approval policy.
+## Pinned Rustbase workflows
+
+After cloning Keybred or updating its Rustbase pin, initialize the
+shared checkout:
+
+```bash
+git submodule update --init .rustbase
+```
+
+Check the checkout with `git submodule status -- .rustbase`. A leading
+`-` marks an uninitialized checkout and `+` marks a revision mismatch.
+Run the setup command before using shared workflows in either case.
+
+Both clients read the shared canon and applicable command procedures
+from that checkout. Keybred selects its review timing in
+`.rustbase-review` and keeps desktop verification in `CLAUDE.md`.
+
+After setup, open the repository in Claude Code or Codex. Both read
+Keybred's local instructions. `AGENTS.md` also directs Codex to the
+shared canon and tool mappings in the pinned checkout.
 
 ## Project workflows
 
@@ -21,16 +37,19 @@ $commit
 
 Every command under `.claude/commands/` and the architecture skill under
 `.claude/skills/` have an adapter. Command workflows require explicit
-invocation; the architecture skill can also activate
-when relevant. The adapters read the original workflow files, including
-any referenced procedures, so edits to shared instructions apply to both
-agents. Arguments come from the user's invocation.
+invocation; the architecture skill can also activate when relevant.
+For example, the Codex check adapter reads `.claude/commands/check.md`.
+That Keybred entry point leads to `.rustbase/.claude/commands/check.md`,
+which contains the procedure both clients follow. Edit reusable procedures
+in Rustbase and update Keybred's pin to adopt the changes. Arguments
+come from the user's invocation.
 
-The `$commit` skill runs the project's snapshot-based review before
-staging. Use `$review` to run the same workflow independently. Codex's
-built-in `/review` is a separate feature. `$review` uses the `artisan`,
-`red-team`, and `fresh-reader` roles under `.codex/agents/`; each reads
-its shared `.claude/agents/` brief. The shared procedure determines which
+The `$commit` skill runs the shared workflow at the review timing
+selected in `.rustbase-review`. Use `$review` to review independently.
+Codex's built-in `/review` is a separate feature. `$review` uses the `artisan`,
+`red-team`, and `fresh-reader` roles under `.codex/agents/`. Each local
+entry point under `.claude/agents/` points to its shared brief under
+`.rustbase/.claude/agents/`. The shared procedure determines which
 stages run and their sequence. These reviewers are read-only by
 instruction; Claude's tool allowlists do not enforce Codex isolation.
 Clients without named roles can pass the briefs to generic subagents.
@@ -48,8 +67,9 @@ project, open `/hooks` in Codex CLI to review and trust its definition.
 New or changed hook definitions need review before Codex runs them.
 This is a Codex requirement; see the [official hook guide][hooks].
 
-The hook invokes `scripts/codex-stop-check.sh` with Bash, finds the
-repository root, and calls the existing `.claude/hooks/stop-check.sh`.
+The hook checks the pin with `scripts/check-rustbase-pin.sh`. With a
+matching checkout it invokes `.rustbase/scripts/codex-stop-check.sh`
+against Keybred.
 For changed Rust files it runs:
 
 1. `cargo fmt --all -- --check`
@@ -71,7 +91,9 @@ Run the offline adapter and hook checks:
 
 ```bash
 node --test scripts/agent-setup.test.mjs
-bash -n scripts/codex-stop-check.sh .claude/hooks/stop-check.sh
+bash -n scripts/check-rustbase-pin.sh
+bash -n .rustbase/scripts/codex-stop-check.sh
+bash -n .rustbase/.claude/hooks/stop-check.sh
 ```
 
 The hook tests use temporary mock Git and Cargo commands. They verify

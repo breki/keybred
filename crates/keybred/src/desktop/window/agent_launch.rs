@@ -27,12 +27,23 @@ pub(super) enum AgentLaunch {
 impl TerminalWindow {
     pub(super) fn restart_agent(
         &mut self,
+        reconnect: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(id) = self.tabs.active_id() else {
             return;
         };
+        self.replace_agent(id, reconnect, window, cx);
+    }
+
+    pub(super) fn replace_agent(
+        &mut self,
+        id: usize,
+        reconnect: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tab(id) else { return };
         let Some(program) = tab.agent_program() else {
             return;
@@ -41,12 +52,29 @@ impl TerminalWindow {
             return;
         }
         let terminal = tab.view.clone();
+        if reconnect && !terminal.read(cx).session.is_standalone_codex() {
+            return;
+        }
         let mut location = tab.location.clone();
         location.agent =
             tab.agent_session(cx).filter(|agent| agent.id.is_some());
-        let launch = location
-            .agent
-            .map_or(TabLaunch::New(program), TabLaunch::Resume);
+        let launch = if reconnect {
+            let Some(session_id) = location.agent.and_then(|agent| agent.id)
+            else {
+                terminal.update(cx, |terminal, cx| {
+                    terminal.status = Some(
+                        "Codex has no saved conversation ID yet. Try again after the conversation is saved.".into(),
+                    );
+                    cx.notify();
+                });
+                return;
+            };
+            TabLaunch::ReconnectCodex(session_id)
+        } else {
+            location
+                .agent
+                .map_or(TabLaunch::New(program), TabLaunch::Resume)
+        };
         let previous = terminal.read(cx).session.child();
         self.launch_terminal_replacing(
             launch,
@@ -62,9 +90,13 @@ impl TerminalWindow {
                     Ok(shell) => shell,
                     Err(error) => {
                         tab.view.update(cx, |terminal, cx| {
-                            terminal.status = Some(format!(
-                                "Could not restart the agent: {error}"
-                            ));
+                            let operation = if reconnect {
+                                "reconnect Codex"
+                            } else {
+                                "restart the agent"
+                            };
+                            terminal.status =
+                                Some(format!("Could not {operation}: {error}"));
                             cx.notify();
                         });
                         return;

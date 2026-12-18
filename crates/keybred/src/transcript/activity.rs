@@ -6,6 +6,9 @@ use super::{Block, image_block};
 
 mod edit;
 mod execution;
+mod terminal;
+
+pub(super) use terminal::TerminalCalls;
 
 const PREVIEW_BYTES: usize = 8 * 1024;
 const PREVIEW_LINES: usize = 80;
@@ -29,6 +32,7 @@ pub(crate) enum ToolEvent {
         input: String,
         command: Option<String>,
         claude: Option<ClaudeCall>,
+        interaction: Option<TerminalInteraction>,
     },
     Result {
         id: String,
@@ -41,6 +45,7 @@ pub(crate) enum ClaudeCall {
     Edit { file: String, changes: String },
 }
 
+#[derive(Default)]
 pub(crate) struct ToolResult {
     pub(crate) output: String,
     pub(crate) images: Vec<Block>,
@@ -48,11 +53,50 @@ pub(crate) struct ToolResult {
     pub(crate) status: Option<String>,
     pub(crate) wall_time: Option<f64>,
     pub(crate) edit_patch: Option<String>,
+    pub(crate) shell: Option<ShellResult>,
+    pub(crate) followup: Option<TerminalFollowup>,
+    pub(crate) output_truncated: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TerminalInteraction {
+    session: u64,
+    sent_input: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ShellResult {
+    pub(crate) session: Option<u64>,
+    pub(crate) exit: Option<i64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerminalFollowup {
+    Poll,
+    InputSent,
+    Unlinked,
 }
 
 impl ToolResult {
     pub(crate) fn is_running(&self) -> bool {
         self.status.as_deref() == Some(RUNNING_STATUS)
+    }
+
+    pub(crate) fn append_terminal_output(&mut self, next: &Self) {
+        if next.output.is_empty() {
+            return;
+        }
+        if next.output_truncated {
+            self.output.clone_from(&next.output);
+            self.output_truncated = true;
+            return;
+        }
+        if self.output_truncated {
+            self.output.drain(..TRUNCATED_PREFIX.len());
+        }
+        self.output.push_str(&next.output);
+        (self.output, self.output_truncated) =
+            tail_preview(&self.output, self.output_truncated);
     }
 }
 
@@ -77,7 +121,7 @@ impl ToolEvent {
                 let mut result = result(
                     value,
                     item["is_error"] == true || interrupted,
-                    false,
+                    ExecutionFormat::Plain,
                 );
                 result.wall_time = metadata["durationMs"]
                     .as_f64()
@@ -93,7 +137,7 @@ impl ToolEvent {
         }
     }
 
-    pub(super) fn codex(item: &Value) -> Option<Self> {
+    pub(super) fn codex(item: &Value, shell_result: bool) -> Option<Self> {
         match item["type"].as_str()? {
             "function_call" => {
                 call(&item["call_id"], &item["name"], &item["arguments"], None)
@@ -113,7 +157,13 @@ impl ToolEvent {
                     result: result(
                         output,
                         failed,
-                        item["type"] == "custom_tool_call_output",
+                        if shell_result {
+                            ExecutionFormat::Shell
+                        } else if item["type"] == "custom_tool_call_output" {
+                            ExecutionFormat::Wrapped
+                        } else {
+                            ExecutionFormat::Plain
+                        },
                     ),
                 })
             }
@@ -166,10 +216,18 @@ fn call(
         input: preview(&value_text(input), PREVIEW_BYTES),
         command,
         claude,
+        interaction: execution::terminal_interaction(name, input),
     })
 }
 
-fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
+#[derive(Clone, Copy)]
+enum ExecutionFormat {
+    Plain,
+    Wrapped,
+    Shell,
+}
+
+fn result(value: &Value, failed: bool, format: ExecutionFormat) -> ToolResult {
     let mut images = Vec::new();
     let text = if let Some(items) = value.as_array() {
         items
@@ -190,10 +248,15 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
     } else {
         value_text(value)
     };
-    let execution =
-        decode_execution.then(|| execution::output(&text)).flatten();
-    let (text, status, failed, wall_time) =
-        execution.map_or((text, None, failed, None), |execution| {
+    let execution = match format {
+        ExecutionFormat::Plain => None,
+        ExecutionFormat::Wrapped => execution::output(&text),
+        ExecutionFormat::Shell => {
+            execution::raw_output(&text).or_else(|| execution::output(&text))
+        }
+    };
+    let (text, status, failed, wall_time, shell) =
+        execution.map_or((text, None, failed, None, None), |execution| {
             let status = if failed && !execution.failed {
                 None
             } else {
@@ -204,15 +267,23 @@ fn result(value: &Value, failed: bool, decode_execution: bool) -> ToolResult {
                 status,
                 failed || execution.failed,
                 execution.wall_time,
+                execution.shell,
             )
         });
+    let (output, output_truncated) = if shell.is_some() {
+        tail_preview(&text, false)
+    } else {
+        (preview(&text, PREVIEW_BYTES), false)
+    };
     ToolResult {
-        output: preview(&text, PREVIEW_BYTES),
+        output,
         images,
         failed,
         status,
         wall_time,
-        edit_patch: None,
+        shell,
+        output_truncated,
+        ..ToolResult::default()
     }
 }
 
@@ -251,4 +322,28 @@ fn preview(text: &str, bytes: usize) -> String {
         preview.push_str("\n… (truncated)");
     }
     preview
+}
+
+const TRUNCATED_PREFIX: &str = "… (earlier output truncated)\n";
+
+fn tail_preview(text: &str, already_truncated: bool) -> (String, bool) {
+    let mut start = text
+        .strip_suffix('\n')
+        .unwrap_or(text)
+        .rmatch_indices('\n')
+        .nth(PREVIEW_LINES - 1)
+        .map_or(0, |(index, _)| index + 1)
+        .max(text.len().saturating_sub(PREVIEW_BYTES));
+    start = text.ceil_char_boundary(start);
+    let truncated = already_truncated || start > 0;
+    let mut output = String::new();
+    if truncated {
+        output.push_str(TRUNCATED_PREFIX);
+    }
+    output.extend(
+        text[start..]
+            .chars()
+            .filter(|&ch| !ch.is_control() || matches!(ch, '\n' | '\t')),
+    );
+    (output, truncated)
 }

@@ -160,6 +160,27 @@ enum ToolCommand {
     MiseEnv,
     DirenvStatus,
     DirenvExport,
+    #[cfg(windows)]
+    CodexDaemonVersion,
+}
+
+#[cfg(windows)]
+pub(super) fn codex_daemon_running(
+    executable: &Path,
+    directory: &Path,
+    env: &Environment,
+    deadline: Instant,
+) -> bool {
+    run_tool(
+        executable,
+        ToolCommand::CodexDaemonVersion,
+        directory,
+        env,
+        deadline,
+    )
+    .ok()
+    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    .is_some_and(|status| status["status"] == "running")
 }
 
 fn run_tool(
@@ -169,27 +190,23 @@ fn run_tool(
     env: &Environment,
     deadline: Instant,
 ) -> Result<Vec<u8>, SessionError> {
-    let (provider, args) = match action {
-        ToolCommand::MiseEnv => ("mise", ["env", "--json"]),
-        ToolCommand::DirenvStatus => ("direnv", ["status", "--json"]),
-        ToolCommand::DirenvExport => ("direnv", ["export", "json"]),
+    let (provider, args): (&str, &[&str]) = match action {
+        ToolCommand::MiseEnv => ("mise", &["env", "--json"]),
+        ToolCommand::DirenvStatus => ("direnv", &["status", "--json"]),
+        ToolCommand::DirenvExport => ("direnv", &["export", "json"]),
+        #[cfg(windows)]
+        ToolCommand::CodexDaemonVersion => {
+            ("codex", &["app-server", "daemon", "version"])
+        }
     };
     if Instant::now() >= deadline {
         return Err(failure(provider, "project environment lookup timed out"));
     }
     let output =
         tempfile::tempfile().map_err(|error| failure(provider, error))?;
-    let mut command = Command::new(tool);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(0x0800_0000);
-    }
+    let mut command = tool_command(tool, action, args, env);
     command
-        .args(args)
         .current_dir(directory)
-        .env_clear()
-        .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::from(
             output
@@ -197,9 +214,6 @@ fn run_tool(
                 .map_err(|error| failure(provider, error))?,
         ))
         .stderr(Stdio::null());
-    if action == ToolCommand::MiseEnv {
-        command.env("MISE_AUTO_INSTALL", "0").env("MISE_YES", "0");
-    }
     let mut child =
         command.spawn().map_err(|error| failure(provider, error))?;
     let status = loop {
@@ -226,6 +240,10 @@ fn run_tool(
         return Err(error);
     };
     if !status.success() {
+        #[cfg(windows)]
+        if action == ToolCommand::CodexDaemonVersion {
+            return Err(failure(provider, "could not read the daemon status"));
+        }
         let advice = if action == ToolCommand::MiseEnv {
             "Run `mise trust --show` in a project shell to check configuration approval."
         } else {
@@ -252,6 +270,41 @@ fn run_tool(
         ));
     }
     Ok(bytes)
+}
+
+fn tool_command(
+    tool: &Path,
+    action: ToolCommand,
+    args: &[&str],
+    env: &Environment,
+) -> Command {
+    let mut command = Command::new(tool);
+    command.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        if action == ToolCommand::CodexDaemonVersion
+            && super::windows_agent_needs_powershell(tool)
+        {
+            let mut powershell = Command::new("powershell.exe");
+            powershell
+                .args([
+                    "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+                    "& $env:KEYBRED_AGENT_PATH app-server daemon version; exit $LASTEXITCODE",
+                ])
+                .creation_flags(0x0800_0000)
+                .env_clear()
+                .envs(env)
+                .env("KEYBRED_AGENT_PATH", tool);
+            return powershell;
+        }
+        command.creation_flags(0x0800_0000);
+    }
+    command.env_clear().envs(env);
+    if action == ToolCommand::MiseEnv {
+        command.env("MISE_AUTO_INSTALL", "0").env("MISE_YES", "0");
+    }
+    command
 }
 
 fn decode<T: serde::de::DeserializeOwned>(
