@@ -12,6 +12,16 @@ and this project adheres to
 
 ### Added
 
+### Changed
+
+### Fixed
+
+### Removed
+
+## [0.19.0] - 2026-12-22
+
+### Added
+
 - Run the Release workflow manually to validate and build candidate archives.
   An annotated tag on a verified signed commit on main can publish a release.
 - Codex integration shares the Claude workflows through AGENTS.md, project
