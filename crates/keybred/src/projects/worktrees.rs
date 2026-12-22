@@ -161,6 +161,14 @@ fn path_from_bytes(bytes: &[u8]) -> Option<&OsStr> {
     (!bytes.is_empty()).then(|| OsStr::from_bytes(bytes))
 }
 
+#[cfg(windows)]
+fn path_from_bytes(bytes: &[u8]) -> Option<&OsStr> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|path| !path.is_empty())
+        .map(OsStr::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,12 +294,4 @@ mod tests {
             }]
         );
     }
-}
-
-#[cfg(windows)]
-fn path_from_bytes(bytes: &[u8]) -> Option<&OsStr> {
-    std::str::from_utf8(bytes)
-        .ok()
-        .filter(|path| !path.is_empty())
-        .map(OsStr::new)
 }

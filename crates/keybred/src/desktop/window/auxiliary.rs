@@ -5,8 +5,8 @@ use std::{collections::BTreeMap, path::PathBuf};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, CursorStyle, Div, Entity, FocusHandle,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px, relative, rgb,
+    InteractiveElement, IntoElement, Keystroke, MouseButton, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window, div, px, relative, rgb,
 };
 
 use crate::pane_layout::Axis;
@@ -99,6 +99,69 @@ impl Auxiliary {
 }
 
 struct DividerDrag(usize);
+
+#[derive(Debug, PartialEq, Eq)]
+enum PaneFocusTarget {
+    Terminal,
+    Auxiliary,
+}
+
+fn auxiliary_focus_target(
+    axis: Axis,
+    stroke: &Keystroke,
+) -> Option<PaneFocusTarget> {
+    let m = &stroke.modifiers;
+    if !m.control || m.platform || m.function {
+        return None;
+    }
+    match (axis, m.shift, m.alt, stroke.key.as_str()) {
+        (Axis::Horizontal, true, false, "left")
+        | (Axis::Vertical, false, true, "up") => {
+            Some(PaneFocusTarget::Terminal)
+        }
+        (Axis::Horizontal, true, false, "right")
+        | (Axis::Vertical, false, true, "down") => {
+            Some(PaneFocusTarget::Auxiliary)
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn arrows_follow_the_auxiliary_split_without_taking_sidebar_shortcuts() {
+    for (axis, key, expected) in [
+        (
+            Axis::Horizontal,
+            "ctrl-shift-left",
+            Some(PaneFocusTarget::Terminal),
+        ),
+        (
+            Axis::Horizontal,
+            "ctrl-shift-right",
+            Some(PaneFocusTarget::Auxiliary),
+        ),
+        (
+            Axis::Vertical,
+            "ctrl-alt-up",
+            Some(PaneFocusTarget::Terminal),
+        ),
+        (
+            Axis::Vertical,
+            "ctrl-alt-down",
+            Some(PaneFocusTarget::Auxiliary),
+        ),
+        (Axis::Vertical, "ctrl-shift-up", None),
+        (Axis::Vertical, "ctrl-shift-down", None),
+        (Axis::Horizontal, "ctrl-alt-down", None),
+        (Axis::Vertical, "ctrl-shift-right", None),
+        (Axis::Horizontal, "ctrl-shift-alt-right", None),
+    ] {
+        assert_eq!(
+            auxiliary_focus_target(axis, &Keystroke::parse(key).unwrap()),
+            expected
+        );
+    }
+}
 
 impl Render for DividerDrag {
     fn render(
@@ -330,26 +393,32 @@ impl TerminalWindow {
         }
     }
 
-    pub(super) fn focus_auxiliary(
+    pub(super) fn focus_auxiliary_in_direction(
         &mut self,
+        stroke: &Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(focus) = self
+    ) -> bool {
+        let Some(auxiliary) = self
             .tabs
             .active_id()
             .and_then(|id| self.auxiliary.get(&id))
-            .and_then(|auxiliary| auxiliary.focus(cx))
+            .filter(|auxiliary| auxiliary.is_visible())
         else {
-            return;
+            return false;
+        };
+        let Some(target) = auxiliary_focus_target(auxiliary.axis, stroke)
+        else {
+            return false;
         };
         self.sidebar_selection = None;
-        if focus.is_focused(window) {
+        if target == PaneFocusTarget::Terminal {
             self.focus_active(window, cx);
-        } else {
+        } else if let Some(focus) = auxiliary.focus(cx) {
             focus.focus(window, cx);
             cx.notify();
         }
+        true
     }
 
     pub(super) fn focus_auxiliary_divider(

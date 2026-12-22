@@ -2,14 +2,10 @@ name: Release
 
 # Fires on the annotated tag that `/release` creates.
 #
-# Keybred distribution is not configured yet. Tags and manual runs
-# run quality gates only. Future binary archives must carry the
-# application's LICENSE and generated third-party licence notices.
-#
 # Started by hand (Actions, Release, Run workflow) on any branch, it
-# runs the gates on that branch's tip before a tag, rather than only
-# after one. While there is no publish job, a manual run only checks;
-# it publishes nothing. The coverage gate is known to fail now and
+# runs the gates and makes test packages on that branch's tip.
+# Publishing requires a tag and a verified commit on main.
+# The coverage gate is known to fail now and
 # then, with lines only one integration test reaches counted as
 # unrun, for a reason not yet understood (#81): when a run goes red
 # on coverage alone, run it again before treating it as a
@@ -126,3 +122,196 @@ jobs:
       # consulted.
       - name: Security audit
         run: cargo xtask audit
+
+  signed-source:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the exact tagged commit
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git cat-file -t "$GITHUB_REF")" = tag
+          commit=$(git rev-parse "$GITHUB_REF^{commit}")
+          test "$commit" = "$(git rev-parse HEAD)"
+          test "$commit" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          git merge-base --is-ancestor "$commit" origin/main
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit" --jq .commit.verification.verified)
+          test "$verified" = true
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  platform-clippy:
+    name: Clippy on ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      KEYBRED_LINT_TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and lint the release target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$KEYBRED_LINT_TARGET"
+          cargo clippy --locked --workspace --all-targets --target "$KEYBRED_LINT_TARGET" -- -D warnings
+
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            executable: keybred
+            python: python3
+            missing-licenses: 30
+          - platform: windows-x86_64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            executable: keybred.exe
+            python: python
+            missing-licenses: 26
+    env:
+      KEYBRED_PRODUCTION_BUILD: "1"
+      KEYBRED_TARGET: ${{ matrix.target }}
+      KEYBRED_PLATFORM: ${{ matrix.platform }}
+      KEYBRED_EXE: ${{ matrix.executable }}
+      KEYBRED_PYTHON: ${{ matrix.python }}
+      KEYBRED_MISSING_LICENSES: ${{ matrix.missing-licenses }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libfontconfig1-dev libssl-dev libxcb1-dev
+      - name: Build the release executable and licence notices
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fetch --locked --target "$KEYBRED_TARGET"
+          cargo build --locked --release --target "$KEYBRED_TARGET" -p keybred
+          cargo xtask licenses --package keybred --target "$KEYBRED_TARGET" \
+            --max-missing "$KEYBRED_MISSING_LICENSES" --out "$RUNNER_TEMP/THIRD-PARTY-LICENSES"
+      - name: Package and smoke-test the extracted executable
+        run: |
+          "$KEYBRED_PYTHON" - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import tempfile
+          import tomllib
+          import zipfile
+
+          with open("crates/keybred/Cargo.toml", "rb") as stream:
+              version = tomllib.load(stream)["package"]["version"]
+          tag = f"v{version}"
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              assert os.environ["GITHUB_REF_NAME"] == tag, "Release tag and manifest must agree"
+          executable = os.environ["KEYBRED_EXE"]
+          binary = pathlib.Path("target", os.environ["KEYBRED_TARGET"], "release", executable)
+          notices = pathlib.Path(os.environ["RUNNER_TEMP"], "THIRD-PARTY-LICENSES")
+          dist = pathlib.Path("dist")
+          dist.mkdir()
+          archive = dist / f"keybred-{tag}-{os.environ['KEYBRED_PLATFORM']}.zip"
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as package:
+              for file in (binary, pathlib.Path("LICENSE"), notices):
+                  package.write(file, file.name)
+              package.writestr(".keybred-production", "Keybred production archive\n")
+          with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(archive) as package:
+              assert package.testzip() is None
+              package.extractall(folder)
+              installed = pathlib.Path(folder, executable)
+              installed.chmod(0o755)
+              assert subprocess.check_output([installed, "--version"], text=True).strip() == f"keybred {version}"
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          (dist / f"{os.environ['KEYBRED_PLATFORM']}.commit").write_text(commit + "\n", encoding="ascii")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keybred-${{ matrix.platform }}
+          path: |
+            dist/*.zip
+            dist/*.commit
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [gates, signed-source, platform-clippy, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: keybred-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the checked packages and versioned changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYBRED_RELEASE_COMMIT: ${{ needs.signed-source.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$KEYBRED_RELEASE_COMMIT"
+          for platform in linux-x86_64 windows-x86_64; do
+            test "$(tr -d '\r\n' < "dist/$platform.commit")" = "$KEYBRED_RELEASE_COMMIT"
+          done
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          pattern = rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          release = re.search(pattern, changelog, re.M | re.S)
+          if not release or not release[1].strip():
+              raise SystemExit("Matching changelog section is missing")
+          pathlib.Path("release-notes.md").write_text(release[1].strip() + "\n", encoding="utf-8")
+          PY
+          linux="dist/keybred-$GITHUB_REF_NAME-linux-x86_64.zip"
+          windows="dist/keybred-$GITHUB_REF_NAME-windows-x86_64.zip"
+          test -s "$linux" && test -s "$windows"
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > release-draft.txt; then
+            test "$(cat release-draft.txt)" = true
+            gh release upload "$GITHUB_REF_NAME" "$linux" "$windows" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$linux" "$windows" --draft \
+              --verify-tag --title "Keybred $GITHUB_REF_NAME" --notes-file release-notes.md
+          fi
+          release_id=$(gh release view "$GITHUB_REF_NAME" --json databaseId --jq .databaseId)
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")
+          for asset in "$linux" "$windows"; do
+            digest=$(sha256sum "$asset" | cut -d ' ' -f 1)
+            actual=$(jq -er --arg name "$(basename "$asset")" \
+              '.[] | select(.name == $name) | .digest' <<< "$assets")
+            test "$actual" = "sha256:$digest"
+          done
+          remote_commit=$(git ls-remote origin "$GITHUB_REF^{}" | cut -f 1)
+          test "$remote_commit" = "$KEYBRED_RELEASE_COMMIT"
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

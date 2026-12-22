@@ -594,15 +594,15 @@ mod tests {
         let expected = expected.to_string_lossy();
         // PowerShell prints drive and network paths without the verbatim prefix.
         #[cfg(windows)]
-        let expected = expected
-            .strip_prefix(r"\\?\UNC\")
-            .map(|path| format!(r"\\{path}"))
-            .unwrap_or_else(|| {
+        let expected = expected.strip_prefix(r"\\?\UNC\").map_or_else(
+            || {
                 expected
                     .strip_prefix(r"\\?\")
                     .unwrap_or(&expected)
                     .to_owned()
-            });
+            },
+            |path| format!(r"\\{path}"),
+        );
         let expected: &str = expected.as_ref();
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut bytes = Vec::new();

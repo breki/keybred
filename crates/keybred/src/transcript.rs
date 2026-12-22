@@ -20,7 +20,8 @@ use serde_json::Value;
 pub(crate) use activity::ShellResult;
 use activity::TerminalCalls;
 pub(crate) use activity::{
-    ClaudeCall, TerminalFollowup, ToolEvent, ToolKind, ToolResult,
+    Batch, BatchCall, BatchResult, ClaudeCall, TerminalFollowup, ToolEvent,
+    ToolKind, ToolResult,
 };
 
 use crate::agent_session::{AgentSession, CodexReference};
@@ -64,6 +65,7 @@ pub(crate) struct Block {
     pub(crate) kind: BlockKind,
     pub(crate) text: String,
     pub(crate) highlights: Vec<(Range<usize>, Inline)>,
+    pub(crate) links: Vec<(Range<usize>, String)>,
     pub(crate) image: Option<LoadedImage>,
     pub(crate) activity: Option<Box<ToolEvent>>,
     image_target: Option<String>,
@@ -72,6 +74,8 @@ pub(crate) struct Block {
 pub(crate) struct LoadedImage {
     pub(crate) asset: Arc<gpui::Image>,
     pub(crate) pixels: u64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl Block {
@@ -224,15 +228,12 @@ impl ImageBudget {
         let Some(target) = block.image_target.take() else {
             return;
         };
-        if let Some((image, pixels)) =
+        if let Some(image) =
             load_image(&target, directory, self.pixels, self.bytes)
         {
-            self.pixels -= pixels;
-            self.bytes -= image.bytes().len() as u64;
-            block.image = Some(LoadedImage {
-                asset: image,
-                pixels,
-            });
+            self.pixels -= image.pixels;
+            self.bytes -= image.asset.bytes().len() as u64;
+            block.image = Some(image);
         }
     }
 }
@@ -746,7 +747,7 @@ fn load_image(
     directory: &Path,
     remaining_pixels: u64,
     remaining_bytes: u64,
-) -> Option<(Arc<gpui::Image>, u64)> {
+) -> Option<LoadedImage> {
     let byte_limit = remaining_bytes.min(MAX_IMAGE);
     if remaining_pixels == 0 || byte_limit == 0 {
         return None;
@@ -796,19 +797,24 @@ fn load_image(
             first.write_to(&mut png, image::ImageFormat::Png).ok()?;
             let bytes = png.into_inner();
             return (u64::try_from(bytes.len()).ok()? <= byte_limit).then(
-                || {
-                    (
-                        Arc::new(gpui::Image::from_bytes(
-                            gpui::ImageFormat::Png,
-                            bytes,
-                        )),
-                        pixels,
-                    )
+                || LoadedImage {
+                    asset: Arc::new(gpui::Image::from_bytes(
+                        gpui::ImageFormat::Png,
+                        bytes,
+                    )),
+                    pixels,
+                    width,
+                    height,
                 },
             );
         }
     }
-    Some((Arc::new(gpui::Image::from_bytes(display, bytes)), pixels))
+    Some(LoadedImage {
+        asset: Arc::new(gpui::Image::from_bytes(display, bytes)),
+        pixels,
+        width,
+        height,
+    })
 }
 
 #[cfg(unix)]

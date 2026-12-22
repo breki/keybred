@@ -4,10 +4,12 @@ use serde_json::Value;
 
 use super::{Block, image_block};
 
+mod batch;
 mod edit;
 mod execution;
 mod terminal;
 
+pub(crate) use batch::{Batch, BatchCall, BatchResult};
 pub(super) use terminal::TerminalCalls;
 
 const PREVIEW_BYTES: usize = 8 * 1024;
@@ -33,6 +35,8 @@ pub(crate) enum ToolEvent {
         command: Option<String>,
         claude: Option<ClaudeCall>,
         interaction: Option<TerminalInteraction>,
+        batch: Batch,
+        wait_target: Option<String>,
     },
     Result {
         id: String,
@@ -56,6 +60,7 @@ pub(crate) struct ToolResult {
     pub(crate) shell: Option<ShellResult>,
     pub(crate) followup: Option<TerminalFollowup>,
     pub(crate) output_truncated: bool,
+    pub(crate) batch: Vec<BatchResult>,
 }
 
 #[derive(Clone, Copy)]
@@ -159,7 +164,11 @@ impl ToolEvent {
                         failed,
                         if shell_result {
                             ExecutionFormat::Shell
-                        } else if item["type"] == "custom_tool_call_output" {
+                        } else if item["type"] == "custom_tool_call_output"
+                            || output
+                                .as_str()
+                                .is_some_and(|text| text.starts_with("Script "))
+                        {
                             ExecutionFormat::Wrapped
                         } else {
                             ExecutionFormat::Plain
@@ -182,7 +191,14 @@ fn call(
     let command = execution::command(name, input)
         .filter(|command| !command.trim().is_empty())
         .map(|command| preview(&command, PREVIEW_BYTES));
-    let (kind, title) = if execution::is_terminal_interaction(name, input) {
+    let batch = if name == "exec" {
+        Batch::parse(input.as_str().unwrap_or_default())
+    } else {
+        Batch::default()
+    };
+    let (kind, title) = if batch.calls.len() > 1 {
+        (ToolKind::Batch, "Run tools")
+    } else if execution::is_terminal_interaction(name, input) {
         (ToolKind::TerminalInteraction, "Terminal interaction")
     } else if command.is_some() {
         (ToolKind::Command, "Run command")
@@ -195,6 +211,7 @@ fn call(
     };
     let title = match title {
         "Agent" | "Task" | "spawn_agent" => "Launch subagent",
+        "wait" => "Wait",
         "wait_agent" => "Wait for subagent",
         "send_input" => "Send input to subagent",
         "close_agent" => "Close subagent",
@@ -214,9 +231,19 @@ fn call(
         title: preview(title.lines().next().unwrap_or(&title), 120),
         kind,
         input: preview(&value_text(input), PREVIEW_BYTES),
-        command,
+        command: (kind != ToolKind::Batch).then_some(command).flatten(),
         claude,
         interaction: execution::terminal_interaction(name, input),
+        batch,
+        wait_target: (name == "wait")
+            .then(|| {
+                serde_json::from_str::<Value>(input.as_str()?)
+                    .ok()?
+                    .get("cell_id")?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .flatten(),
     })
 }
 
@@ -255,8 +282,9 @@ fn result(value: &Value, failed: bool, format: ExecutionFormat) -> ToolResult {
             execution::raw_output(&text).or_else(|| execution::output(&text))
         }
     };
-    let (text, status, failed, wall_time, shell) =
-        execution.map_or((text, None, failed, None, None), |execution| {
+    let (text, status, failed, wall_time, shell, batch) = execution.map_or(
+        (text, None, failed, None, None, Vec::new()),
+        |execution| {
             let status = if failed && !execution.failed {
                 None
             } else {
@@ -268,8 +296,10 @@ fn result(value: &Value, failed: bool, format: ExecutionFormat) -> ToolResult {
                 failed || execution.failed,
                 execution.wall_time,
                 execution.shell,
+                execution.batch,
             )
-        });
+        },
+    );
     let (output, output_truncated) = if shell.is_some() {
         tail_preview(&text, false)
     } else {
@@ -283,6 +313,7 @@ fn result(value: &Value, failed: bool, format: ExecutionFormat) -> ToolResult {
         wall_time,
         shell,
         output_truncated,
+        batch,
         ..ToolResult::default()
     }
 }

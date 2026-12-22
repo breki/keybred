@@ -27,7 +27,7 @@ ignore = [
     'crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\]desktop[/\\](benchmark|settings|window|window_placement)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]dialog[/\\]frame\.rs$',
-    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\](agent_launch|auxiliary|bombyx_tabs|confirmation|dialogs|image_preview|live_view|panes|project_picker|quick_actions|quit|recent|session_picker|sidebar|status_bar)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\](agent_launch|auxiliary|bombyx_tabs|confirmation|dialogs|image_preview|live_view|panes|project_picker|quick_actions|quit|recent|session_picker|sidebar|status_bar|updates)\.rs$',
 ]
 
 [profile.test]

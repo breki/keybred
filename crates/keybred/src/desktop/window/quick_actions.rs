@@ -108,9 +108,7 @@ impl TerminalWindow {
                 .active_id()
                 .and_then(|id| self.open_transcript(id))
                 .is_some(),
-            Action::FocusAuxiliary
-            | Action::ResizeAuxiliary
-            | Action::RotateAuxiliary => self
+            Action::ResizeAuxiliary | Action::RotateAuxiliary => self
                 .tabs
                 .active_id()
                 .and_then(|id| self.auxiliary.get(&id))
@@ -129,6 +127,8 @@ impl TerminalWindow {
                 .is_some()
             }
             Action::HidePane => self.tabs.entries().len() > 1,
+            Action::CopyGitBranch => self.git_branch().is_some(),
+            Action::CheckForUpdates => self.updates.is_some(),
             Action::CopySelection => active.is_some_and(|tab| {
                 tab.view.read(cx).copy_selection_available()
             }),
@@ -267,7 +267,6 @@ impl TerminalWindow {
                     stream.toggle_follow(cx);
                 }
             }
-            Action::FocusAuxiliary => self.focus_auxiliary(window, cx),
             Action::ResizeAuxiliary => {
                 if let Some(id) = self.tabs.active_id() {
                     self.focus_auxiliary_divider(id, window, cx);
@@ -278,6 +277,14 @@ impl TerminalWindow {
                     self.rotate_auxiliary(id, cx);
                 }
             }
+            Action::CopyGitBranch => {
+                if let Some(branch) = self.git_branch() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                        branch.to_owned(),
+                    ));
+                }
+            }
+            Action::CheckForUpdates => self.check_updates(true, cx),
             Action::Quit => self.open_quit(cx),
         }
     }

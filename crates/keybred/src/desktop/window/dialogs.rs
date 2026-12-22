@@ -20,6 +20,7 @@ pub(super) enum Kind {
     RemoveProject,
     AgentLaunch,
     ImagePreview,
+    Update,
 }
 
 impl Kind {
@@ -34,6 +35,7 @@ impl Kind {
             Self::Layout => (360., 280.),
             Self::QuickActions => (580., 440.),
             Self::ImagePreview => (800., 620.),
+            Self::Update => (620., 470.),
         };
         size(px(width), px(height))
     }
@@ -51,6 +53,7 @@ impl TerminalWindow {
             (self.recent_dialog.is_some(), Kind::Recent),
             (self.quit_dialog.is_some(), Kind::Quit),
             (self.project_picker.is_some(), Kind::OpenTab),
+            (self.has_update_dialog(), Kind::Update),
         ]
         .into_iter()
         .filter_map(|(open, kind)| open.then_some(kind))
@@ -77,6 +80,7 @@ impl TerminalWindow {
                 Kind::Recent => self.render_recent(cx),
                 Kind::Quit => self.render_quit_dialog(cx),
                 Kind::OpenTab => self.render_project_picker(window, cx),
+                Kind::Update => self.render_update_dialog(cx),
             })
     }
 
@@ -129,6 +133,7 @@ impl TerminalWindow {
                     cx,
                 );
             }
+            Some(Kind::Update) => self.update_key(event, window, cx),
             None => return false,
         }
         true

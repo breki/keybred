@@ -4,7 +4,10 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value};
 
-use super::{RUNNING_STATUS, ShellResult, TerminalInteraction};
+use super::{
+    BatchResult, PREVIEW_BYTES, RUNNING_STATUS, ShellResult,
+    TerminalInteraction, preview,
+};
 
 pub(super) fn command(name: &str, input: &Value) -> Option<String> {
     let field = match name {
@@ -94,7 +97,7 @@ fn literal_arguments(input: &str) -> Option<Value> {
     Some(Value::Object(args))
 }
 
-fn script_body(script: &str) -> Option<&str> {
+pub(super) fn script_body(script: &str) -> Option<&str> {
     let script = script.trim_start();
     if script.starts_with("// @exec:") {
         Some(script.split_once('\n')?.1.trim_start())
@@ -139,6 +142,7 @@ pub(super) struct Output {
     pub(super) failed: bool,
     pub(super) wall_time: Option<f64>,
     pub(super) shell: Option<ShellResult>,
+    pub(super) batch: Vec<BatchResult>,
 }
 
 pub(super) fn raw_output(text: &str) -> Option<Output> {
@@ -151,6 +155,7 @@ pub(super) fn raw_output(text: &str) -> Option<Output> {
             failed: false,
             wall_time: None,
             shell: Some(shell),
+            batch: Vec::new(),
         };
         let mut formatted = String::new();
         readable(single_record(&value), &mut output, &mut formatted, false);
@@ -180,6 +185,7 @@ pub(super) fn output(text: &str) -> Option<Output> {
             .and_then(|seconds| seconds.parse::<f64>().ok())
             .filter(|seconds| seconds.is_finite() && *seconds >= 0.),
         shell: None,
+        batch: batch_results(body),
     };
     let mut formatted = String::new();
     if let Some(value) = structured(body) {
@@ -207,6 +213,39 @@ pub(super) fn output(text: &str) -> Option<Output> {
     }
     output.text = formatted;
     Some(output)
+}
+
+fn batch_results(body: &str) -> Vec<BatchResult> {
+    let values = if let Some(value) = structured(body) {
+        match value {
+            Value::Array(values) => values,
+            _ => return Vec::new(),
+        }
+    } else {
+        let Some(values) = body
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(structured)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Vec::new();
+        };
+        values
+    };
+    if values.len() < 2 || values.len() > 64 {
+        return Vec::new();
+    }
+    values
+        .iter()
+        .map(|value| {
+            let value = shell_value(value);
+            Some(BatchResult {
+                output: preview(value["output"].as_str()?, PREVIEW_BYTES / 4),
+                exit: shell_result(value)?.exit,
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 fn shell_value(value: &Value) -> &Value {

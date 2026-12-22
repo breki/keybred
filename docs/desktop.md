@@ -66,7 +66,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Alt+1 | Toggle the active agent session’s shell pane |
 | Ctrl+Alt+2 | Toggle the active agent's Session Stream pane |
 | Ctrl+Shift+F | Pause or resume the active agent's visible Session Stream |
-| Ctrl+Shift+J | Switch focus between the agent and its visible auxiliary pane |
+| Ctrl+Shift+Left/Right | Move focus between side-by-side panes in the active terminal |
+| Ctrl+Alt+Up/Down | Move focus between stacked panes in the active terminal |
 | Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
 | Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
 | Ctrl+Alt+S | Open terminal settings |
@@ -137,6 +138,9 @@ Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+F,
 then Left/Right for a side-by-side split or Up/Down for a stacked split.
 Enter or Escape returns to the agent. Use **Switch split**,
 Ctrl+Alt+Shift+O, or O in Session Stream to change the split direction.
+Use Ctrl+Shift+Left/Right to focus side-by-side panes, or Ctrl+Alt+Up/Down
+to focus stacked panes. Ctrl+Shift+Up/Down switches terminals in sidebar
+order.
 
 Keybred restores the pane selection, split direction and size, and
 auxiliary focus on restart. Keybred starts a fresh shell in its saved
@@ -169,9 +173,19 @@ whole messages that intersect the selection, including speaker names.
 Both copy plain text with labels for images. Escape or Tab returns to
 the terminal.
 
+Click **Copy** on a code block, or select the block with Up or Down and
+press Enter. This copies only that block's code, including its indentation.
+
+Click a Markdown link to open it in your browser. From the keyboard,
+select the block, choose a link with Left or Right, and press Enter.
+
 Tool calls and subagent invocations appear as collapsed activity rows.
-Select one and press Enter, or click it, to see its details. Run tools
-shows readable results with the exit status and wall time when available.
+Select one and press Enter, or click it, to see its details. The collapsed
+command card shows the command, and a tool batch lists its tool names.
+Expanding a tool batch pairs each call's input and output where the log
+records their order. Output that can't be paired stays with the batch.
+Consecutive checks that wait for the same task share a card and total wait
+time. Expand it to see each check.
 In Codex, **Run command** collects output and the final exit status from
 later checks on the same command. Empty polls are hidden. The expanded
 entry shows input sent and failed checks, and keeps the original call's
@@ -426,6 +440,9 @@ bar indicates when the upstream is unconfigured or unavailable.
 When you switch to an open terminal with a cached Git sample, the bar
 shows that sample while it refreshes in the background. A terminal needs
 its first sample before the bar can show its Git status.
+Hover over the branch label to see its full name, or click it to copy
+the name. From the keyboard, open Quick Actions with Ctrl+Shift+A and
+choose **Copy full Git branch name**.
 
 The status bar shows separate counts for open Claude Code and Codex
 terminals next to their provider icons. Hidden agent terminals count
@@ -674,5 +691,5 @@ dependency tree when upgrading GPUI.
 
 The licence gate includes BSD, ISC, Zlib, CC0 and LLVM
 exception terms. MPL-2.0 exceptions are scoped to cbindgen, dwrote and
-option-ext. Distribution and third-party notices still need a packaging
-review; release CI currently publishes no binaries.
+option-ext. The public Linux and Windows ZIP archives include the
+application licence and generated third-party notices.

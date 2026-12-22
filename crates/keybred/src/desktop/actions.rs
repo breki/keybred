@@ -31,11 +31,12 @@ pub(super) enum Action {
     Transcript,
     ToggleStreamFollow,
     AuxiliaryShell,
-    FocusAuxiliary,
     ResizeAuxiliary,
     RotateAuxiliary,
     CopyMode,
     CopySelection,
+    CopyGitBranch,
+    CheckForUpdates,
     Paste,
     Quit,
 }
@@ -66,17 +67,20 @@ impl Action {
         Self::Transcript,
         Self::ToggleStreamFollow,
         Self::AuxiliaryShell,
-        Self::FocusAuxiliary,
         Self::ResizeAuxiliary,
         Self::RotateAuxiliary,
         Self::CopyMode,
         Self::CopySelection,
+        Self::CopyGitBranch,
+        Self::CheckForUpdates,
         Self::Paste,
         Self::Quit,
     ];
 
     fn details(self) -> (&'static str, &'static str) {
         match self {
+            Self::CopyGitBranch => ("Copy full Git branch name", ""),
+            Self::CheckForUpdates => ("Check for Updates", ""),
             Self::QuickActions => ("Quick Actions", "Ctrl+Shift+A"),
             Self::NewTerminal => ("New terminal tab", "Ctrl+O"),
             Self::NewAgentSession => {
@@ -128,10 +132,6 @@ impl Action {
             Self::AuxiliaryShell => {
                 ("Show or hide session shell", "Ctrl+Alt+1")
             }
-            Self::FocusAuxiliary => (
-                "Switch focus between agent and auxiliary pane",
-                "Ctrl+Shift+J",
-            ),
             Self::ResizeAuxiliary => {
                 ("Resize auxiliary split", "Ctrl+Alt+Shift+F")
             }
@@ -190,7 +190,8 @@ impl Action {
         let binding = self.shortcut();
         let key = binding.rsplit('+').next().unwrap_or(binding);
         let mods = &stroke.modifiers;
-        mods.control
+        !binding.is_empty()
+            && mods.control
             && !mods.platform
             && !mods.function
             && mods.alt == binding.contains("+Alt+")
@@ -210,6 +211,9 @@ mod tests {
             .chain(Action::SEARCHABLE.iter().copied())
             .collect::<Vec<_>>();
         for action in &actions {
+            if action.shortcut().is_empty() {
+                continue;
+            }
             let key = action.keystroke();
             assert!(action.matches(&key), "{}", action.shortcut());
             assert_eq!(
@@ -245,11 +249,15 @@ mod tests {
             (Action::AuxiliaryShell, "ctrl-alt-1"),
             (Action::Transcript, "ctrl-alt-2"),
             (Action::ToggleStreamFollow, "ctrl-shift-f"),
-            (Action::FocusAuxiliary, "ctrl-shift-j"),
         ] {
             assert!(action.matches(&Keystroke::parse(binding).unwrap()));
         }
-        for old_binding in ["ctrl-alt-v", "ctrl-alt-shift-v", "ctrl-alt-f"] {
+        for old_binding in [
+            "ctrl-alt-v",
+            "ctrl-alt-shift-v",
+            "ctrl-alt-f",
+            "ctrl-shift-j",
+        ] {
             let key = Keystroke::parse(old_binding).unwrap();
             assert!(
                 !Action::SEARCHABLE.iter().any(|action| action.matches(&key))

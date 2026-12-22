@@ -20,6 +20,7 @@ mod recent;
 mod session_picker;
 mod sidebar;
 mod status_bar;
+mod updates;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -189,6 +190,7 @@ pub(super) struct TerminalWindow {
     session_scan_running: bool,
     session_titles: BTreeMap<usize, String>,
     status_bar: Option<StatusBar>,
+    updates: Option<updates::Updates>,
 }
 
 impl TerminalWindow {
@@ -218,7 +220,7 @@ impl TerminalWindow {
             label,
             preferences_path,
             interface,
-            ..
+            app_id,
         } = profile;
         cx.set_global(super::UiColors::resolve(
             interface.theme,
@@ -303,7 +305,9 @@ impl TerminalWindow {
             session_scan_running: false,
             session_titles: BTreeMap::new(),
             status_bar: observer.is_none().then(|| StatusBar::new(cx)),
+            updates: updates::Updates::for_profile(app_id, observer.is_some()),
         };
+        view.check_updates_at_launch(cx);
         view.restore_auxiliary(initial.auxiliary, window, cx);
         if view.shell_directory.is_some() {
             Self::discover_sidebar_bombyx(cx);
@@ -709,6 +713,10 @@ impl TerminalWindow {
             || modifiers.platform
             || modifiers.function
         {
+            return;
+        }
+        if self.focus_auxiliary_in_direction(stroke, window, cx) {
+            cx.stop_propagation();
             return;
         }
         if modifiers.control

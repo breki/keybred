@@ -8,8 +8,9 @@ use std::{
 use crate::agent_status::{AgentStatus, AgentStatusReader, Limit};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Div, EntityId, InteractiveElement, ParentElement,
-    Pixels, StatefulInteractiveElement, Styled, Task, div, px, rgb,
+    AppContext, ClipboardItem, Context, CursorStyle, Div, EntityId,
+    InteractiveElement, ParentElement, Pixels, StatefulInteractiveElement,
+    Styled, Task, div, px, rgb,
 };
 
 use crate::desktop::status_data::{
@@ -21,6 +22,23 @@ use super::super::{Tooltip, UiColors};
 use super::{TerminalWindow, with_provider_icon};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+
+impl TerminalWindow {
+    pub(super) fn git_branch(&self) -> Option<&str> {
+        let id = self.tabs.active_id()?;
+        if self.tab(id)?.location.bombyx.is_some() {
+            return None;
+        }
+        let git = self
+            .status_bar
+            .as_ref()?
+            .cache
+            .tab(Some(id))?
+            .git
+            .as_ref()?;
+        Some(&git.branch)
+    }
+}
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct AgentCounts {
@@ -335,11 +353,19 @@ fn git_details(git: &GitStatus, colors: UiColors) -> Div {
         (files.deleted, "del", colors.error),
     ];
     let clean = counts.iter().all(|(count, _, _)| *count == 0);
-    let branch = div()
-        .min_w_0()
-        .max_w(px(180.))
-        .truncate()
-        .child(format!("Git {}", git.branch));
+    let tooltip = format!("{} · Click to copy", git.branch);
+    let name = git.branch.clone();
+    let branch = div().min_w_0().max_w(px(180.)).child(
+        div()
+            .id("status-git-branch")
+            .truncate()
+            .cursor(CursorStyle::PointingHand)
+            .child(format!("Git {}", git.branch))
+            .tooltip(move |_, cx| cx.new(|_| Tooltip(tooltip.clone())).into())
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
+            }),
+    );
     let counts = counts.into_iter().filter(|(count, _, _)| *count > 0).map(
         |(count, suffix, color)| status_text(format!("{count}{suffix}"), color),
     );

@@ -137,8 +137,10 @@ Committing and releasing are separate:
   `.github/release-signers`, the tag is signed (`git tag -s`)
   and checked with `cargo xtask verify-release-tag`.
 
-Release tags record validated source. No deployment command or binary
-publishing workflow is configured yet.
+Release tags record validated source. Release CI publishes Linux and
+Windows archives after it confirms the tagged commit is on main, GitHub
+verifies its signature, and the release gates and package checks pass.
+Sign every commit in a release batch, including the version bump.
 
 ### Review policy
 
@@ -205,8 +207,8 @@ releases").
 - Primary package `keybred` and manifest `crates/keybred/Cargo.toml`.
 - Cross-target lint covers `x86_64-pc-windows-msvc`,
   `x86_64-unknown-linux-gnu`, and `aarch64-apple-darwin`.
-- Release tags record validated source. The operator pushes the commit
-  and tag when ready. Keybred has no release deployment step.
+- The operator pushes the signed release commit and annotated tag when
+  ready. The tag starts the public binary release workflow.
 
 ## Skills
 

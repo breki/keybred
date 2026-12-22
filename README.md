@@ -3,6 +3,25 @@
 A planned keyboard-first Rust desktop terminal for ordinary shells and
 Claude Code/Codex CLI sessions.
 
+## Install
+
+Download a Linux or Windows x86-64 ZIP from
+[GitHub Releases](https://github.com/breki/keybred/releases), extract it
+to a writable folder, and run Keybred from that folder. On Linux, run
+`chmod +x keybred` in the extracted folder if your ZIP tool omits the
+executable bit.
+
+Keep the extracted files together in a folder dedicated to Keybred.
+The updater replaces the executable and release licence notices there.
+
+Builds from GitHub release ZIPs check for updates at launch, at most once a
+day. Use **Check for Updates** in Quick Actions (Ctrl+Shift+A) for a
+manual check. The update dialog shows the release notes since the
+installed version. Installation starts only after approval and applies
+when you choose to restart. For a separate development installation,
+see the [Keybred Daily setup](docs/desktop.md#daily-use-on-linux) and its
+manual update script.
+
 ## Start here
 
 - [Product brief](docs/product-brief.md): requirements and milestone scope.
@@ -63,11 +82,11 @@ Node package installation step.
 - `xtask`: project commands backed by published rustbase-xtask.
 
 The inherited web app, server deployment and copied shared-library sources
-have been removed. No updater dependency is needed yet. See the
+have been removed. See the
 [tooling guide](docs/xtask-library.md) for shared-library configuration.
 Linux and Windows are required desktop targets. CI also retains macOS
 checks for the platform-neutral scaffold; this does not establish desktop
-support there. Release CI checks tags; binary distribution is pending.
+support there. Release CI builds Linux and Windows archives.
 
 The current terminal starts Bash on Linux and PowerShell on Windows.
 Scroll history with Shift+PageUp/PageDown, return to live output with

@@ -17,7 +17,8 @@ moving their hands far from the home row.
 | Toggle the agent session shell | Ctrl+Alt+1 | ActivateTerminalToolWindow |
 | Toggle Session Stream | Ctrl+Alt+2 | |
 | Pause or resume Session Stream | Ctrl+Shift+F | |
-| Switch focus between the agent and its visible auxiliary pane | Ctrl+Shift+J | |
+| Move focus between side-by-side panes in the active terminal | Ctrl+Shift+Left/Right | |
+| Move focus between stacked panes in the active terminal | Ctrl+Alt+Up/Down | |
 | Open the new-tab project picker | Ctrl+O | OpenFile |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Restart the active agent | Ctrl+Alt+Shift+E | |

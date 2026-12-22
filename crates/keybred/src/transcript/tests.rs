@@ -173,13 +173,16 @@ fn animated_webp_attachments_keep_only_the_first_frame() {
         "KAAAAAAAAAAAAAEAAAEAAGQAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1G",
         "KAAAAAAAAAAAAAEAAAEAAGQAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/AQA="
     );
-    let (asset, pixels) = load_image(target, Path::new("."), 4, 1024).unwrap();
-    assert_eq!(pixels, 4);
+    let image = load_image(target, Path::new("."), 4, 1024).unwrap();
+    assert_eq!(image.pixels, 4);
+    assert_eq!((image.width, image.height), (2, 2));
     assert_eq!(
-        image::guess_format(asset.bytes()).unwrap(),
+        image::guess_format(image.asset.bytes()).unwrap(),
         image::ImageFormat::Png
     );
-    let frame = image::load_from_memory(asset.bytes()).unwrap().to_rgb8();
+    let frame = image::load_from_memory(image.asset.bytes())
+        .unwrap()
+        .to_rgb8();
     assert_eq!(frame.get_pixel(0, 0).0, [255, 0, 0]);
 }
 
@@ -478,7 +481,17 @@ fn markdown_handles_lists_tables_and_inline_code() {
     assert_eq!(blocks[1].text, "2. Old new");
     assert!(blocks[1].highlights[0].1.strike);
     assert!(blocks[1].highlights[1].1.link);
+    assert_eq!(blocks[1].links, [(7..10, "https://example.test".into())]);
     assert_eq!(blocks[3].text, "one  │  two");
+}
+
+#[test]
+fn markdown_links_preserve_styled_text_and_reject_non_web_urls() {
+    let blocks = markdown::parse(
+        "[**Issue** #13](https://example.test/13) [Local](file:///tmp/x)",
+    );
+    assert_eq!(blocks[0].links, [(0..9, "https://example.test/13".into())]);
+    assert_eq!(blocks[0].text, "Issue #13 Local");
 }
 
 #[test]

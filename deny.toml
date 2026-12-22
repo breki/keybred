@@ -65,6 +65,12 @@ allow = ["MPL-2.0"]
 name = "option-ext"
 allow = ["MPL-2.0"]
 
+# The HTTPS client's certificate data is redistributed with its licence
+# text in THIRD-PARTY-LICENSES. Keybred uses the OS trust store.
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 # Two copies of one crate is not an error here -- a transitive tree
 # this size routinely has them, and forbidding it would fail for

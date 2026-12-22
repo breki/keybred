@@ -12,11 +12,8 @@ and this project adheres to
 
 ### Added
 
-- `release.yml` can be started by hand (Actions, Release, Run workflow) on any
-  branch, so its coverage, duplication and audit gates run before a tag, and
-  again after the coverage gate's intermittent failure (#81). In this template,
-  which has no publish job, a manual run only checks; a project that adds one
-  must limit it to tag pushes.
+- Run the Release workflow manually to validate and build candidate archives.
+  An annotated tag on a verified signed commit on main can publish a release.
 - Codex integration shares the Claude workflows through AGENTS.md, project
   skill adapters, three reviewer roles, and a Stop validation hook with
   Codex-compatible JSON. Setup and hook trust are documented in
@@ -89,6 +86,12 @@ and this project adheres to
   Projects sidebar order.
 - Show a standalone warning in Codex terminals and offer a Reconnect action that
   resumes the saved conversation on the shared server.
+- Publish Linux and Windows x86-64 ZIPs on GitHub. Production builds offer
+  verified updates and show release notes since the installed version. Keybred
+  Daily keeps its separate manual update script.
+- Open Session Stream links by click or keyboard, copy individual code blocks,
+  and reveal or copy the full Git branch name from the status bar or Quick
+  Actions.
 
 ### Changed
 
@@ -135,8 +138,9 @@ and this project adheres to
   user, agent, and activity backgrounds.
 - Use a smaller font for live transcript timestamps that scales with the
   interface font.
-- Use Ctrl+Shift+J to switch focus between an agent and its visible auxiliary
-  pane.
+- Focus side-by-side session panes with Ctrl+Shift+Left/Right and stacked
+  panes with Ctrl+Alt+Up/Down. Ctrl+Shift+Up/Down switches terminals in
+  sidebar order.
 - Distinguish transcript activity types and selected balloons with color, put
   wall time in the footer, and show formatted activity details without raw JSON
   controls.
@@ -156,6 +160,9 @@ and this project adheres to
 - Upgrade to GPUI 0.3.0 and require Rust 1.100 or newer to build Keybred.
 - Fold Codex terminal checks into the original Run command entry in Session
   Stream and update it with output, input activity, and exit status.
+- Use compact command and tool cards in Session Stream. Show tool names before
+  expanding, pair recorded inputs and results when possible, and group repeated
+  checks for the same task.
 
 ### Fixed
 
@@ -183,6 +190,8 @@ and this project adheres to
   use the platform font for Auto interface typography.
 - Exit terminal copy mode after Ctrl+Shift+C copies the selection. Limit
   animated WebP attachments in Session Stream to their first frame.
+- Keep tall inline images inside their Session Stream balloons so later cards
+  remain readable.
 
 ### Removed
 

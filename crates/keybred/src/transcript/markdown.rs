@@ -21,6 +21,21 @@ struct Document {
     quotes: usize,
     image: Option<(String, String)>,
     item_prefix: Option<String>,
+    link: Option<String>,
+    link_range: Option<usize>,
+}
+
+fn web_url(url: &str) -> bool {
+    let Some((scheme, site)) = url.split_once("://") else {
+        return false;
+    };
+    (scheme.eq_ignore_ascii_case("https")
+        || scheme.eq_ignore_ascii_case("http"))
+        && !site.starts_with(['/', '?', '#'])
+        && !site.is_empty()
+        && !site.contains(|c: char| {
+            c.is_whitespace() || c.is_control() || c == '\\'
+        })
 }
 
 impl Document {
@@ -62,7 +77,10 @@ impl Document {
             Tag::Strong => self.inline.bold = true,
             Tag::Emphasis => self.inline.italic = true,
             Tag::Strikethrough => self.inline.strike = true,
-            Tag::Link { .. } => self.inline.link = true,
+            Tag::Link { dest_url, .. } => {
+                self.link = web_url(&dest_url).then(|| dest_url.into_string());
+                self.inline.link = self.link.is_some();
+            }
             Tag::List(start) => self.lists.push(start),
             Tag::Item => {
                 let marker = match self.lists.last_mut() {
@@ -103,7 +121,11 @@ impl Document {
             TagEnd::Strong => self.inline.bold = false,
             TagEnd::Emphasis => self.inline.italic = false,
             TagEnd::Strikethrough => self.inline.strike = false,
-            TagEnd::Link => self.inline.link = false,
+            TagEnd::Link => {
+                self.inline.link = false;
+                self.link = None;
+                self.link_range = None;
+            }
             TagEnd::List(_) => {
                 self.lists.pop();
             }
@@ -126,15 +148,22 @@ impl Document {
         }
         let start = self.block.text.len();
         self.block.text.push_str(text);
+        let end = self.block.text.len();
+        if let Some(url) = self.link.as_ref().filter(|_| start < end) {
+            let index = *self.link_range.get_or_insert_with(|| {
+                self.block.links.push((start..end, url.clone()));
+                self.block.links.len() - 1
+            });
+            self.block.links[index].0.end = end;
+        }
         if inline != Inline::default() && !text.is_empty() {
-            self.block
-                .highlights
-                .push((start..self.block.text.len(), inline));
+            self.block.highlights.push((start..end, inline));
         }
     }
 
     fn flush(&mut self) {
         let mut block = std::mem::take(&mut self.block);
+        self.link_range = None;
         if !block.text.trim().is_empty() {
             if self.quotes > 0 && block.kind == BlockKind::Paragraph {
                 block.kind = BlockKind::Quote;

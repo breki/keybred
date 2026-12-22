@@ -1,6 +1,7 @@
 //! Read-only, keyboard-navigable transcript for a single agent terminal.
 
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,18 +11,19 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, ClipboardItem, Context, CursorStyle, Div, Entity,
     FocusHandle, Font, FontStyle, FontWeight, HighlightStyle,
-    InteractiveElement, IntoElement, KeyDownEvent, ListAlignment, ListOffset,
-    ListState, MouseButton, ParentElement, Render, StatefulInteractiveElement,
-    StrikethroughStyle, Styled, StyledText, WeakEntity, Window, div, img, list,
-    px, relative, rgb,
+    InteractiveElement, InteractiveText, IntoElement, KeyDownEvent,
+    ListAlignment, ListOffset, ListState, MouseButton, ParentElement, Render,
+    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText,
+    UnderlineStyle, WeakEntity, Window, div, img, list, px, relative, rgb,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use crate::session::TabProgram;
 use crate::transcript::{
-    Block, BlockKind, ClaudeCall, Inline, MAX_TRANSCRIPT_IMAGE_BYTES,
-    MAX_TRANSCRIPT_IMAGE_PIXELS, Role, Status, TerminalFollowup, ToolEvent,
-    ToolKind, ToolResult, TranscriptReader, Update,
+    Batch, BatchCall, BatchResult, Block, BlockKind, ClaudeCall, Inline,
+    MAX_TRANSCRIPT_IMAGE_BYTES, MAX_TRANSCRIPT_IMAGE_PIXELS, Role, Status,
+    TerminalFollowup, ToolEvent, ToolKind, ToolResult, TranscriptReader,
+    Update,
 };
 
 use super::{Tab, TerminalWindow, panes, settings};
@@ -362,6 +364,123 @@ struct Activity {
     expanded: bool,
     terminal_input_sent: bool,
     terminal_check_failed: bool,
+    batch: Batch,
+    wait: Option<WaitSeries>,
+}
+
+struct WaitSeries {
+    target: String,
+    earlier: Vec<ToolResult>,
+}
+
+impl WaitSeries {
+    fn append(
+        &mut self,
+        target: &str,
+        latest: &mut Option<ToolResult>,
+    ) -> bool {
+        if self.target != target
+            || latest
+                .as_ref()
+                .is_none_or(|result| !result.images.is_empty())
+        {
+            return false;
+        }
+        self.earlier.extend(latest.take());
+        true
+    }
+}
+
+#[test]
+fn wait_series_retains_checks_and_adds_measured_time_for_the_same_task() {
+    let mut latest = Some(ToolResult {
+        wall_time: Some(21.),
+        output: "A progress message".into(),
+        ..ToolResult::default()
+    });
+    let mut wait = WaitSeries {
+        target: "cell-one".into(),
+        earlier: Vec::new(),
+    };
+    assert!(!wait.append("cell-two", &mut latest));
+    assert!(wait.append("cell-one", &mut latest));
+    assert!(!wait.append("cell-one", &mut latest));
+    assert_eq!(wait.earlier[0].output, "A progress message");
+    let activity = Activity {
+        wait: Some(wait),
+        result: Some(ToolResult {
+            wall_time: Some(2.),
+            status: Some("Succeeded".into()),
+            ..ToolResult::default()
+        }),
+        ..Activity::default()
+    };
+    assert_eq!(activity.wall_time().as_deref(), Some("23.0 s"));
+    assert_eq!(activity.status(), "Succeeded");
+}
+
+fn batch_status(results: &[BatchResult]) -> String {
+    let mut labels = Vec::new();
+    let failed = results
+        .iter()
+        .filter(|entry| entry.exit.is_some_and(|exit| exit != 0))
+        .count();
+    let succeeded =
+        results.iter().filter(|entry| entry.exit == Some(0)).count();
+    let pending = results.len() - failed - succeeded;
+    if failed > 0 {
+        labels.push(format!("{failed} failed"));
+    }
+    if succeeded > 0 {
+        labels.push(format!("{succeeded} succeeded"));
+    }
+    if pending > 0 {
+        labels.push(format!("{pending} without exit status"));
+    }
+    labels.join(" · ")
+}
+
+fn batch_call_details(
+    call: &BatchCall,
+    result: Option<&BatchResult>,
+    strip: impl Fn(String) -> Div,
+    muted: gpui::Rgba,
+    monospace: &Font,
+) -> Div {
+    let status = result
+        .and_then(|result| result.exit)
+        .map(|exit| format!("Exit {exit}"));
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .py_1()
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .gap_2()
+                .child(div().min_w_0().truncate().child(call.name.clone()))
+                .children(
+                    status.map(|status| div().text_color(muted).child(status)),
+                ),
+        )
+        .children(call.summary.as_ref().map(|summary| strip(summary.clone())))
+        .children(result.filter(|result| !result.output.is_empty()).map(
+            |result| div().font(monospace.clone()).child(result.output.clone()),
+        ))
+}
+
+fn wait_check_label(result: &ToolResult) -> String {
+    let status = result.status.as_deref().unwrap_or(if result.failed {
+        "Failed"
+    } else {
+        "Completed"
+    });
+    result.wall_time.map_or_else(
+        || status.to_owned(),
+        |seconds| format!("{status} · {seconds:.1} s"),
+    )
 }
 
 fn edit_title(file: &str, project_root: &Path) -> String {
@@ -418,10 +537,23 @@ impl Activity {
     }
 
     fn wall_time(&self) -> Option<String> {
-        self.result
-            .as_ref()?
-            .wall_time
-            .map(|seconds| format!("Wall time: {seconds} s"))
+        let earlier = self.wait.iter().flat_map(|series| &series.earlier);
+        let mut times = earlier
+            .chain(self.result.iter())
+            .filter_map(|result| result.wall_time);
+        let seconds = times.next()? + times.sum::<f64>();
+        if matches!(self.kind, ToolKind::Command | ToolKind::Batch)
+            || self.wait.is_some()
+        {
+            Some(format!("{seconds:.1} s"))
+        } else {
+            Some(format!("Wall time: {seconds} s"))
+        }
+    }
+
+    fn paired_batch_results(&self) -> Option<&[BatchResult]> {
+        let results = &self.result.as_ref()?.batch;
+        self.batch.matches(results).then_some(results)
     }
 
     fn details(&self) -> impl Iterator<Item = (&'static str, &str)> {
@@ -435,7 +567,9 @@ impl Activity {
             ),
             _ => None,
         };
-        let output = result.map_or("", |result| &result.output);
+        let output = result
+            .filter(|_| self.paired_batch_results().is_none())
+            .map_or("", |result| &result.output);
         [
             ("Command", self.command.as_deref().unwrap_or("")),
             (
@@ -473,7 +607,61 @@ impl Activity {
             ),
         ]
         .into_iter()
-        .filter(|(_, text)| self.expanded && !text.is_empty())
+        .filter(|(label, text)| {
+            !text.is_empty()
+                && (self.expanded
+                    || (self.wait.is_some() && *label == "Output"))
+        })
+    }
+
+    fn append_clipboard(&self, copied: &mut String) {
+        copied.push_str(&self.title);
+        copied.push_str(" · ");
+        copied.push_str(self.status());
+        if let Some(time) = self.wall_time() {
+            copied.push('\n');
+            copied.push_str(&time);
+        }
+        if !self.expanded
+            && let Some(command) = &self.command
+        {
+            copied.push('\n');
+            copied.push_str(command.lines().next().unwrap_or(command));
+        }
+        let results = self.paired_batch_results();
+        if self.expanded {
+            for (index, call) in self.batch.calls.iter().enumerate() {
+                let result = results.and_then(|results| results.get(index));
+                let _ = write!(copied, "\n{}", call.name);
+                if let Some(exit) = result.and_then(|result| result.exit) {
+                    let _ = write!(copied, " · Exit {exit}");
+                }
+                if let Some(summary) = &call.summary {
+                    let _ = write!(copied, "\n{summary}");
+                }
+                if let Some(result) =
+                    result.filter(|result| !result.output.is_empty())
+                {
+                    let _ = write!(copied, "\n{}", result.output);
+                }
+            }
+        }
+        for result in self.visible_wait_checks() {
+            let _ = write!(copied, "\n{}", wait_check_label(result));
+            if !result.output.is_empty() {
+                let _ = write!(copied, "\n{}", result.output);
+            }
+        }
+        for (label, text) in self.details() {
+            copied.push('\n');
+            copied.push_str(label);
+            copied.push('\n');
+            copied.push_str(text);
+        }
+        for image in self.images() {
+            copied.push('\n');
+            copied.push_str(&image.text);
+        }
     }
 
     fn render(
@@ -483,6 +671,10 @@ impl Activity {
         monospace: &Font,
         images: Option<&ImageLinks>,
     ) -> Div {
+        if matches!(self.kind, ToolKind::Command | ToolKind::Batch) {
+            return self
+                .render_execution(colors, background, monospace, images);
+        }
         let marker = if self.expanded { "▾" } else { "▸" };
         let muted = crate::terminal::readable_text(colors.muted, background);
         div()
@@ -529,6 +721,7 @@ impl Activity {
                     )
                 }))
             })
+            .children(self.wait_checks(monospace))
             .children(self.details().map(|(label, text)| {
                 div()
                     .min_w_0()
@@ -537,12 +730,161 @@ impl Activity {
             }))
             .children(self.images().iter().enumerate().map(|(index, image)| {
                 render_block(
-                    image, colors, background, monospace, images, index,
+                    image,
+                    colors,
+                    background,
+                    monospace,
+                    images,
+                    index,
+                    BlockControls::default(),
                 )
             }))
             .children(
                 self.output_placeholder()
                     .map(|message| div().text_color(rgb(muted)).child(message)),
+            )
+    }
+
+    fn visible_wait_checks(&self) -> impl Iterator<Item = &ToolResult> {
+        self.wait
+            .iter()
+            .flat_map(|wait| &wait.earlier)
+            .filter(|result| {
+                self.expanded || result.failed || !result.output.is_empty()
+            })
+    }
+
+    fn wait_checks(&self, monospace: &Font) -> impl Iterator<Item = Div> {
+        self.visible_wait_checks().map(|result| {
+            div().child(wait_check_label(result)).children(
+                (!result.output.is_empty()).then(|| {
+                    div().font(monospace.clone()).child(result.output.clone())
+                }),
+            )
+        })
+    }
+
+    fn render_execution(
+        &self,
+        colors: UiColors,
+        background: u32,
+        monospace: &Font,
+        images: Option<&ImageLinks>,
+    ) -> Div {
+        let paired = self.paired_batch_results();
+        let caption = self.command.clone().unwrap_or_else(|| {
+            if self.batch.calls.is_empty() {
+                self.title.clone()
+            } else {
+                self.batch
+                    .calls
+                    .iter()
+                    .map(|call| call.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            }
+        });
+        let muted =
+            rgb(crate::terminal::readable_text(colors.muted, background));
+        let strip = |text: String| {
+            div()
+                .min_w_0()
+                .rounded_sm()
+                .px_2()
+                .bg(rgb(colors.background))
+                .text_color(rgb(colors.foreground))
+                .font(monospace.clone())
+                .child(text)
+        };
+        let per_call =
+            self.batch.calls.iter().enumerate().map(|(index, call)| {
+                let result = paired.and_then(|results| results.get(index));
+                batch_call_details(call, result, strip, muted, monospace)
+            });
+        div()
+            .flex()
+            .gap_2()
+            .child(self.execution_gutter(colors))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(
+                        strip(caption).when(!self.expanded, Styled::truncate),
+                    )
+                    .children(per_call.filter(|_| self.expanded))
+                    .children(
+                        self.expanded
+                            .then(|| self.title.strip_prefix("Run command · "))
+                            .flatten()
+                            .map(|description| {
+                                div()
+                                    .text_color(muted)
+                                    .child(description.to_owned())
+                            }),
+                    )
+                    .children(
+                        self.details()
+                            .filter(|(label, _)| *label != "Command")
+                            .map(|(label, text)| {
+                                div()
+                                    .child(div().text_color(muted).child(label))
+                                    .child(
+                                        div()
+                                            .font(monospace.clone())
+                                            .child(text.to_owned()),
+                                    )
+                            }),
+                    )
+                    .children(self.images().iter().enumerate().map(
+                        |(index, image)| {
+                            render_block(
+                                image,
+                                colors,
+                                background,
+                                monospace,
+                                images,
+                                index,
+                                BlockControls::default(),
+                            )
+                        },
+                    )),
+            )
+    }
+
+    fn execution_gutter(&self, colors: UiColors) -> Div {
+        let result = self.result.as_ref();
+        let (mark, color) = if result.is_some_and(|result| result.failed) {
+            ("!", colors.error)
+        } else if result.is_none_or(ToolResult::is_running) {
+            ("·", colors.attention)
+        } else {
+            ("✓", colors.success)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .rounded_sm()
+            .px_1()
+            .bg(rgb(colors.panel))
+            .text_color(rgb(crate::terminal::readable_text(
+                colors.foreground,
+                colors.panel,
+            )))
+            .child(if self.expanded { "▾" } else { "▸" })
+            .child(
+                div()
+                    .text_color(rgb(crate::terminal::readable_text(
+                        color,
+                        colors.panel,
+                    )))
+                    .child(mark),
             )
     }
 
@@ -725,6 +1067,7 @@ struct TranscriptPanel {
     calls: HashMap<String, usize>,
     last_message_key: Option<String>,
     selection: Option<Selection>,
+    selected_link: usize,
     // Index in rows for GPUI list item zero. Selection and calls use rows
     // indices. Set after the first read catches up with the log.
     history_start: Option<usize>,
@@ -816,6 +1159,7 @@ impl TranscriptPanel {
             calls: HashMap::new(),
             last_message_key: None,
             selection: None,
+            selected_link: 0,
             history_start: None,
             following: true,
             status: Status::default(),
@@ -939,6 +1283,8 @@ impl TranscriptPanel {
                 input,
                 command,
                 claude,
+                batch,
+                wait_target,
                 ..
             } => {
                 let input = if kind == ToolKind::Other
@@ -962,6 +1308,11 @@ impl TranscriptPanel {
                         input,
                         command,
                         claude,
+                        batch,
+                        wait: wait_target.map(|target| WaitSeries {
+                            target,
+                            earlier: Vec::new(),
+                        }),
                         ..Activity::default()
                     },
                 )
@@ -992,6 +1343,16 @@ impl TranscriptPanel {
             }
         };
         if self.calls.contains_key(&id) {
+            return false;
+        }
+        if let Some(wait) = &activity.wait
+            && let Some(index) = self.rows.len().checked_sub(1)
+            && let Some(previous) = &mut self.rows[index].activity
+            && let Some(series) = &mut previous.wait
+            && series.append(&wait.target, &mut previous.result)
+        {
+            self.calls.insert(id, index);
+            self.remeasure_row(index);
             return false;
         }
         self.calls.insert(id, self.rows.len());
@@ -1195,6 +1556,7 @@ impl TranscriptPanel {
             anchor,
             cursor: index,
         });
+        self.selected_link = 0;
         if self.list.bounds_for_item(visible).is_some() {
             self.list.scroll_to_reveal_item(visible);
         } else {
@@ -1209,6 +1571,19 @@ impl TranscriptPanel {
         if let Some(text) = self.selected_text(whole_messages) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
+    }
+
+    fn copy_code_block(&self, index: usize, cx: &App) -> bool {
+        let Some(row) = self.rows.get(index) else {
+            return false;
+        };
+        if row.block.kind != BlockKind::Code {
+            return false;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            row.block.text.clone(),
+        ));
+        true
     }
 
     fn selected_text(&self, whole_messages: bool) -> Option<String> {
@@ -1230,29 +1605,7 @@ impl TranscriptPanel {
                 copied.push('\n');
             }
             if let Some(activity) = &row.activity {
-                copied.push_str(&activity.title);
-                copied.push_str(" · ");
-                copied.push_str(activity.status());
-                if let Some(time) = activity.wall_time() {
-                    copied.push('\n');
-                    copied.push_str(&time);
-                }
-                if !activity.expanded
-                    && let Some(command) = &activity.command
-                {
-                    copied.push('\n');
-                    copied.push_str(command.lines().next().unwrap_or(command));
-                }
-                for (label, text) in activity.details() {
-                    copied.push('\n');
-                    copied.push_str(label);
-                    copied.push('\n');
-                    copied.push_str(text);
-                }
-                for image in activity.images() {
-                    copied.push('\n');
-                    copied.push_str(&image.text);
-                }
+                activity.append_clipboard(&mut copied);
             } else {
                 copied.push_str(&row.block.text);
             }
@@ -1282,6 +1635,7 @@ impl TranscriptPanel {
                     ("m", true) => self.copy(true, cx),
                     ("a", false) if self.list.item_count() > 0 => {
                         self.following = false;
+                        self.selected_link = 0;
                         self.selection = Some(Selection {
                             anchor: 0,
                             cursor: self.rows.len() - 1,
@@ -1320,9 +1674,29 @@ impl TranscriptPanel {
                 }
             }
             "pageup" if shift => self.load_older(),
+            "left" | "right"
+                if !shift && let Some(selection) = self.selection =>
+            {
+                let count = self.rows[selection.cursor].block.links.len();
+                if count > 0 {
+                    self.selected_link = if key == "right" {
+                        (self.selected_link + 1) % count
+                    } else {
+                        (self.selected_link + count - 1) % count
+                    };
+                }
+            }
             "enter" if !held && !shift => {
                 if let Some(selection) = self.selection {
-                    self.toggle_activity(selection.cursor);
+                    if let Some((_, url)) = self.rows[selection.cursor]
+                        .block
+                        .links
+                        .get(self.selected_link)
+                    {
+                        cx.open_url(url);
+                    } else if !self.copy_code_block(selection.cursor, cx) {
+                        self.toggle_activity(selection.cursor);
+                    }
                 }
             }
             "o" if !held => {
@@ -1399,20 +1773,8 @@ impl TranscriptPanel {
             colors,
         );
         let generation = self.generation;
-        let timestamp_color =
-            crate::terminal::readable_text(colors.muted, background);
-        let timestamp = self.clock.as_ref().and_then(|clock| {
-            balloon_timestamp(
-                &self.rows,
-                index,
-                self.history_start.unwrap_or_default(),
-            )
-            .map(|time| clock.label(time))
-        });
-        let footer = activity_footer(
-            row.activity.as_deref().and_then(Activity::wall_time),
-            timestamp,
-        );
+        let footer = self.row_footer(index, window, colors, background);
+        let copy = self.code_copy_button(index, panel.clone(), cx);
         div()
             .id(("transcript-row", index))
             .on_click(move |event, _, cx| {
@@ -1464,20 +1826,109 @@ impl TranscriptPanel {
                             monospace,
                             images.as_ref(),
                             0,
+                            BlockControls {
+                                copy,
+                                selected_link: (self.selection.is_some_and(
+                                    |selection| selection.cursor == index,
+                                ) && self
+                                    .focus
+                                    .is_focused(window))
+                                .then_some(self.selected_link),
+                            },
                         ),
                     })
-                    .children(footer.map(|label| {
-                        let message_size = window
-                            .text_style()
-                            .font_size
-                            .to_pixels(window.rem_size());
-                        div()
-                            .text_size(message_size * 0.85)
-                            .text_right()
-                            .text_color(rgb(timestamp_color))
-                            .child(label)
-                    })),
+                    .children(footer),
             )
+    }
+
+    fn row_footer(
+        &self,
+        index: usize,
+        window: &Window,
+        colors: UiColors,
+        background: u32,
+    ) -> Option<Div> {
+        let row = &self.rows[index];
+        let timestamp_color =
+            crate::terminal::readable_text(colors.muted, background);
+        let timestamp = self.clock.as_ref().and_then(|clock| {
+            balloon_timestamp(
+                &self.rows,
+                index,
+                self.history_start.unwrap_or_default(),
+            )
+            .map(|time| clock.label(time))
+        });
+        let footer = activity_footer(
+            row.activity.as_deref().and_then(Activity::wall_time),
+            timestamp,
+        );
+        let status = row.activity.as_ref().and_then(|activity| match activity
+            .kind
+        {
+            ToolKind::Batch => Some(
+                activity
+                    .paired_batch_results()
+                    .map_or_else(|| activity.status().to_owned(), batch_status),
+            ),
+            ToolKind::Command
+                if activity.result.as_ref().is_none_or(|result| {
+                    result.failed || result.is_running()
+                }) =>
+            {
+                Some(activity.status().to_owned())
+            }
+            _ => None,
+        });
+        if footer.is_none() && status.is_none() {
+            return None;
+        }
+        let message_size =
+            window.text_style().font_size.to_pixels(window.rem_size());
+        Some(
+            div()
+                .flex()
+                .justify_between()
+                .gap_2()
+                .text_size(message_size * 0.85)
+                .text_color(rgb(timestamp_color))
+                .child(div().min_w_0().truncate().children(status))
+                .children(
+                    footer.map(|label| {
+                        div().flex_none().text_right().child(label)
+                    }),
+                ),
+        )
+    }
+
+    fn code_copy_button(
+        &self,
+        index: usize,
+        panel: WeakEntity<Self>,
+        cx: &App,
+    ) -> Option<gpui::Stateful<Div>> {
+        (self.rows[index].block.kind == BlockKind::Code).then(|| {
+            let colors = ui_colors(cx);
+            let generation = self.generation;
+            let button =
+                settings::button(cx, ("copy-stream-code", index), "Copy")
+                    .text_color(rgb(colors.foreground))
+                    .border_1()
+                    .border_color(rgb(colors.border))
+                    .on_click(move |_, _, cx| {
+                        if let Some(panel) = panel.upgrade()
+                            && panel.read(cx).generation == generation
+                        {
+                            panel.read(cx).copy_code_block(index, cx);
+                        }
+                        cx.stop_propagation();
+                    });
+            super::super::shortcut_tooltip(
+                button,
+                "Copy code",
+                "Enter when selected",
+            )
+        })
     }
 
     fn image_links(&self, row: &Row) -> Option<ImageLinks> {
@@ -1491,6 +1942,12 @@ impl TranscriptPanel {
     }
 }
 
+#[derive(Default)]
+struct BlockControls {
+    copy: Option<gpui::Stateful<Div>>,
+    selected_link: Option<usize>,
+}
+
 fn render_block(
     block: &Block,
     colors: UiColors,
@@ -1498,12 +1955,36 @@ fn render_block(
     monospace: &Font,
     images: Option<&ImageLinks>,
     slot: usize,
+    controls: BlockControls,
 ) -> Div {
+    let active_link = controls
+        .selected_link
+        .and_then(|index| block.links.get(index))
+        .map(|(range, _)| range);
     let text = StyledText::new(block.text.clone()).with_highlights(
         block.highlights.iter().map(|(range, style)| {
-            (range.clone(), highlight(*style, colors, background))
+            let mut styled = highlight(*style, colors, background);
+            if active_link.is_some_and(|link| link.contains(&range.start)) {
+                styled.underline = Some(UnderlineStyle {
+                    thickness: px(2.),
+                    ..UnderlineStyle::default()
+                });
+            }
+            (range.clone(), styled)
         }),
     );
+    let text = if block.links.is_empty() {
+        text.into_any_element()
+    } else {
+        let (ranges, urls): (Vec<_>, Vec<_>) =
+            block.links.iter().cloned().unzip();
+        InteractiveText::new(("stream-links", slot), text)
+            .on_click(ranges, move |index, _, cx| {
+                cx.open_url(&urls[index]);
+                cx.stop_propagation();
+            })
+            .into_any_element()
+    };
     let muted =
         || rgb(crate::terminal::readable_text(colors.muted, background));
     div()
@@ -1519,19 +2000,29 @@ fn render_block(
                 .text_color(muted())
         })
         .when(block.kind == BlockKind::Code, |div| {
-            div.rounded_sm()
-                .px_2()
-                .font(monospace.clone())
-                .bg(rgb(colors.background))
+            div.rounded_sm().px_2().bg(rgb(colors.background))
         })
+        .children(
+            controls
+                .copy
+                .map(|button| div().flex().justify_end().child(button)),
+        )
         .children(block.image.as_ref().zip(images).map(|(image, images)| {
             let images = images.clone();
             let asset = image.asset.clone();
-            img(asset.clone())
+            #[allow(clippy::cast_precision_loss)]
+            let (width, height) = (image.width as f32, image.height as f32);
+            div()
                 .id(("stream-image", slot))
+                .relative()
+                .w(px(width * (320. / height).min(1.)))
                 .max_w_full()
-                .max_h(px(320.))
+                .aspect_ratio(width / height)
+                .overflow_hidden()
                 .cursor(CursorStyle::PointingHand)
+                .child(
+                    img(asset.clone()).absolute().top_0().left_0().size_full(),
+                )
                 .on_click(move |_, window, cx| {
                     if let Some(index) = images
                         .images
@@ -1543,7 +2034,13 @@ fn render_block(
                     cx.stop_propagation();
                 })
         }))
-        .child(text)
+        .child(
+            div()
+                .when(block.kind == BlockKind::Code, |div| {
+                    div.font(monospace.clone())
+                })
+                .child(text),
+        )
         .when(
             block.kind == BlockKind::Image && block.image.is_none(),
             |div| div.text_color(muted()).child(" unavailable"),
@@ -1561,6 +2058,10 @@ fn highlight(
         color: style.link.then(|| {
             rgb(crate::terminal::readable_text(colors.accent, background))
                 .into()
+        }),
+        underline: style.link.then(|| UnderlineStyle {
+            thickness: px(1.),
+            ..UnderlineStyle::default()
         }),
         background_color: style.code.then(|| rgb(colors.background).into()),
         strikethrough: style.strike.then(|| StrikethroughStyle {
@@ -1580,6 +2081,10 @@ impl Render for TranscriptPanel {
         let colors = ui_colors(cx);
         let focused = self.focus.is_focused(window);
         let panel = cx.weak_entity();
+        let links_selected = self
+            .selection
+            .and_then(|selection| self.rows.get(selection.cursor))
+            .is_some_and(|row| !row.block.links.is_empty());
         let empty = match self.status {
             Status::WaitingForSession => "Waiting for the agent session",
             Status::WaitingForLog => "Waiting for the agent’s conversation log",
@@ -1621,7 +2126,11 @@ impl Render for TranscriptPanel {
                 }).flex_1().min_h_0())
             })
             .child(gpui::div().px_3().py_1().text_color(rgb(colors.muted))
-                .child("↑ ↓ Select · Enter Toggle activity · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy · Ctrl+Shift+M Copy message · Esc Terminal"))
+                .child(if links_selected {
+                    "↑ ↓ Select · ← → Choose link · Enter Open link · Ctrl+Shift+C Copy · Esc Terminal"
+                } else {
+                    "↑ ↓ Select · Enter Copy code / Toggle activity · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy selection · Ctrl+Shift+M Copy message · Esc Terminal"
+                }))
             .children(focused.then(|| panes::focus_stripe(colors)))
     }
 }
@@ -1681,4 +2190,55 @@ impl TranscriptPanel {
                 )),
             )
     }
+}
+
+#[test]
+fn expanded_batch_copy_includes_call_details_and_visible_wait_checks() {
+    let activity = Activity {
+        title: "Run tools".into(),
+        kind: ToolKind::Batch,
+        batch: Batch::parse(
+            r#"text(await tools.exec_command({cmd:"one"})); text(await tools.exec_command({cmd:"two"}))"#,
+        ),
+        expanded: true,
+        result: Some(ToolResult {
+            batch: vec![
+                BatchResult {
+                    output: "First output".into(),
+                    exit: Some(1),
+                },
+                BatchResult {
+                    output: "Second output".into(),
+                    exit: Some(0),
+                },
+            ],
+            ..ToolResult::default()
+        }),
+        ..Activity::default()
+    };
+    let mut copied = String::new();
+    activity.append_clipboard(&mut copied);
+    for value in [
+        "one",
+        "two",
+        "Exit 1",
+        "Exit 0",
+        "First output",
+        "Second output",
+    ] {
+        assert!(copied.contains(value), "missing {value:?} in {copied:?}");
+    }
+    let mut wait_text = String::new();
+    Activity {
+        wait: Some(WaitSeries {
+            target: "cell".into(),
+            earlier: vec![ToolResult {
+                output: "Earlier progress".into(),
+                ..ToolResult::default()
+            }],
+        }),
+        ..Activity::default()
+    }
+    .append_clipboard(&mut wait_text);
+    assert!(wait_text.contains("Earlier progress"));
 }
