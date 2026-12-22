@@ -137,8 +137,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(git cat-file -t "$GITHUB_REF")" = tag
-          commit=$(git rev-parse "$GITHUB_REF^{commit}")
+          # Checkout can make the local tag ref point directly at the event
+          # commit. Fetch the annotated tag object itself into a separate ref.
+          git fetch --no-tags --no-recurse-submodules origin "+$GITHUB_REF:refs/keybred/production-tag"
+          test "$(git cat-file -t refs/keybred/production-tag)" = tag
+          commit=$(git rev-parse 'refs/keybred/production-tag^{commit}')
           test "$commit" = "$(git rev-parse HEAD)"
           test "$commit" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
           git merge-base --is-ancestor "$commit" origin/main
