@@ -1,11 +1,43 @@
 //! Shared layout for confirmations with a cancel and a confirm action.
 
 use gpui::{
-    Context, Div, InteractiveElement, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, div, px, rgb,
+    Context, Div, InteractiveElement, KeyDownEvent, ParentElement,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use super::{TerminalWindow, dialogs::Kind, ui_colors};
+
+pub(super) enum ConfirmationKey {
+    Select(bool),
+    Confirm,
+    Cancel,
+}
+
+impl ConfirmationKey {
+    pub(super) fn from_event(
+        event: &KeyDownEvent,
+        selected: bool,
+    ) -> Option<Self> {
+        let mods = &event.keystroke.modifiers;
+        if event.is_held
+            || mods.control
+            || mods.alt
+            || mods.platform
+            || mods.function
+        {
+            return None;
+        }
+        match event.keystroke.key.as_str() {
+            "enter" | "space" if !mods.shift && selected => Some(Self::Confirm),
+            "enter" | "space" if !mods.shift => Some(Self::Cancel),
+            "escape" => Some(Self::Cancel),
+            "left" => Some(Self::Select(false)),
+            "right" => Some(Self::Select(true)),
+            "tab" => Some(Self::Select(!selected)),
+            _ => None,
+        }
+    }
+}
 
 impl TerminalWindow {
     pub(super) fn confirmation_dialog(

@@ -24,10 +24,11 @@ use super::{
 };
 
 const SIDEBAR_HEADING_ROWS: usize = 1;
-const SIDEBAR_ACTIONS: [Action; 4] = [
+const SIDEBAR_ACTIONS: [Action; 5] = [
     Action::NewTerminal,
     Action::Layout,
     Action::QuickActions,
+    Action::KeyboardShortcuts,
     Action::ToggleSidebar,
 ];
 
@@ -52,7 +53,7 @@ pub(super) enum RowKey {
 
 pub(super) struct RemoveProject {
     root: PathBuf,
-    confirm: bool,
+    pub(super) confirm: bool,
     error: Option<String>,
 }
 
@@ -724,24 +725,19 @@ impl TerminalWindow {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
+        use super::confirmation::ConfirmationKey;
         let Some(dialog) = &mut self.remove_project_dialog else {
             return false;
         };
-        if !event.is_held {
-            match event.keystroke.key.as_str() {
-                "enter" | "space" if dialog.confirm => {
-                    self.confirm_remove_project(cx);
-                }
-                "escape" | "enter" | "space" => {
-                    self.remove_project_dialog = None;
-                }
-                "left" => dialog.confirm = false,
-                "right" => dialog.confirm = true,
-                "tab" => dialog.confirm = !dialog.confirm,
-                _ => {}
+        match ConfirmationKey::from_event(event, dialog.confirm) {
+            Some(ConfirmationKey::Confirm) => self.confirm_remove_project(cx),
+            Some(ConfirmationKey::Cancel) => self.remove_project_dialog = None,
+            Some(ConfirmationKey::Select(selected)) => {
+                dialog.confirm = selected;
             }
-            cx.notify();
+            None => return true,
         }
+        cx.notify();
         true
     }
 
@@ -790,18 +786,17 @@ impl TerminalWindow {
             .children(
                 SIDEBAR_ACTIONS
                     .into_iter()
-                    .zip(["+", "Layout", "…", "‹"])
+                    .zip(["+", "Layout", "…", "?", "‹"])
                     .enumerate()
                     .map(|(index, (action, label))| {
+                        let id = ("sidebar-toolbar", index);
+                        let button = if action == Action::Layout {
+                            settings::button(cx, id, label)
+                        } else {
+                            settings::action_button(cx, id, label, action)
+                        };
                         self.focus_control(
-                            settings::action_button(
-                                cx,
-                                ("sidebar-toolbar", index),
-                                label,
-                                action,
-                            )
-                            .px_1()
-                            .on_click(cx.listener(
+                            button.px_1().on_click(cx.listener(
                                 move |view, _, window, cx| {
                                     view.run_action(action, window, cx);
                                 },

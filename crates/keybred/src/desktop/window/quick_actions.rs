@@ -7,9 +7,38 @@ use gpui::{
 };
 
 use super::{Action, Tab, TerminalWindow, settings, ui_colors};
-use crate::agent_activity::Badge;
 use crate::session::TabProgram;
 use crate::workspace::AuxiliaryPane;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Reconnect {
+    Bombyx,
+    Codex,
+}
+
+fn reconnect_target(
+    remote: bool,
+    running: bool,
+    standalone: bool,
+) -> Option<Reconnect> {
+    match (remote, running, standalone) {
+        (true, false, _) => Some(Reconnect::Bombyx),
+        (false, _, true) => Some(Reconnect::Codex),
+        _ => None,
+    }
+}
+
+#[test]
+fn shared_reconnect_only_targets_the_applicable_backend() {
+    assert_eq!(
+        reconnect_target(true, false, false),
+        Some(Reconnect::Bombyx)
+    );
+    assert_eq!(reconnect_target(false, true, true), Some(Reconnect::Codex));
+    assert_eq!(reconnect_target(true, true, true), None);
+    assert_eq!(reconnect_target(false, true, false), None);
+    assert_eq!(reconnect_target(false, false, true), Some(Reconnect::Codex));
+}
 
 pub(super) struct QuickActions {
     focus: FocusHandle,
@@ -86,13 +115,7 @@ impl TerminalWindow {
             Action::NewAgentSession => {
                 active.is_some_and(|tab| tab.program != TabProgram::Shell)
             }
-            Action::ReconnectBombyx => active.is_some_and(|tab| {
-                tab.location.bombyx.is_some()
-                    && !tab.view.read(cx).session.is_running()
-            }),
-            Action::ReconnectCodex => active.is_some_and(|tab| {
-                tab.view.read(cx).session.is_standalone_codex()
-            }),
+            Action::ReconnectTerminal => self.active_reconnect(cx).is_some(),
             Action::ProjectSettings => active.is_some_and(|tab| {
                 tab.location.project.is_some()
                     && tab.view.read(cx).model.borrow().copy_mode().is_none()
@@ -113,12 +136,12 @@ impl TerminalWindow {
                 .active_id()
                 .and_then(|id| self.auxiliary.get(&id))
                 .is_some_and(super::Auxiliary::is_visible),
-            Action::NextTerminal
-            | Action::PreviousTerminal
-            | Action::PreviousOpenTerminal
-            | Action::NextAgentAttention => {
-                self.terminal_action_target(action, cx).is_some()
-            }
+            Action::PreviousOpenTerminal => self.tabs.active_id()
+                .and_then(|id| self.recent.previous_open(id)).is_some(),
+            Action::NextAgentAttention => self.tabs.entries().iter().any(|(id, tab)| {
+                Some(*id) != self.tabs.active_id() && tab.view.read(cx)
+                    .activity.as_ref().and_then(crate::agent_activity::AgentActivity::ready_since).is_some()
+            }),
             Action::NextSidebarTerminal | Action::PreviousSidebarTerminal => {
                 self.adjacent_sidebar_terminal(
                     action == Action::NextSidebarTerminal,
@@ -144,25 +167,14 @@ impl TerminalWindow {
         }
     }
 
-    fn terminal_action_target(
-        &self,
-        action: Action,
-        cx: &gpui::App,
-    ) -> Option<usize> {
-        match action {
-            Action::NextTerminal => self.tabs.adjacent(true),
-            Action::PreviousTerminal => self.tabs.adjacent(false),
-            Action::PreviousOpenTerminal => {
-                self.recent.previous_open(self.tabs.active_id()?)
-            }
-            Action::NextAgentAttention => self.tabs.next_matching(|tab| {
-                matches!(
-                    tab.view.read(cx).agent_badge(),
-                    Some(Badge::ResponseReady | Badge::NeedsInput)
-                )
-            }),
-            _ => None,
-        }
+    fn active_reconnect(&self, cx: &gpui::App) -> Option<Reconnect> {
+        let tab = self.tabs.active()?;
+        let session = &tab.view.read(cx).session;
+        reconnect_target(
+            tab.location.bombyx.is_some(),
+            session.is_running(),
+            session.is_standalone_codex(),
+        )
     }
 
     fn matching_actions(
@@ -198,28 +210,30 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.dialog_resize_focus = None;
         match action {
             Action::QuickActions => self.open_quick_actions(window, cx),
+            Action::KeyboardShortcuts => self.open_cheatsheet(window, cx),
             Action::NewTerminal => self.open_project_picker(window, cx),
             Action::NewAgentSession => self.open_another_agent(window, cx),
-            Action::RestartAgent | Action::ReconnectCodex => {
-                self.restart_agent(
-                    action == Action::ReconnectCodex,
-                    window,
-                    cx,
-                );
-            }
-            Action::ReconnectBombyx => self.reconnect_bombyx(window, cx),
+            Action::RestartAgent => self.restart_agent(false, window, cx),
+            Action::ReconnectTerminal => match self.active_reconnect(cx) {
+                Some(Reconnect::Bombyx) => self.reconnect_bombyx(window, cx),
+                Some(Reconnect::Codex) => self.restart_agent(true, window, cx),
+                None => {}
+            },
             Action::RecentTerminals => self.open_recent(cx),
             Action::RecentSessions => self.open_session_picker(cx),
-            Action::NextTerminal
-            | Action::PreviousTerminal
-            | Action::PreviousOpenTerminal
-            | Action::NextAgentAttention => {
-                if let Some(id) = self.terminal_action_target(action, cx) {
+            Action::PreviousOpenTerminal => {
+                if let Some(id) = self
+                    .tabs
+                    .active_id()
+                    .and_then(|id| self.recent.previous_open(id))
+                {
                     self.select_tab(id, window, cx);
                 }
             }
+            Action::NextAgentAttention => self.select_next_agent(window, cx),
             Action::NextSidebarTerminal | Action::PreviousSidebarTerminal => {
                 self.select_adjacent_sidebar_terminal(
                     action == Action::NextSidebarTerminal,
@@ -286,6 +300,27 @@ impl TerminalWindow {
             }
             Action::CheckForUpdates => self.check_updates(true, cx),
             Action::Quit => self.open_quit(cx),
+        }
+    }
+
+    fn select_next_agent(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(active) = self.tabs.active_id() else {
+            return;
+        };
+        let pending = self
+            .tabs
+            .entries()
+            .iter()
+            .filter_map(|(id, tab)| {
+                Some((*id, tab.view.read(cx).activity.as_ref()?.ready_since()?))
+            })
+            .collect::<Vec<_>>();
+        if let Some(id) = self.attention_pass.next(active, &pending) {
+            self.select_tab(id, window, cx);
         }
     }
 

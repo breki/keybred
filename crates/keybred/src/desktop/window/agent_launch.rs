@@ -13,7 +13,9 @@ use crate::session::{
 };
 use crate::workspace::TabLocation;
 
-use super::{TerminalWindow, settings, ui_colors};
+use super::{
+    TerminalWindow, confirmation::ConfirmationKey, settings, ui_colors,
+};
 
 pub(super) enum AgentLaunch {
     Preparing,
@@ -212,19 +214,19 @@ impl TerminalWindow {
         let Some(launch) = &mut self.agent_launch else {
             return false;
         };
-        if let AgentLaunch::Approval { shell_selected, .. } = launch
-            && !event.is_held
-        {
-            match event.keystroke.key.as_str() {
-                "enter" if *shell_selected => {
+        if let AgentLaunch::Approval { shell_selected, .. } = launch {
+            match ConfirmationKey::from_event(event, *shell_selected) {
+                Some(ConfirmationKey::Confirm) => {
                     self.open_approval_shell(window, cx);
                 }
-                "escape" | "enter" => self.dismiss_agent_approval(cx),
-                "tab" | "left" | "right" => {
-                    *shell_selected = !*shell_selected;
+                Some(ConfirmationKey::Cancel) => {
+                    self.dismiss_agent_approval(cx);
+                }
+                Some(ConfirmationKey::Select(selected)) => {
+                    *shell_selected = selected;
                     cx.notify();
                 }
-                _ => {}
+                None => {}
             }
         }
         true

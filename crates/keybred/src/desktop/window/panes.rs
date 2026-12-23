@@ -15,6 +15,8 @@ use crate::session::TabProgram;
 
 use super::{Action, Tab, TerminalWindow, settings};
 
+pub(super) const LAST_MENU_OPTION: usize = 2;
+
 pub(super) fn focus_stripe(colors: UiColors) -> Div {
     div()
         .absolute()
@@ -60,7 +62,7 @@ enum MenuKind {
 
 pub(super) struct PaneMenu {
     kind: MenuKind,
-    selected: usize,
+    pub(super) selected: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -137,7 +139,16 @@ impl TerminalWindow {
         match event.keystroke.key.as_str() {
             "escape" => self.pane_menu = None,
             "up" => menu.selected = menu.selected.saturating_sub(1),
-            "down" | "tab" => menu.selected = (menu.selected + 1).min(2),
+            "tab" if !event.is_held => {
+                let offset = if event.keystroke.modifiers.shift {
+                    LAST_MENU_OPTION
+                } else {
+                    1
+                };
+                menu.selected =
+                    (menu.selected + offset) % (LAST_MENU_OPTION + 1);
+            }
+            "down" => menu.selected = (menu.selected + 1).min(LAST_MENU_OPTION),
             "enter" if !event.is_held => {
                 let selected = menu.selected;
                 self.activate_pane_menu(selected, window, cx);
@@ -381,7 +392,7 @@ impl TerminalWindow {
                     cx,
                     ("reconnect-codex", id),
                     "Reconnect",
-                    Action::ReconnectCodex,
+                    Action::ReconnectTerminal,
                 )
                 .bg(rgb(colors.raised))
                 .border_1()

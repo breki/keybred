@@ -1663,7 +1663,6 @@ impl TranscriptPanel {
             "escape" | "tab" => {
                 self.terminal.read(cx).focus.clone().focus(window, cx);
             }
-            "f" if !held => self.toggle_follow(),
             "i" if !held => {
                 if let Some(images) = self
                     .selection
@@ -1698,11 +1697,6 @@ impl TranscriptPanel {
                         self.toggle_activity(selection.cursor);
                     }
                 }
-            }
-            "o" if !held => {
-                let _ = self
-                    .parent
-                    .update(cx, |view, cx| view.rotate_auxiliary(self.id, cx));
             }
             "pageup" | "pagedown" if !shift => {
                 self.following = false;

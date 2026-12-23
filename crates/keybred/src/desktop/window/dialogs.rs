@@ -17,6 +17,7 @@ pub(super) enum Kind {
     Quit,
     Layout,
     QuickActions,
+    KeyboardShortcuts,
     RemoveProject,
     AgentLaunch,
     ImagePreview,
@@ -34,6 +35,7 @@ impl Kind {
             }
             Self::Layout => (360., 280.),
             Self::QuickActions => (580., 440.),
+            Self::KeyboardShortcuts => (760., 550.),
             Self::ImagePreview => (800., 620.),
             Self::Update => (620., 470.),
         };
@@ -47,6 +49,7 @@ impl TerminalWindow {
             (self.image_preview.is_some(), Kind::ImagePreview),
             (self.agent_launch.is_some(), Kind::AgentLaunch),
             (self.remove_project_dialog.is_some(), Kind::RemoveProject),
+            (self.cheatsheet.is_some(), Kind::KeyboardShortcuts),
             (self.quick_actions.is_some(), Kind::QuickActions),
             (self.pane_menu.is_some(), Kind::Layout),
             (self.session_picker.is_some(), Kind::Sessions),
@@ -75,6 +78,7 @@ impl TerminalWindow {
                 Kind::AgentLaunch => self.render_agent_launch(cx),
                 Kind::RemoveProject => self.render_remove_project(cx),
                 Kind::QuickActions => self.render_quick_actions(cx),
+                Kind::KeyboardShortcuts => self.render_cheatsheet(cx),
                 Kind::Layout => self.render_pane_menu(cx),
                 Kind::Sessions => self.render_session_picker(cx),
                 Kind::Recent => self.render_recent(cx),
@@ -91,12 +95,20 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) -> bool {
         let current = self.active_dialog();
+        if self.dialog_resize_focus != current {
+            self.dialog_resize_focus = None;
+        }
         if let (Some(kind), Some(action)) =
             (current, DialogSize::key(&event.keystroke))
         {
             if !event.is_held || !matches!(action, Resize::Toggle) {
                 self.resize_dialog(kind, action, window.viewport_size(), cx);
             }
+            return true;
+        }
+        if let Some(kind) = current
+            && self.dialog_grip_key(kind, event, window, cx)
+        {
             return true;
         }
         if matches!(current, None | Some(Kind::OpenTab))
@@ -122,6 +134,9 @@ impl TerminalWindow {
             Some(Kind::QuickActions) => {
                 self.quick_actions_key(event, window, cx);
             }
+            Some(Kind::KeyboardShortcuts) => {
+                self.cheatsheet_key(event, window, cx);
+            }
             Some(Kind::Layout) => self.pane_menu_key(event, window, cx),
             Some(Kind::Sessions) => self.session_picker_key(event, window, cx),
             Some(Kind::Recent) => self.recent_key(event, window, cx),
@@ -137,6 +152,104 @@ impl TerminalWindow {
             None => return false,
         }
         true
+    }
+
+    fn dialog_grip_key(
+        &mut self,
+        kind: Kind,
+        event: &KeyDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(kind, Kind::Recent | Kind::OpenTab) {
+            return false;
+        }
+        let stroke = &event.keystroke;
+        let mods = &stroke.modifiers;
+        if mods.control || mods.alt || mods.platform || mods.function {
+            return false;
+        }
+        let key = stroke.key.as_str();
+        if self.dialog_resize_focus == Some(kind) {
+            if matches!(key, "tab" | "escape") && !event.is_held {
+                self.dialog_resize_focus = None;
+                if key == "tab" {
+                    self.select_dialog_edge(kind, mods.shift);
+                }
+                cx.notify();
+                return true;
+            }
+            if let Some(action) = DialogSize::arrow(key) {
+                self.resize_dialog(kind, action, window.viewport_size(), cx);
+            }
+            return true;
+        }
+        if key == "tab" && self.dialog_tab_edge(kind, mods.shift) {
+            if !event.is_held {
+                self.dialog_resize_focus = Some(kind);
+                cx.notify();
+            }
+            return true;
+        }
+        false
+    }
+
+    fn confirmation_selection(&mut self, kind: Kind) -> Option<&mut bool> {
+        match kind {
+            Kind::Quit => self
+                .quit_dialog
+                .as_mut()
+                .map(|dialog| &mut dialog.quit_selected),
+            Kind::RemoveProject => self
+                .remove_project_dialog
+                .as_mut()
+                .map(|dialog| &mut dialog.confirm),
+            Kind::AgentLaunch => match &mut self.agent_launch {
+                Some(super::agent_launch::AgentLaunch::Approval {
+                    shell_selected,
+                    ..
+                }) => Some(shell_selected),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn dialog_tab_edge(&mut self, kind: Kind, backwards: bool) -> bool {
+        match kind {
+            Kind::Layout => self.pane_menu.as_ref().is_none_or(|menu| {
+                menu.selected
+                    == if backwards {
+                        0
+                    } else {
+                        super::panes::LAST_MENU_OPTION
+                    }
+            }),
+            Kind::Update => self.update_tab_edge(backwards),
+            _ => self
+                .confirmation_selection(kind)
+                .is_none_or(|selected| *selected != backwards),
+        }
+    }
+
+    fn select_dialog_edge(&mut self, kind: Kind, last: bool) {
+        match kind {
+            Kind::Layout => {
+                if let Some(menu) = &mut self.pane_menu {
+                    menu.selected = if last {
+                        super::panes::LAST_MENU_OPTION
+                    } else {
+                        0
+                    };
+                }
+            }
+            Kind::Update => self.select_update_edge(last),
+            _ => {
+                if let Some(selected) = self.confirmation_selection(kind) {
+                    *selected = last;
+                }
+            }
+        }
     }
 
     pub(super) fn dialog_state(&self, kind: Kind) -> DialogSize {
@@ -175,9 +288,10 @@ impl TerminalWindow {
             state: self.dialog_state(kind),
             default: kind.default_size(),
             text_size: self.interface_style(cx).pixels(),
-            grip_focused: focus.is_some_and(
-                super::project_picker::ProjectPicker::resize_focused,
-            ),
+            grip_focused: self.dialog_resize_focus == Some(kind)
+                || focus.is_some_and(
+                    super::project_picker::ProjectPicker::resize_focused,
+                ),
         }
         .render(body, cx, |view, kind, action, viewport, cx| {
             if view.active_dialog() != Some(kind) {
@@ -188,6 +302,11 @@ impl TerminalWindow {
                 && action.is_none()
             {
                 picker.focus_resize();
+                cx.notify();
+            }
+            if action.is_none() && !matches!(kind, Kind::OpenTab | Kind::Recent)
+            {
+                view.dialog_resize_focus = Some(kind);
                 cx.notify();
             }
             if let Some(action) = action {

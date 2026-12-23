@@ -11,7 +11,10 @@ use crate::projects::project_name;
 use crate::session::{TabLaunch, TabProgram};
 use crate::workspace::{RecentTerminal, TabLocation};
 
-use super::{TerminalWindow, settings};
+use super::{Action, TerminalWindow, settings};
+
+pub(super) const PLACE_SHORTCUT: &str = "Ctrl+Enter";
+pub(super) const VIEW_SHORTCUT: &str = "Tab / Shift+Tab";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RecentView {
@@ -54,9 +57,7 @@ impl TerminalWindow {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
-        if stroke.modifiers.control
-            && matches!(stroke.key.as_str(), "," | "comma")
-        {
+        if Action::RecentTerminals.matches(stroke) {
             if !event.is_held {
                 self.dismiss_recent(cx);
             }
@@ -70,6 +71,20 @@ impl TerminalWindow {
         let selected = matching
             .get(dialog.selected)
             .map(|(index, entry)| (*index, (*entry).clone()));
+        let mods = &stroke.modifiers;
+        if crate::desktop::actions::shortcut_matches(PLACE_SHORTCUT, stroke) {
+            if !event.is_held
+                && let Some((_, RecentTerminal::Open(id))) = selected
+                && self.tabs.active_id() != Some(id)
+            {
+                self.dismiss_recent(cx);
+                self.open_placement(id, cx);
+            }
+            return;
+        }
+        if mods.control || mods.alt || mods.platform || mods.function {
+            return;
+        }
         match stroke.key.as_str() {
             "escape" => self.dismiss_recent(cx),
             "enter" if !event.is_held => {
@@ -78,12 +93,11 @@ impl TerminalWindow {
                 }
             }
             "tab" if !event.is_held => {
-                if let Some((_, RecentTerminal::Open(id))) = selected
-                    && self.tabs.active_id() != Some(id)
-                {
-                    self.dismiss_recent(cx);
-                    self.open_placement(id, cx);
-                }
+                let view = match dialog.view {
+                    RecentView::Open => RecentView::History,
+                    RecentView::History => RecentView::Open,
+                };
+                self.change_recent_view(view, cx);
             }
             key => {
                 let Some(dialog) = &mut self.recent_dialog else {
@@ -94,29 +108,16 @@ impl TerminalWindow {
                     "down" => dialog.selected = (dialog.selected + 1).min(last),
                     "home" => dialog.selected = 0,
                     "end" => dialog.selected = last,
-                    "left" | "right" => {
-                        let view = if key == "left" {
-                            RecentView::Open
-                        } else {
-                            RecentView::History
-                        };
-                        self.change_recent_view(view, cx);
-                        return;
-                    }
                     "backspace" => {
                         dialog.query.pop();
                         dialog.selected = 0;
                     }
-                    _ if !stroke.modifiers.control
-                        && !stroke.modifiers.alt
-                        && !stroke.modifiers.platform =>
-                    {
+                    _ => {
                         if let Some(text) = &stroke.key_char {
                             dialog.query.push_str(text);
                             dialog.selected = 0;
                         }
                     }
-                    _ => return,
                 }
                 dialog.error = None;
                 dialog.scroll.scroll_to_item(dialog.selected);
@@ -267,8 +268,8 @@ impl TerminalWindow {
             .child(
                 div().flex().gap(px(5.)).children(
                     [
-                        (RecentView::Open, "Open", "Left"),
-                        (RecentView::History, "History", "Right"),
+                        (RecentView::Open, "Open", VIEW_SHORTCUT),
+                        (RecentView::History, "History", VIEW_SHORTCUT),
                     ]
                     .into_iter()
                     .map(|(view, label, key)| {
@@ -343,7 +344,7 @@ impl TerminalWindow {
                     div().text_color(rgb(colors.error)).child(message.clone())
                 }))
                 .child(div().text_color(rgb(colors.muted))
-                    .child("↑ ↓ Select · ← → Change view · Enter Open · Tab Place · Esc Close"))
+                    .child(format!("↑ ↓ Select · Tab Change view · Enter Open · {PLACE_SHORTCUT} Place in Pane · Esc Close")))
         ;
         Some(self.dialog(
             super::dialogs::Kind::Recent,

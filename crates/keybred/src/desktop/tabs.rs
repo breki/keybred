@@ -1,5 +1,40 @@
 //! Ordered tabs and selection rules, independent of the window and PTYs.
 
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+#[derive(Default)]
+pub(super) struct AttentionPass {
+    visited: BTreeMap<usize, Instant>,
+}
+
+impl AttentionPass {
+    pub(super) fn next(
+        &mut self,
+        active: usize,
+        pending: &[(usize, Instant)],
+    ) -> Option<usize> {
+        self.visited
+            .retain(|id, since| pending.contains(&(*id, *since)));
+        let others = || pending.iter().filter(|(id, _)| *id != active);
+        let order = |&&(id, since): &&(usize, Instant)| (since, id);
+        let (id, since) = others()
+            .filter(|(id, since)| self.visited.get(id) != Some(since))
+            .min_by_key(order)
+            .or_else(|| {
+                self.visited.clear();
+                others().min_by_key(order)
+            })
+            .copied()?;
+        if let Some((_, started)) = pending.iter().find(|(id, _)| *id == active)
+        {
+            self.visited.insert(active, *started);
+        }
+        self.visited.insert(id, since);
+        Some(id)
+    }
+}
+
 pub(super) struct Tabs<T> {
     entries: Vec<(usize, T)>,
     active: usize,
@@ -56,18 +91,6 @@ impl<T> Tabs<T> {
         Some(self.entries[index].0)
     }
 
-    pub(super) fn next_matching(
-        &self,
-        mut matches: impl FnMut(&T) -> bool,
-    ) -> Option<usize> {
-        self.entries
-            .iter()
-            .cycle()
-            .skip(self.active + 1)
-            .take(self.entries.len().saturating_sub(1))
-            .find_map(|(id, value)| matches(value).then_some(*id))
-    }
-
     pub(super) fn select(&mut self, id: usize) -> bool {
         let Some(index) = self.index(id) else {
             return false;
@@ -103,29 +126,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn next_matching_tabs_skip_the_active_tab_and_wrap() {
-        use crate::agent_activity::Badge;
+    fn pending_agents_are_visited_oldest_first_once_per_pass() {
+        use std::time::Duration;
 
-        let mut tabs = Tabs::new(Some(Badge::ResponseReady));
-        let shell = tabs.push(None);
-        let input = tabs.push(Some(Badge::NeedsInput));
-        let working = tabs.push(Some(Badge::Working));
-        let needs_attention = |badge: &Option<Badge>| {
-            matches!(badge, Some(Badge::ResponseReady | Badge::NeedsInput))
-        };
-
-        assert_eq!(tabs.next_matching(needs_attention), Some(1));
-        tabs.select(1);
-        assert_eq!(tabs.next_matching(needs_attention), Some(input));
-        tabs.remove(1);
-        tabs.select(input);
-        assert_eq!(tabs.next_matching(needs_attention), None);
-        tabs.select(shell);
-        assert_eq!(tabs.next_matching(needs_attention), Some(input));
-        tabs.remove(shell);
-        tabs.remove(input);
-        tabs.remove(working);
-        assert_eq!(tabs.next_matching(needs_attention), None);
+        let old = Instant::now();
+        let late = old + Duration::from_secs(1);
+        let mut pass = AttentionPass::default();
+        let mut pending = [(7, late), (5, old), (2, late)];
+        assert_eq!(pass.next(1, &pending), Some(5));
+        assert_eq!(pass.next(5, &pending), Some(2));
+        assert_eq!(pass.next(2, &pending), Some(7));
+        assert_eq!(pass.next(7, &pending), Some(5));
+        pending[0].1 = late + Duration::from_secs(1);
+        assert_eq!(pass.next(5, &pending), Some(2));
+        assert_eq!(pass.next(2, &pending), Some(7));
+        assert_eq!(pass.next(7, &pending[..1]), None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::bombyx::{self, ProjectKey, State, Target, Vm};
 use crate::session::{Session, TabLaunch, TabProgram};
 use crate::workspace::TabLocation;
 
-use super::{TerminalRole, TerminalWindow};
+use super::{Action, TerminalRole, TerminalWindow};
 
 impl TerminalWindow {
     pub(super) fn discover_sidebar_bombyx(cx: &mut Context<Self>) {
@@ -73,8 +73,16 @@ impl TerminalWindow {
                             Some(State::Running) => {
                                 view.connect_bombyx(location, false, Some(id), window, cx);
                             }
-                            Some(State::Stopped | State::NotCreated) => view.bombyx_status(id, "VM is stopped. Use Reconnect Bombyx terminal in Quick Actions, then Start & Open.", cx),
-                            _ => view.bombyx_status(id, "VM state unavailable. Use Reconnect Bombyx terminal in Quick Actions to retry.", cx),
+                            Some(State::Stopped | State::NotCreated) => view.bombyx_status(
+                                id,
+                                &format!("VM is stopped. Use {} ({}), then Start & Open.", Action::ReconnectTerminal.title(), Action::ReconnectTerminal.shortcut()),
+                                cx,
+                            ),
+                            _ => view.bombyx_status(
+                                id,
+                                &format!("VM state unavailable. Use {} ({}) to retry.", Action::ReconnectTerminal.title(), Action::ReconnectTerminal.shortcut()),
+                                cx,
+                            ),
                         }
                     }
                 });

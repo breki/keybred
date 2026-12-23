@@ -8,34 +8,44 @@ actions and does not reserve unrelated terminal keys.
 
 Choose shortcuts that are comfortable for ten-finger touch typing.
 Prefer chords users can press without looking at the keyboard or
-moving their hands far from the home row.
+moving their hands far from the home row. The [shortcut review][review]
+records the decisions for issue #7.
+
+[review]: shortcut-review.md
 
 | Keybred action | Shortcut | PyCharm action |
 |---|---|---|
+| Quick Actions | Ctrl+Shift+A | GotoAction |
+| Keyboard Shortcuts | Ctrl+Shift+/ | |
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
-| Toggle the agent session shell | Ctrl+Alt+1 | ActivateTerminalToolWindow |
-| Toggle Session Stream | Ctrl+Alt+2 | |
-| Pause or resume Session Stream | Ctrl+Shift+F | |
+| Toggle the agent session shell | Ctrl+Shift+H | ActivateTerminalToolWindow |
+| Toggle Session Stream | Ctrl+Shift+I | |
+| Pause or resume Session Stream | Ctrl+Shift+L | |
 | Move focus between side-by-side panes in the active terminal | Ctrl+Shift+Left/Right | |
-| Move focus between stacked panes in the active terminal | Ctrl+Alt+Up/Down | |
-| Open the new-tab project picker | Ctrl+O | OpenFile |
+| Move focus between stacked panes in the active terminal | Ctrl+Shift+Up/Down | |
+| Focus the auxiliary split divider | Ctrl+Alt+Shift+J | |
+| Switch auxiliary split direction | Alt+Shift+backslash | |
+| Open the new-tab project picker | Ctrl+Shift+O | OpenFile |
+| Browse for a folder inside the project picker | Ctrl+O | |
 | Start a new session with the active agent and project | Ctrl+Shift+T | |
 | Restart the active agent | Ctrl+Alt+Shift+E | |
-| Reconnect Codex to the shared server | Ctrl+Alt+Shift+R | |
-| Reconnect a disconnected Bombyx terminal | Ctrl+Shift+B | |
-| Next terminal tab | Ctrl+Tab | NextTab |
-| Previous terminal tab | Ctrl+Shift+Tab | PreviousTab |
-| Previous terminal in sidebar order | Ctrl+Shift+Up | |
-| Next terminal in sidebar order | Ctrl+Shift+Down | |
+| Reconnect a standalone Codex or disconnected Bombyx terminal | Ctrl+Shift+B | |
+| Previous terminal in sidebar order | Ctrl+Alt+K | |
+| Next terminal in sidebar order | Ctrl+Alt+J | |
 | Switch to previous open terminal | Ctrl+, | |
-| Next agent needing attention | Ctrl+Shift+K | |
+| Next agent needing attention, oldest first | Ctrl+Shift+K | |
 | Open Recent Terminals | Ctrl+Alt+, | |
+| Open Recent Agent Sessions | Ctrl+Shift+S | |
+| Focus Projects | Ctrl+Alt+L | |
+| Focus the Projects resize handle | Ctrl+Alt+Shift+L | |
 | Close terminal tab | Ctrl+Shift+W | CloseActiveTab |
 | Confirm quitting Keybred | Ctrl+Shift+Q | |
 
-Keybred uses its own bindings for these tab actions. Ctrl+, switches
-directly, and Ctrl+Alt+, opens the searchable list.
+Ctrl+, switches directly, and Ctrl+Alt+, opens the searchable list. Use
+Tab or Shift+Tab there to switch between Open and History, or Ctrl+Enter
+to place a live terminal. Ctrl+Tab and Ctrl+Shift+Tab are available to
+programs running in Keybred terminals.
 
 The [PyCharm keymap snapshot](reference/pycharm-keymap.tsv) records the
 active Linux scheme, **Visual Studio copy**, and the two layers it

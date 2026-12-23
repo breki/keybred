@@ -1110,7 +1110,12 @@ fn shortcut_tooltip(
     shortcut: &'static str,
 ) -> gpui::Stateful<Div> {
     button.tooltip(move |_, cx| {
-        cx.new(|_| Tooltip(format!("{name} · {shortcut}"))).into()
+        let label = if shortcut.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name} · {shortcut}")
+        };
+        cx.new(|_| Tooltip(label)).into()
     })
 }
 

@@ -63,30 +63,29 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+click | Open a terminal web link in the default browser |
 | Ctrl+Shift+A | Search and run a Keybred action |
-| Ctrl+Alt+1 | Toggle the active agent session’s shell pane |
-| Ctrl+Alt+2 | Toggle the active agent's Session Stream pane |
-| Ctrl+Shift+F | Pause or resume the active agent's visible Session Stream |
+| Ctrl+Shift+H | Toggle the active agent session’s shell pane |
+| Ctrl+Shift+I | Toggle the active agent's Session Stream pane |
+| Ctrl+Shift+L | Pause or resume the active agent's visible Session Stream |
 | Ctrl+Shift+Left/Right | Move focus between side-by-side panes in the active terminal |
-| Ctrl+Alt+Up/Down | Move focus between stacked panes in the active terminal |
-| Ctrl+Alt+Shift+F | Focus the auxiliary split divider for arrow-key resizing |
-| Ctrl+Alt+Shift+O | Switch the direction of the auxiliary split |
+| Ctrl+Shift+Up/Down | Move focus between stacked panes in the active terminal |
+| Ctrl+Alt+Shift+J | Focus the auxiliary split divider for arrow-key resizing |
+| Alt+Shift+backslash | Switch the direction of the auxiliary split |
 | Ctrl+Alt+S | Open terminal settings |
 | Ctrl+Alt+Shift+S | Open the active project's appearance settings |
-| Ctrl+O / + button | Open the project picker from the workspace |
+| Ctrl+Shift+O / + button | Open the project picker from the workspace |
 | Ctrl+O inside the picker’s folder steps | Browse for a starting folder or project root |
 | Ctrl+Shift+T | Start a new session with the active agent and project |
 | Ctrl+Alt+Shift+E | Restart the active agent in its existing terminal |
-| Ctrl+Alt+Shift+R | Reconnect a standalone Codex terminal to the shared server |
-| Ctrl+Alt+Shift+T | Open Recent agent sessions |
-| Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next / previous tab |
-| Ctrl+Shift+Up / Ctrl+Shift+Down | Focus the previous / next terminal in sidebar order |
+| Ctrl+Shift+B | Reconnect a standalone Codex or disconnected Bombyx terminal |
+| Ctrl+Shift+S | Open Recent agent sessions |
+| Ctrl+Alt+K / Ctrl+Alt+J | Focus the previous / next terminal in sidebar order |
 | Ctrl+Alt+, | Find open terminals or reopen one from History |
 | Ctrl+, | Toggle between the two most recently focused open terminals |
 | Ctrl+Shift+K | Jump to the next agent with a response ready or waiting for input |
 | Ctrl+Alt+L | Focus the Projects sidebar |
-| Ctrl+Alt+R | Focus the sidebar resize handle |
+| Ctrl+Alt+Shift+L | Focus the sidebar resize handle |
 | Ctrl+Alt+B | Show or hide the project sidebar |
-| Ctrl+Alt+Shift+L | Choose a pane layout |
+| Ctrl+Shift+/ | Open the Keyboard Shortcuts cheatsheet |
 | Ctrl+Alt+W / Hide | Hide the active workspace pane and keep its terminals running |
 | Ctrl+Shift+W / × button | End the active workspace terminal and its auxiliary shell |
 | Ctrl+Shift+Q | Open the quit confirmation |
@@ -113,7 +112,8 @@ Ctrl+click to open it.
 
 In **Quick Actions**, search by action name or shortcut, use Up and Down
 to select a result, and press Enter to run it. Hover over an action button
-to see its keyboard shortcut.
+to see its keyboard shortcut. Press Ctrl+Shift+/ or select **Keyboard
+Shortcuts** in Quick Actions to search by action name or key chord.
 
 Open Settings with Ctrl+Alt+S, then select **Interface** with Alt+2.
 Open the Theme dropdown with Space, then choose **Light**, **Dark**, or
@@ -134,12 +134,12 @@ session can show one auxiliary pane at a time. The shell keeps running
 while hidden, and its tab shows **Shell · running**. Type `exit` in the
 shell to end it.
 
-Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+F,
+Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+J,
 then Left/Right for a side-by-side split or Up/Down for a stacked split.
-Enter or Escape returns to the agent. Use **Switch split**,
-Ctrl+Alt+Shift+O, or O in Session Stream to change the split direction.
-Use Ctrl+Shift+Left/Right to focus side-by-side panes, or Ctrl+Alt+Up/Down
-to focus stacked panes. Ctrl+Shift+Up/Down switches terminals in sidebar
+Enter or Escape returns to the agent. Use **Switch split** or
+Alt+Shift+backslash to change the split direction.
+Use Ctrl+Shift+Left/Right to focus side-by-side panes, or Ctrl+Shift+Up/Down
+to focus stacked panes. Ctrl+Alt+K/J switches terminals in sidebar
 order.
 
 Keybred restores the pane selection, split direction and size, and
@@ -152,9 +152,8 @@ Hidden panes stay hidden.
 
 Session Stream scrolls to new messages by default. Scroll or select a
 block to pause automatic scrolling while messages keep arriving.
-Ctrl+Shift+F toggles following while the active agent's Stream is visible.
-When the pane has focus, press F to toggle following. The toolbar button
-shows **Pause** while following and **Follow** while paused. Resuming
+Ctrl+Shift+L toggles following while the active agent's Stream is visible.
+The toolbar button shows **Pause** while following and **Follow** while paused. Resuming
 clears the selection. The pane starts with the latest 200 blocks. Click
 **Load older** or press Shift+Page Up to pause following and reveal up
 to 200 earlier blocks without moving your reading position. Resuming
@@ -238,11 +237,11 @@ Press **Ctrl+Alt+L** to navigate Projects. Use Up and Down to move between
 rows, and Tab or Shift+Tab to reach every control, including toolbar
 buttons, terminal actions, project removal, and the resize handle.
 Press Enter or Space to activate the outlined control, or Escape to
-return to the terminal. Press **Ctrl+Alt+R** to go straight to the resize
+return to the terminal. Press **Ctrl+Alt+Shift+L** to go straight to the resize
 handle, then use Left and Right. You can also drag the sidebar's right
 edge. Keybred remembers the width when it reopens.
 
-Press **Ctrl+Shift+Up** or **Ctrl+Shift+Down** to switch terminals in
+Press **Ctrl+Alt+K** or **Ctrl+Alt+J** to switch terminals in
 sidebar order from the workspace. These shortcuts skip collapsed project
 rows and stop at either end of the list. They also work with the sidebar
 hidden.
@@ -255,13 +254,15 @@ terminals move to **No local project**.
 
 In Keybred's in-app dialogs, use **Maximize** or **Restore** in the header,
 or press Ctrl+Alt+M. Drag the bottom-right **Resize** handle or use
-Alt+Arrow keys to adjust the size.
+Alt+Arrow keys to adjust the size. Tab to the handle and use plain arrows
+in dialogs with a keyboard-focusable resize handle.
 
 **Recent terminals** opens on **Open**, even for terminals hidden in the
 workspace layout. Type to filter by project, directory, provider, or
-terminal label. Use Up and Down to select, Enter to switch, or Tab to
-place the selected terminal. Left and Right switch between Open and
-**History**. History keeps up to 50 closed terminals and can reopen their
+terminal label. Use Up and Down to select, Enter to switch, or Ctrl+Enter
+to place the selected live terminal in a pane. Tab and Shift+Tab switch
+between **Open** and **History**. Use Alt+Arrow keys to resize. History
+keeps up to 50 closed terminals and can reopen their
 folders or resume saved conversations.
 
 Press Ctrl+Comma to switch directly to the previously focused open
@@ -274,7 +275,8 @@ terminal from the sidebar onto the right or bottom edge of another pane.
 the active pane only. Each pane identifies its project and terminal. The
 outlined pane receives keyboard input.
 
-**Recent agent sessions** reads local Codex and Claude Code history and
+Open **Recent agent sessions** with Ctrl+Shift+S. It reads local Codex
+and Claude Code history and
 lists up to 200 sessions, newest activity first. Use the arrow keys and
 Enter to resume the selected conversation or switch to its existing tab.
 Keybred uses the closest saved project folder above the session’s working
@@ -284,7 +286,7 @@ creates a project at the working directory. The profile’s session catalog
 cache stores file metadata, session IDs, titles, folders and activity
 times. Keybred refreshes it when you open the picker.
 
-Open the new-tab project picker with Ctrl+O. Tab and Shift+Tab move
+Open the new-tab project picker with Ctrl+Shift+O. Tab and Shift+Tab move
 between its form controls and **Resize** handle. A border marks keyboard
 focus. Use the arrow keys within a list and Enter to activate the focused
 choice or button. Press Ctrl+Alt+M to maximize or restore the picker.
@@ -357,7 +359,7 @@ On the terminal host, check the daemon with
 `codex app-server daemon version`. If it is stopped, run
 `codex app-server daemon start`.
 Once the server is available, click **Reconnect** or press
-**Ctrl+Alt+Shift+R**. You can also find **Reconnect Codex to shared server**
+**Ctrl+Shift+B**. You can also find **Reconnect active terminal**
 in Quick Actions. Keybred restarts the tab on the shared server using
 its saved conversation ID. Keybred checks the shared server before stopping
 the current terminal. If that check fails or the conversation ID is missing,
@@ -369,9 +371,9 @@ provider icon to see its name and current status. **Response ready** marks
 a finished turn in a terminal you haven't visited. **Needs input** marks
 a reported permission request or interactive question. Visiting a terminal
 clears its response badge and leaves outstanding prompts visible.
-Press Ctrl+Shift+K to find the next terminal with either badge in Ctrl+Tab
-order. It includes collapsed projects, skips the active terminal, and wraps
-at the end.
+Press Ctrl+Shift+K to visit agents with either badge, oldest readiness
+first. It includes collapsed projects and skips the active terminal.
+Repeated presses visit each pending agent once before starting another pass.
 
 Codex reports activity through its terminal protocol. Claude Code uses
 hooks configured for terminals launched from the project picker. Your
@@ -402,8 +404,8 @@ controls still needs verification.
 
 History shortcuts are forwarded in alternate-screen applications.
 The host leaves ordinary Ctrl+C, Ctrl+D, Ctrl+V and Tab available to the
-shell or TUI. OS window-management keys remain the way to close or switch
-the window. Mouse reporting and advanced keyboard protocols still need
+shell or TUI, along with Ctrl+Tab and Ctrl+Shift+Tab. Use the operating
+system’s window-management keys to close or switch the window. Mouse reporting and advanced keyboard protocols still need
 compatibility work.
 
 **Settings** has **Appearance** and **Interface** in the left sidebar.
@@ -480,7 +482,7 @@ reflect the last report and expire when their reset time passes.
 
 ### Bombyx project VMs
 
-Use **Open Project** (Ctrl+O) to find Bombyx projects. The picker reads
+Use **Open Project** (Ctrl+Shift+O) to find Bombyx projects. The picker reads
 your Bombyx configuration and shows each project's host and VM state.
 Install and sign in to the agent CLI inside the guest before using it.
 Choose Shell, Claude Code, or Codex to run it in the guest checkout.
@@ -488,7 +490,7 @@ For stopped or uncreated VMs, select **Start & Open**. Enter any vault
 password at Bombyx's prompt in the terminal.
 
 On restart, Keybred reconnects tabs for running VMs. Use **Reconnect
-Bombyx terminal** (Ctrl+Shift+B) for disconnected tabs and confirm
+active terminal** (Ctrl+Shift+B) for disconnected tabs and confirm
 **Start & Open** if needed. Agent tabs with a saved conversation ID
 try to resume inside the guest. If resume fails or Keybred has no ID,
 you get a guest shell. Closing a tab leaves the VM running.

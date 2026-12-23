@@ -100,6 +100,7 @@ const SIZE_PRESETS: [u16; 16] =
 
 pub(super) struct Panel {
     dialog_size: super::dialog::DialogSize,
+    resize_focused: bool,
     original: Appearance,
     families: Vec<Font>,
     index: usize,
@@ -145,8 +146,19 @@ impl Panel {
             .position(|field| *field == self.field)
             .unwrap_or_default();
         let len = fields.len();
-        self.field =
-            fields[(index + if backwards { len - 1 } else { 1 }) % len];
+        if !self.resize_focused
+            && (backwards && index == 0 || !backwards && index == len - 1)
+        {
+            self.resize_focused = true;
+            self.menu = None;
+            return;
+        }
+        let next = if std::mem::take(&mut self.resize_focused) {
+            if backwards { len - 1 } else { 0 }
+        } else {
+            (index + if backwards { len - 1 } else { 1 }) % len
+        };
+        self.field = fields[next];
         self.menu = None;
         if self.field == Size {
             self.size_entry_mut().select_all();
@@ -279,6 +291,7 @@ impl TerminalView {
             .collect();
         let mut panel = Panel {
             dialog_size: super::dialog::DialogSize::default(),
+            resize_focused: false,
             size_entry: SizeEntry::new(draft.size),
             group: Group::Appearance,
             interface: self.interface.clone(),
@@ -750,20 +763,37 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) -> bool {
         use super::dialog::{DialogSize, Resize};
-        let (Some(panel), Some(action)) =
-            (&mut self.settings, DialogSize::key(&event.keystroke))
-        else {
+        let Some(panel) = &mut self.settings else {
             return false;
         };
-        if !event.is_held || !matches!(action, Resize::Toggle) {
-            panel.dialog_size.apply(
-                action,
-                settings_size(),
-                window.viewport_size(),
-            );
-            cx.notify();
+        let stroke = &event.keystroke;
+        let mods = &stroke.modifiers;
+        let plain =
+            !mods.alt && !mods.control && !mods.platform && !mods.function;
+        let action = DialogSize::key(stroke).or_else(|| {
+            (panel.resize_focused && plain)
+                .then(|| DialogSize::arrow(&stroke.key))
+                .flatten()
+        });
+        if let Some(action) = action {
+            if !event.is_held || !matches!(action, Resize::Toggle) {
+                panel.dialog_size.apply(
+                    action,
+                    settings_size(),
+                    window.viewport_size(),
+                );
+                cx.notify();
+            }
+            return true;
         }
-        true
+        if panel.resize_focused && plain && stroke.key != "tab" {
+            if stroke.key == "escape" && !event.is_held {
+                panel.resize_focused = false;
+                cx.notify();
+            }
+            return true;
+        }
+        false
     }
 
     pub(super) fn render_settings(&self, cx: &Context<Self>) -> Option<Div> {
@@ -781,6 +811,13 @@ impl TerminalView {
             .flex_1()
             .min_h_0()
             .flex()
+            .capture_any_mouse_down(cx.listener(|view, _, _, cx| {
+                if let Some(panel) = &mut view.settings
+                    && std::mem::take(&mut panel.resize_focused)
+                {
+                    cx.notify();
+                }
+            }))
             .child(Self::settings_sidebar(panel, cx))
             .child(self.settings_page(panel, project_name.is_some(), cx));
         Some(
@@ -790,13 +827,20 @@ impl TerminalView {
                 default: settings_size(),
                 text_size,
                 title: title.into(),
-                grip_focused: false,
+                grip_focused: panel.resize_focused,
             }
             .render(editor, cx, |view, (), action, viewport, cx| {
-                if let (Some(panel), Some(action)) =
-                    (&mut view.settings, action)
-                {
-                    panel.dialog_size.apply(action, settings_size(), viewport);
+                if let Some(panel) = &mut view.settings {
+                    if let Some(action) = action {
+                        panel.dialog_size.apply(
+                            action,
+                            settings_size(),
+                            viewport,
+                        );
+                    } else {
+                        panel.resize_focused = true;
+                        panel.menu = None;
+                    }
                     cx.notify();
                 }
             })

@@ -69,6 +69,28 @@ impl UpdateDialog {
 }
 
 impl TerminalWindow {
+    pub(super) fn select_update_edge(&mut self, last: bool) {
+        if let Some(updates) = &mut self.updates
+            && let Some(dialog) = &updates.dialog
+        {
+            updates.selected =
+                if last { dialog.buttons().len() - 1 } else { 0 };
+        }
+    }
+
+    pub(super) fn update_tab_edge(&self, backwards: bool) -> bool {
+        self.updates.as_ref().is_none_or(|updates| {
+            updates.dialog.as_ref().is_none_or(|dialog| {
+                updates.selected
+                    == if backwards {
+                        0
+                    } else {
+                        dialog.buttons().len() - 1
+                    }
+            })
+        })
+    }
+
     pub(super) fn check_updates_at_launch(&mut self, cx: &mut Context<Self>) {
         let Some(updates) = self.updates.as_mut() else {
             return;

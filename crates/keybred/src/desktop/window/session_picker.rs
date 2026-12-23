@@ -67,11 +67,7 @@ impl TerminalWindow {
     ) {
         let stroke = &event.keystroke;
         if stroke.key == "escape"
-            || (!event.is_held
-                && stroke.key == "t"
-                && stroke.modifiers.control
-                && stroke.modifiers.alt
-                && stroke.modifiers.shift)
+            || (!event.is_held && super::Action::RecentSessions.matches(stroke))
         {
             self.session_picker = None;
             cx.notify();

@@ -392,6 +392,8 @@ impl ProjectPicker {
     }
 }
 
+pub(super) const BROWSE_SHORTCUT: &str = "Ctrl+O";
+
 impl TerminalWindow {
     pub(super) fn open_saved_project(
         &mut self,
@@ -774,6 +776,15 @@ impl TerminalWindow {
         }
         let key = stroke.key.as_str();
         let modifiers = &stroke.modifiers;
+        if crate::desktop::actions::shortcut_matches(BROWSE_SHORTCUT, stroke)
+            && matches!(picker.form, Form::Launch { .. } | Form::Add)
+            && picker.repeat_agent().is_none()
+        {
+            if !held {
+                self.browse_for_project(window, cx);
+            }
+            return;
+        }
         if (modifiers.control || modifiers.platform)
             && picker.control == Control::WorktreeSearch
             && matches!(key, "a" | "v")
@@ -800,13 +811,6 @@ impl TerminalWindow {
                         picker.focus_control(Control::Input);
                         picker.edit(Some(&text));
                     }
-                }
-                "o" if matches!(
-                    picker.form,
-                    Form::Launch { .. } | Form::Add
-                ) =>
-                {
-                    self.browse_for_project(window, cx);
                 }
                 _ => return,
             }
@@ -1443,7 +1447,7 @@ impl TerminalWindow {
                             Control::Browse,
                             "Browse…",
                             "open-tab-browse",
-                            "Ctrl+O",
+                            BROWSE_SHORTCUT,
                         )
                     }),
             )

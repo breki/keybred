@@ -6,11 +6,11 @@ use gpui::{
     Context, Div, KeyDownEvent, StatefulInteractiveElement, Styled, Window, rgb,
 };
 
-use super::{TerminalWindow, settings};
+use super::{TerminalWindow, confirmation::ConfirmationKey, settings};
 
 #[derive(Default)]
 pub(super) struct QuitDialog {
-    quit_selected: bool,
+    pub(super) quit_selected: bool,
     error: Option<String>,
 }
 
@@ -21,20 +21,15 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let stroke = &event.keystroke;
         if let Some(dialog) = &mut self.quit_dialog {
-            if !event.is_held {
-                match stroke.key.as_str() {
-                    "enter" if dialog.quit_selected => {
-                        self.confirm_quit(window, cx);
-                    }
-                    "escape" | "enter" => self.dismiss_quit(cx),
-                    "tab" | "left" | "right" => {
-                        dialog.quit_selected = !dialog.quit_selected;
-                        cx.notify();
-                    }
-                    _ => {}
+            match ConfirmationKey::from_event(event, dialog.quit_selected) {
+                Some(ConfirmationKey::Confirm) => self.confirm_quit(window, cx),
+                Some(ConfirmationKey::Cancel) => self.dismiss_quit(cx),
+                Some(ConfirmationKey::Select(selected)) => {
+                    dialog.quit_selected = selected;
+                    cx.notify();
                 }
+                None => {}
             }
             return true;
         }
@@ -42,6 +37,7 @@ impl TerminalWindow {
     }
 
     pub(super) fn open_quit(&mut self, cx: &mut Context<Self>) {
+        self.dialog_resize_focus = None;
         self.quit_dialog = Some(QuitDialog::default());
         cx.notify();
     }

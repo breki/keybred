@@ -8,6 +8,7 @@ use gpui::{Keystroke, Pixels, Size, px, size};
 
 const MARGIN: f32 = 12.;
 const STEP: f32 = 24.;
+pub(super) const SIZE_SHORTCUTS: &str = "Alt+Arrow keys · Ctrl+Alt+M";
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct DialogSize {

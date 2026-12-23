@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
+use std::time::Instant;
 
 use alacritty_terminal::vte::{Parser, Perform};
 use serde::Deserialize;
@@ -30,6 +31,7 @@ struct Status {
     prompts: HashSet<String>,
     codex_reference: Option<CodexReference>,
     codex_worked: bool,
+    ready_since: Option<Instant>,
 }
 
 impl AgentActivity {
@@ -43,6 +45,7 @@ impl AgentActivity {
                 prompts: HashSet::new(),
                 codex_reference: None,
                 codex_worked: false,
+                ready_since: None,
             },
         }
     }
@@ -52,13 +55,11 @@ impl AgentActivity {
     }
 
     pub(crate) fn badge(&self) -> Option<Badge> {
-        if !self.status.prompts.is_empty() {
-            Some(Badge::NeedsInput)
-        } else if self.status.working {
-            Some(Badge::Working)
-        } else {
-            self.status.unread.then_some(Badge::ResponseReady)
-        }
+        self.status.badge()
+    }
+
+    pub(crate) fn ready_since(&self) -> Option<Instant> {
+        self.status.ready_since
     }
 
     #[cfg(test)]
@@ -78,7 +79,9 @@ impl AgentActivity {
     }
 
     pub(crate) fn visit(&mut self) {
+        let previous = self.status.badge();
         self.status.unread = false;
+        self.status.update_readiness(previous);
     }
 
     pub(crate) fn reset(&mut self) {
@@ -87,7 +90,29 @@ impl AgentActivity {
 }
 
 impl Status {
+    fn badge(&self) -> Option<Badge> {
+        if !self.prompts.is_empty() {
+            Some(Badge::NeedsInput)
+        } else if self.working {
+            Some(Badge::Working)
+        } else {
+            self.unread.then_some(Badge::ResponseReady)
+        }
+    }
+
+    fn update_readiness(&mut self, previous: Option<Badge>) {
+        let current = self.badge();
+        if current != previous {
+            self.ready_since = matches!(
+                current,
+                Some(Badge::NeedsInput | Badge::ResponseReady)
+            )
+            .then(Instant::now);
+        }
+    }
+
     fn update(&mut self, state: &str, id: &str) {
+        let previous = self.badge();
         match (state, id) {
             ("blocked", _) => {
                 if self.prompts.len() < 64 {
@@ -130,7 +155,29 @@ impl Status {
             }
             _ => {}
         }
+        self.update_readiness(previous);
     }
+}
+
+#[test]
+fn readiness_uses_badge_transitions_and_survives_duplicate_reports() {
+    let mut activity = AgentActivity::new(TabProgram::Codex);
+    activity.status.update("working", "");
+    assert_eq!(activity.ready_since(), None);
+    activity.status.update("blocked", "approve");
+    let blocked_at = activity.ready_since().unwrap();
+    activity.status.update("blocked", "approve");
+    activity.visit();
+    assert_eq!(activity.ready_since(), Some(blocked_at));
+    activity.status.update("clear", "approve");
+    assert_eq!(activity.ready_since(), None);
+    activity.status.update("done", "");
+    assert!(activity.ready_since().unwrap() >= blocked_at);
+    activity.visit();
+    assert_eq!(activity.ready_since(), None);
+    activity.status.update("done", "");
+    activity.reset();
+    assert_eq!(activity.ready_since(), None);
 }
 
 impl Perform for Status {

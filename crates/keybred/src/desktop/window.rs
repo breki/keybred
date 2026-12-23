@@ -8,6 +8,7 @@ use std::time::Duration;
 mod agent_launch;
 mod auxiliary;
 mod bombyx_tabs;
+mod cheatsheet;
 mod confirmation;
 mod dialogs;
 mod image_preview;
@@ -42,7 +43,7 @@ use crate::workspace::{
 
 use super::actions::Action;
 use super::icons;
-use super::tabs::Tabs;
+use super::tabs::{AttentionPass, Tabs};
 use super::window_placement::WindowPlacement;
 use super::{
     Appearance, Badge, InitialTabs, ProjectScope, RESIZE_BORDER, Shell,
@@ -161,9 +162,11 @@ impl Tab {
 
 pub(super) struct TerminalWindow {
     tabs: Tabs<Tab>,
+    attention_pass: AttentionPass,
     layout: Pane,
     auxiliary: BTreeMap<usize, Auxiliary>,
     dialog_sizes: BTreeMap<dialogs::Kind, super::dialog::DialogSize>,
+    dialog_resize_focus: Option<dialogs::Kind>,
     sidebar: SidebarState,
     bombyx_projects: Option<BTreeSet<crate::bombyx::ProjectKey>>,
     sidebar_selection: Option<sidebar::Target>,
@@ -173,6 +176,7 @@ pub(super) struct TerminalWindow {
     sidebar_scroll: ScrollHandle,
     pane_menu: Option<PaneMenu>,
     quick_actions: Option<QuickActions>,
+    cheatsheet: Option<cheatsheet::Cheatsheet>,
     appearance: Appearance,
     interface: InterfacePreferences,
     default_interface_family: Option<gpui::SharedString>,
@@ -226,12 +230,7 @@ impl TerminalWindow {
             interface.theme,
             window.appearance(),
         ));
-        let view = cx.weak_entity();
-        window
-            .observe_window_appearance(move |window, cx| {
-                let _ = view.update(cx, |view, cx| view.sync_theme(window, cx));
-            })
-            .detach();
+        Self::observe_window(window, cx);
         let projects = preferences_path
             .as_deref()
             .map(project_store)
@@ -262,12 +261,6 @@ impl TerminalWindow {
         if shell_directory.is_some() {
             sidebar::watch_session_titles(preferences_path.as_deref(), cx);
         }
-        cx.observe_window_activation(window, |view, window, cx| {
-            if window.is_window_active() {
-                view.visit_active(cx);
-            }
-        })
-        .detach();
         if let Some(tab) = tabs.active() {
             tab.view.read(cx).focus.clone().focus(window, cx);
         }
@@ -276,9 +269,11 @@ impl TerminalWindow {
             default_interface_family(cx.text_system());
         let mut view = Self {
             tabs,
+            attention_pass: AttentionPass::default(),
             layout: initial.layout,
             auxiliary: BTreeMap::new(),
             dialog_sizes: BTreeMap::new(),
+            dialog_resize_focus: None,
             sidebar: initial.sidebar,
             bombyx_projects: None,
             sidebar_selection: None,
@@ -288,6 +283,7 @@ impl TerminalWindow {
             sidebar_scroll: ScrollHandle::new(),
             pane_menu: None,
             quick_actions: None,
+            cheatsheet: None,
             appearance,
             interface,
             default_interface_family,
@@ -314,6 +310,21 @@ impl TerminalWindow {
         }
         view.restore_bombyx(window, cx);
         view
+    }
+
+    fn observe_window(window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        window
+            .observe_window_appearance(move |window, cx| {
+                let _ = view.update(cx, |view, cx| view.sync_theme(window, cx));
+            })
+            .detach();
+        cx.observe_window_activation(window, |view, window, cx| {
+            if window.is_window_active() {
+                view.visit_active(cx);
+            }
+        })
+        .detach();
     }
 
     pub(super) fn track_placement(
@@ -474,7 +485,11 @@ impl TerminalWindow {
                 TerminalEvent::Closed if view.tab(id).is_some_and(|tab| tab.location.bombyx.is_some()) => {
                     if let Some(tab) = view.tab(id) {
                         tab.view.update(cx, |terminal, cx| {
-                            terminal.status.get_or_insert_with(|| "Bombyx disconnected. Use Reconnect Bombyx terminal in Quick Actions.".into());
+                            terminal.status.get_or_insert_with(|| format!(
+                                "Bombyx disconnected. Use {} ({}) to reconnect.",
+                                Action::ReconnectTerminal.title(),
+                                Action::ReconnectTerminal.shortcut(),
+                            ));
                             cx.notify();
                         });
                     }
@@ -719,36 +734,29 @@ impl TerminalWindow {
             cx.stop_propagation();
             return;
         }
-        if modifiers.control
-            && let Some(action) = std::iter::once(Action::QuickActions)
-                .chain(Action::SEARCHABLE.iter().copied())
-                .filter(|action| {
-                    !matches!(
-                        action,
-                        Action::Settings
-                            | Action::ProjectSettings
-                            | Action::CopyMode
-                            | Action::CopySelection
-                            | Action::Paste
-                            | Action::Quit
-                    )
-                })
-                .find(|action| {
-                    action.matches(stroke)
-                        && (matches!(
-                            action,
-                            Action::NextAgentAttention
-                                | Action::NextSidebarTerminal
-                                | Action::PreviousSidebarTerminal
-                        ) || self.action_available(*action, cx))
-                })
+        if let Some(action) = std::iter::once(Action::QuickActions)
+            .chain(Action::SEARCHABLE.iter().copied())
+            .filter(|action| {
+                !matches!(
+                    action,
+                    Action::Settings
+                        | Action::ProjectSettings
+                        | Action::CopyMode
+                        | Action::CopySelection
+                        | Action::Paste
+                        | Action::Quit
+                )
+            })
+            .find(|action| {
+                action.matches(stroke)
+                    && (action.reserves_workspace_key()
+                        || self.action_available(*action, cx))
+            })
         {
             if !event.is_held
                 || matches!(
                     action,
-                    Action::NextTerminal
-                        | Action::PreviousTerminal
-                        | Action::NextSidebarTerminal
+                    Action::NextSidebarTerminal
                         | Action::PreviousSidebarTerminal
                 )
             {

@@ -116,11 +116,11 @@ fn auxiliary_focus_target(
     }
     match (axis, m.shift, m.alt, stroke.key.as_str()) {
         (Axis::Horizontal, true, false, "left")
-        | (Axis::Vertical, false, true, "up") => {
+        | (Axis::Vertical, true, false, "up") => {
             Some(PaneFocusTarget::Terminal)
         }
         (Axis::Horizontal, true, false, "right")
-        | (Axis::Vertical, false, true, "down") => {
+        | (Axis::Vertical, true, false, "down") => {
             Some(PaneFocusTarget::Auxiliary)
         }
         _ => None,
@@ -142,16 +142,16 @@ fn arrows_follow_the_auxiliary_split_without_taking_sidebar_shortcuts() {
         ),
         (
             Axis::Vertical,
-            "ctrl-alt-up",
+            "ctrl-shift-up",
             Some(PaneFocusTarget::Terminal),
         ),
         (
             Axis::Vertical,
-            "ctrl-alt-down",
+            "ctrl-shift-down",
             Some(PaneFocusTarget::Auxiliary),
         ),
-        (Axis::Vertical, "ctrl-shift-up", None),
-        (Axis::Vertical, "ctrl-shift-down", None),
+        (Axis::Vertical, "ctrl-alt-up", None),
+        (Axis::Vertical, "ctrl-alt-down", None),
         (Axis::Horizontal, "ctrl-alt-down", None),
         (Axis::Vertical, "ctrl-shift-right", None),
         (Axis::Horizontal, "ctrl-shift-alt-right", None),

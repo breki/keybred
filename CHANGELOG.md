@@ -12,11 +12,23 @@ and this project adheres to
 
 ### Added
 
+- Open a searchable Keyboard Shortcuts cheatsheet with Ctrl+Shift+/, Quick
+  Actions, or the Projects toolbar.
+
 ### Changed
+
+- Use the revised workspace, pane, Session Stream, reconnect, and dialog
+  shortcuts. Ctrl+Shift+K visits agents needing attention oldest first, and
+  Recent Terminals uses Tab to switch views and Ctrl+Enter to place a live
+  terminal.
 
 ### Fixed
 
 ### Removed
+
+- Remove opening-order terminal switching with Ctrl+Tab and Ctrl+Shift+Tab.
+  Programs running in Keybred receive those keys. Use Ctrl+Alt+K/J for
+  sidebar-order terminal switching.
 
 ## [0.19.0] - 2026-12-22
 

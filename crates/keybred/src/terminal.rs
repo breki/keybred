@@ -364,6 +364,10 @@ pub fn encode_key(key: &Key, application_cursor: bool) -> Option<Vec<u8>> {
         "escape" => vec![27],
         "backspace" if key.control => vec![8],
         "backspace" => vec![127],
+        "tab" if key.control && !key.alt => {
+            let modifier = 5 + u8::from(key.shift);
+            return Some(format!("\x1b[27;{modifier};9~").into_bytes());
+        }
         "tab" if key.shift => return Some(b"\x1b[Z".to_vec()),
         "tab" => vec![b'\t'],
         "space" if key.control => vec![0],
@@ -404,6 +408,24 @@ pub fn encode_key(key: &Key, application_cursor: bool) -> Option<Vec<u8>> {
     } else {
         Some(bytes)
     }
+}
+
+#[test]
+fn terminal_tab_forwarding_preserves_the_control_modifier() {
+    let mut tab = Key::text("tab");
+    assert_eq!(encode_key(&tab, false).as_deref(), Some(&b"\t"[..]));
+    tab.shift = true;
+    assert_eq!(encode_key(&tab, false).as_deref(), Some(&b"\x1b[Z"[..]));
+    tab.control = true;
+    assert_eq!(
+        encode_key(&tab, false).as_deref(),
+        Some(&b"\x1b[27;6;9~"[..])
+    );
+    tab.shift = false;
+    assert_eq!(
+        encode_key(&tab, false).as_deref(),
+        Some(&b"\x1b[27;5;9~"[..])
+    );
 }
 
 fn named_sequence(key: &Key, application_cursor: bool) -> Option<Vec<u8>> {
