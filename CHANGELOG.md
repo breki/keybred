@@ -12,6 +12,16 @@ and this project adheres to
 
 ### Added
 
+### Changed
+
+### Fixed
+
+### Removed
+
+## [0.20.0] - 2026-12-23
+
+### Added
+
 - Open a searchable Keyboard Shortcuts cheatsheet with Ctrl+Shift+/, Quick
   Actions, or the Projects toolbar.
 
