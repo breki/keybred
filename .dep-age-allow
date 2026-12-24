@@ -8,6 +8,7 @@
 # is 14 days old.
 serde_json@1.0.157  # RUSTSEC-2026-0649, -0650, -0659; prune 2026-12-21
 pin-project-lite@0.2.19  # soundness fix; predecessors yanked; prune 2026-12-16
+rustbase-xtask@0.5.0  # first-party Rustbase release; prune 2027-01-07
 # Registry ages and yank status verified on 2026-12-13. The current
 # rustbase-xtask checker omits these suffixed versions from its listing.
 # Remove these entries when the upstream checker handles their versions.
