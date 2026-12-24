@@ -13,9 +13,21 @@ npm project configured. Keep the default coverage and duplication limits.
 
 ## Updating
 
-Check the candidate's publication age with `cargo xtask dep-age cargo
-rustbase-xtask <version>`. Update the pin, resolve only the relevant
-packages, and run dependency preflight before compiling the new version.
+Keybred waives the publication cooldown for its first-party
+`rustbase-xtask` releases. For a fresh version, land its exact waiver in
+`.dep-age-allow` on the base in a separate push before the dependency
+update. For local checks before that push, set `KEYBRED_DEP_AGE_ALLOW`
+to the exact `name@version` pin. The usual cooldown still applies to transitive
+dependencies. Build xtask before changing its dependency pin so you have
+an executable from the previous version. Then update the pin, resolve only
+the relevant packages, and run `dep-age-check` with the waiver using that
+executable (`target/debug/xtask` or `target/debug/xtask.exe`). For updates
+that need no waiver, use `dep-preflight` from the same executable.
+
+```bash
+KEYBRED_DEP_AGE_ALLOW=rustbase-xtask@0.5.0 target/debug/xtask dep-age-check
+```
+
 Then run `cargo xtask validate`. Do not copy upstream library sources.
 Compare API use in the project glue against the published version; the
 upstream main branch can use APIs that are not released yet.
@@ -31,6 +43,14 @@ The default optional groups are `template-tools` and `clean-cache`.
 The retained `frontend` group is disabled by default and has no
 application or npm dependencies here. Clippy still checks each group
 alone and all groups disabled, so shared glue remains linted.
+
+The `clean-cache` feature exposes Rustbase's `cargo xtask cleanup`.
+Preview a tier before applying it. To perform the previous
+incremental-only cleanup, run:
+
+```bash
+cargo xtask cleanup --apply --tier incremental
+```
 
 ## Template sync
 

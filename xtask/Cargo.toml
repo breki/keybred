@@ -26,20 +26,10 @@ frontend = ["rustbase-xtask/frontend"]
 # `backfeed-diff`, `backfeed-record`. A derived project keeps it
 # to go on syncing and logging feedback.
 template-tools = []
-# `clean-cache`: empties `target/{debug,release}/incremental/`
-# (never following a symlink or, on Windows, a reparse point), a
-# manual tool for a target dir grown large.
-clean-cache = ["dep:windows-sys"]
+# `clean-cache`: exposes the shared, preview-first cleanup command.
+clean-cache = ["rustbase-xtask/clean-cache"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 serde_json = "1.0.157"
-rustbase-xtask = { version = "=0.3.0", features = ["clap"] }
-
-# Used only for the canonical
-# `FILE_ATTRIBUTE_REPARSE_POINT` constant in
-# `clean_cache::is_reparse_or_symlink_meta` -- pulling the
-# value from windows-sys avoids a hand-typed Win32
-# magic number diverging from the OS header.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"], optional = true }
+rustbase-xtask = { version = "=0.5.0", features = ["clap"] }

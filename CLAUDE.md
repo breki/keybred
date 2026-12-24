@@ -81,7 +81,7 @@ cargo xtask changelog promote --version <v> --date <d>
 cargo xtask version-sync
 cargo xtask verify-release-tag <tag>
 cargo xtask todo <list|add|done> ...
-cargo xtask clean-cache
+cargo xtask cleanup           # preview workspace build-cache cleanup
 ```
 
 Never use raw `cargo test` or `cargo clippy`; use xtask. The release
@@ -245,6 +245,11 @@ Use the shared supply-chain guidance for the Rust dependency graph.
 The project uses the published rustbase-xtask library and has no npm
 dependency phases. Use `KEYBRED_AUDIT_TIMEOUT_SECS` for the audit
 timeout and `KEYBRED_DEP_AGE_ALLOW` for a local cooldown allowance.
+
+Keybred waives the cooldown for first-party crates published from the
+Rustbase repository, including `rustbase-xtask`. Verify the release, then
+record the exact version in `.dep-age-allow` and land the waiver on the
+base before adopting it. Third-party dependencies use the normal cooldown.
 The CI notice check selects the private `keybred` application package.
 
 Keybred records validated source tags. For an exposure assessment,

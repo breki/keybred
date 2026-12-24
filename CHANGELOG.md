@@ -14,6 +14,10 @@ and this project adheres to
 
 ### Changed
 
+- Use Rustbase xtask 0.5.0 and its preview-first cleanup command. Use cargo
+  xtask cleanup --apply --tier incremental for the former incremental-only
+  cleanup.
+
 ### Fixed
 
 ### Removed

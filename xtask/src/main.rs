@@ -2,8 +2,6 @@
 // declared in `Cargo.toml`.
 #[cfg(feature = "template-tools")]
 mod backfeed;
-#[cfg(feature = "clean-cache")]
-mod clean_cache;
 #[cfg(feature = "template-tools")]
 mod feedback;
 mod helpers;
@@ -44,10 +42,6 @@ enum XCommand {
         #[arg(long, value_name = "GATE")]
         skip: Vec<String>,
     },
-    /// Empty `target/{debug,release}/incremental/` while
-    /// keeping the dirs themselves (manual invocation only)
-    #[cfg(feature = "clean-cache")]
-    CleanCache,
     /// Print a downstream's template-feedback entries on or
     /// after its backfeed-ledger watermark (the `/template-
     /// backfeed` delta; requires the downstream path)
@@ -110,8 +104,6 @@ fn main() {
     let result = match cli.command {
         XCommand::Lib(cmd) => cli::run(cmd, &tasks_config()),
         XCommand::Validate { check, skip } => validate::validate(check, &skip),
-        #[cfg(feature = "clean-cache")]
-        XCommand::CleanCache => clean_cache::clean_cache(),
         #[cfg(feature = "template-tools")]
         XCommand::BackfeedDiff {
             downstream_path,
