@@ -589,6 +589,7 @@ impl TerminalView {
                     cursor: None,
                 },
                 rows: Vec::new(),
+                background: None,
                 metrics: None,
                 bounds: None,
             })),
@@ -987,22 +988,22 @@ impl Render for TerminalView {
     ) -> impl IntoElement {
         // Terminal output can change the cell beneath a stationary pointer.
         self.refresh_link_hover();
-        let model = self.model.clone();
-        let session = self.session.clone();
-        let dimensions = self.dimensions.clone();
-        let paint_cache = self.paint_cache.clone();
         let colors = ui_colors(cx);
+        let background = self.model.borrow().theme.background;
+        let inactive = colors.scheme.inactive_background(background);
         div()
             .id("terminal-surface")
             .relative()
             .flex_1()
             .w_full()
+            .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(self.model.borrow().theme.background))
+            .bg(rgb(inactive))
             .track_focus(&self.focus)
+            .focus(|style| style.bg(rgb(background)))
             .when(self.link_hover, Styled::cursor_pointer)
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
@@ -1024,55 +1025,7 @@ impl Render for TerminalView {
                 cx.listener(Self::terminal_mouse_up),
             )
             .on_scroll(cx.listener(Self::scroll))
-            .child(
-                canvas(
-                    move |bounds, _, _| bounds,
-                    move |bounds, _, window, cx| {
-                        let (width, height) =
-                            paint_cache.borrow_mut().metrics(window);
-                        let physical_cell = grid_dimensions(
-                            (width * window.scale_factor()).into(),
-                            (height * window.scale_factor()).into(),
-                            1.0,
-                            1.0,
-                        );
-                        model
-                            .borrow_mut()
-                            .set_cell_pixels(physical_cell.0, physical_cell.1);
-                        let grid = grid_dimensions(
-                            (bounds.size.width - px(TERMINAL_PADDING * 2.))
-                                .into(),
-                            (bounds.size.height - px(TERMINAL_PADDING * 2.))
-                                .into(),
-                            width.into(),
-                            height.into(),
-                        );
-                        if dimensions.get() != grid {
-                            match session.resize(grid.0, grid.1) {
-                                Ok(()) => {
-                                    model.borrow_mut().resize(
-                                        usize::from(grid.0),
-                                        usize::from(grid.1),
-                                    );
-                                    dimensions.set(grid);
-                                }
-                                Err(error) => eprintln!("{error}"),
-                            }
-                        }
-                        paint_cache.borrow_mut().paint(
-                            &model.borrow(),
-                            bounds,
-                            width,
-                            height,
-                            window,
-                            cx,
-                        );
-                    },
-                )
-                .flex_1()
-                .w_full()
-                .min_h_0(),
-            )
+            .child(self.terminal_canvas(background, inactive))
             .children(self.status.as_ref().map(|status| {
                 div().text_color(rgb(colors.error)).child(status.clone())
             }))
@@ -1082,6 +1035,63 @@ impl Render for TerminalView {
                     .copy_mode()
                     .map(|mode| copy_mode_hint(mode, colors)),
             )
+    }
+}
+
+impl TerminalView {
+    fn terminal_canvas(
+        &self,
+        background: u32,
+        inactive: u32,
+    ) -> impl IntoElement {
+        let model = self.model.clone();
+        let session = self.session.clone();
+        let dimensions = self.dimensions.clone();
+        let paint_cache = self.paint_cache.clone();
+        let focus = self.focus.clone();
+        canvas(
+            move |bounds, _, _| bounds,
+            move |bounds, _, window, cx| {
+                let (width, height) = paint_cache.borrow_mut().metrics(window);
+                let physical_cell = grid_dimensions(
+                    (width * window.scale_factor()).into(),
+                    (height * window.scale_factor()).into(),
+                    1.0,
+                    1.0,
+                );
+                model
+                    .borrow_mut()
+                    .set_cell_pixels(physical_cell.0, physical_cell.1);
+                let grid = grid_dimensions(
+                    (bounds.size.width - px(TERMINAL_PADDING * 2.)).into(),
+                    (bounds.size.height - px(TERMINAL_PADDING * 2.)).into(),
+                    width.into(),
+                    height.into(),
+                );
+                if dimensions.get() != grid {
+                    match session.resize(grid.0, grid.1) {
+                        Ok(()) => {
+                            model.borrow_mut().resize(
+                                usize::from(grid.0),
+                                usize::from(grid.1),
+                            );
+                            dimensions.set(grid);
+                        }
+                        Err(error) => eprintln!("{error}"),
+                    }
+                }
+                let mut cache = paint_cache.borrow_mut();
+                cache.set_background(if focus.is_focused(window) {
+                    background
+                } else {
+                    inactive
+                });
+                cache.paint(&model.borrow(), bounds, width, height, window, cx);
+            },
+        )
+        .flex_1()
+        .w_full()
+        .min_h_0()
     }
 }
 
@@ -1256,11 +1266,19 @@ struct PaintCache {
     appearance: Appearance,
     frame: Frame,
     rows: Vec<CachedRow>,
+    background: Option<u32>,
     metrics: Option<(Pixels, Pixels)>,
     bounds: Option<Bounds<Pixels>>,
 }
 
 impl PaintCache {
+    fn set_background(&mut self, background: u32) {
+        if self.background != Some(background) {
+            self.background = Some(background);
+            self.rows.clear();
+        }
+    }
+
     fn set_appearance(&mut self, appearance: Appearance) {
         if self.appearance != appearance {
             self.appearance = appearance;
@@ -1304,7 +1322,11 @@ impl PaintCache {
             {
                 continue;
             }
-            let plan = RowPlan::with_theme(cells, model.theme);
+            let plan = RowPlan::with_theme(
+                cells,
+                model.theme,
+                self.background.unwrap_or(model.theme.background),
+            );
             let text = plan
                 .text
                 .into_iter()

@@ -12,8 +12,8 @@ use gpui::{
     App, AppContext, ClipboardItem, Context, CursorStyle, Div, Entity,
     FocusHandle, Font, FontStyle, FontWeight, HighlightStyle,
     InteractiveElement, InteractiveText, IntoElement, KeyDownEvent,
-    ListAlignment, ListOffset, ListState, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText,
+    ListAlignment, ListOffset, ListState, MouseButton, ParentElement, Pixels,
+    Render, StatefulInteractiveElement, StrikethroughStyle, Styled, StyledText,
     UnderlineStyle, WeakEntity, Window, div, img, list, px, relative, rgb,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -26,7 +26,7 @@ use crate::transcript::{
     Update,
 };
 
-use super::{Tab, TerminalWindow, panes, settings};
+use super::{Tab, TerminalWindow, settings};
 use crate::desktop::{TerminalView, UiColors, ui_colors};
 
 const HISTORY_PAGE_SIZE: usize = 200;
@@ -440,12 +440,24 @@ fn batch_status(results: &[BatchResult]) -> String {
     labels.join(" · ")
 }
 
+#[derive(Clone, Copy)]
+struct Monospace<'a> {
+    font: &'a Font,
+    size: Pixels,
+}
+
+impl Monospace<'_> {
+    fn style(self, element: Div) -> Div {
+        element.font(self.font.clone()).text_size(self.size)
+    }
+}
+
 fn batch_call_details(
     call: &BatchCall,
     result: Option<&BatchResult>,
     strip: impl Fn(String) -> Div,
     muted: gpui::Rgba,
-    monospace: &Font,
+    monospace: Monospace<'_>,
 ) -> Div {
     let status = result
         .and_then(|result| result.exit)
@@ -466,9 +478,13 @@ fn batch_call_details(
                 ),
         )
         .children(call.summary.as_ref().map(|summary| strip(summary.clone())))
-        .children(result.filter(|result| !result.output.is_empty()).map(
-            |result| div().font(monospace.clone()).child(result.output.clone()),
-        ))
+        .children(
+            result
+                .filter(|result| !result.output.is_empty())
+                .map(|result| {
+                    monospace.style(div()).child(result.output.clone())
+                }),
+        )
 }
 
 fn wait_check_label(result: &ToolResult) -> String {
@@ -668,7 +684,7 @@ impl Activity {
         &self,
         colors: UiColors,
         background: u32,
-        monospace: &Font,
+        monospace: Monospace<'_>,
         images: Option<&ImageLinks>,
     ) -> Div {
         if matches!(self.kind, ToolKind::Command | ToolKind::Batch) {
@@ -716,7 +732,7 @@ impl Activity {
             )
             .when(!self.expanded, |div| {
                 div.children(self.command.as_deref().map(|command| {
-                    gpui::div().font(monospace.clone()).truncate().child(
+                    monospace.style(gpui::div()).truncate().child(
                         command.lines().next().unwrap_or(command).to_owned(),
                     )
                 }))
@@ -726,7 +742,7 @@ impl Activity {
                 div()
                     .min_w_0()
                     .child(div().text_color(rgb(muted)).child(label))
-                    .child(div().font(monospace.clone()).child(text.to_owned()))
+                    .child(monospace.style(div()).child(text.to_owned()))
             }))
             .children(self.images().iter().enumerate().map(|(index, image)| {
                 render_block(
@@ -754,11 +770,14 @@ impl Activity {
             })
     }
 
-    fn wait_checks(&self, monospace: &Font) -> impl Iterator<Item = Div> {
-        self.visible_wait_checks().map(|result| {
+    fn wait_checks(
+        &self,
+        monospace: Monospace<'_>,
+    ) -> impl Iterator<Item = Div> {
+        self.visible_wait_checks().map(move |result| {
             div().child(wait_check_label(result)).children(
                 (!result.output.is_empty()).then(|| {
-                    div().font(monospace.clone()).child(result.output.clone())
+                    monospace.style(div()).child(result.output.clone())
                 }),
             )
         })
@@ -768,32 +787,35 @@ impl Activity {
         &self,
         colors: UiColors,
         background: u32,
-        monospace: &Font,
+        monospace: Monospace<'_>,
         images: Option<&ImageLinks>,
     ) -> Div {
         let paired = self.paired_batch_results();
-        let caption = self.command.clone().unwrap_or_else(|| {
-            if self.batch.calls.is_empty() {
-                self.title.clone()
-            } else {
-                self.batch
-                    .calls
-                    .iter()
-                    .map(|call| call.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            }
-        });
+        let marker = if self.expanded { "▾" } else { "▸" };
+        let caption = if let Some(command) = &self.command {
+            format!("{marker} {command}")
+        } else if self.batch.calls.is_empty() {
+            format!("{marker} {}", self.title)
+        } else {
+            let names = self
+                .batch
+                .calls
+                .iter()
+                .map(|call| call.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            format!("{marker} {names}")
+        };
         let muted =
             rgb(crate::terminal::readable_text(colors.muted, background));
         let strip = |text: String| {
-            div()
+            monospace
+                .style(div())
                 .min_w_0()
                 .rounded_sm()
                 .px_2()
                 .bg(rgb(colors.background))
                 .text_color(rgb(colors.foreground))
-                .font(monospace.clone())
                 .child(text)
         };
         let per_call =
@@ -803,89 +825,63 @@ impl Activity {
             });
         div()
             .flex()
-            .gap_2()
-            .child(self.execution_gutter(colors))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        strip(caption).when(!self.expanded, Styled::truncate),
-                    )
-                    .children(per_call.filter(|_| self.expanded))
-                    .children(
-                        self.expanded
-                            .then(|| self.title.strip_prefix("Run command · "))
-                            .flatten()
-                            .map(|description| {
-                                div()
-                                    .text_color(muted)
-                                    .child(description.to_owned())
-                            }),
-                    )
-                    .children(
-                        self.details()
-                            .filter(|(label, _)| *label != "Command")
-                            .map(|(label, text)| {
-                                div()
-                                    .child(div().text_color(muted).child(label))
-                                    .child(
-                                        div()
-                                            .font(monospace.clone())
-                                            .child(text.to_owned()),
-                                    )
-                            }),
-                    )
-                    .children(self.images().iter().enumerate().map(
-                        |(index, image)| {
-                            render_block(
-                                image,
-                                colors,
-                                background,
-                                monospace,
-                                images,
-                                index,
-                                BlockControls::default(),
-                            )
-                        },
-                    )),
+            .flex_col()
+            .min_w_0()
+            .gap_1()
+            .child(strip(caption).when(!self.expanded, Styled::truncate))
+            .children(per_call.filter(|_| self.expanded))
+            .children(
+                self.expanded
+                    .then(|| self.title.strip_prefix("Run command · "))
+                    .flatten()
+                    .map(|description| {
+                        div().text_color(muted).child(description.to_owned())
+                    }),
             )
+            .children(
+                self.details().filter(|(label, _)| *label != "Command").map(
+                    |(label, text)| {
+                        div().child(div().text_color(muted).child(label)).child(
+                            monospace.style(div()).child(text.to_owned()),
+                        )
+                    },
+                ),
+            )
+            .children(self.images().iter().enumerate().map(|(index, image)| {
+                render_block(
+                    image,
+                    colors,
+                    background,
+                    monospace,
+                    images,
+                    index,
+                    BlockControls::default(),
+                )
+            }))
     }
 
-    fn execution_gutter(&self, colors: UiColors) -> Div {
+    fn execution_status(
+        &self,
+        colors: UiColors,
+    ) -> (&'static str, u32, Option<String>) {
         let result = self.result.as_ref();
-        let (mark, color) = if result.is_some_and(|result| result.failed) {
-            ("!", colors.error)
+        let (mark, color, label) = if result.is_some_and(|result| result.failed)
+        {
+            ("!", colors.error, Some(self.status().to_owned()))
         } else if result.is_none_or(ToolResult::is_running) {
-            ("·", colors.attention)
+            ("·", colors.attention, Some(self.status().to_owned()))
         } else {
-            ("✓", colors.success)
+            ("✓", colors.success, None)
         };
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .rounded_sm()
-            .px_1()
-            .bg(rgb(colors.panel))
-            .text_color(rgb(crate::terminal::readable_text(
-                colors.foreground,
-                colors.panel,
-            )))
-            .child(if self.expanded { "▾" } else { "▸" })
-            .child(
-                div()
-                    .text_color(rgb(crate::terminal::readable_text(
-                        color,
-                        colors.panel,
-                    )))
-                    .child(mark),
+        let label = if self.kind == ToolKind::Batch {
+            Some(
+                self.paired_batch_results()
+                    .map_or_else(|| self.status().to_owned(), batch_status),
             )
+        } else {
+            label
+        };
+        (mark, color, label)
     }
 
     fn output_placeholder(&self) -> Option<&'static str> {
@@ -902,6 +898,34 @@ impl Activity {
             .is_none()
             .then_some("No details recorded")
     }
+}
+
+#[test]
+fn command_footer_keeps_the_status_even_without_timing() {
+    let colors = UiColors::resolve(
+        crate::preferences::ThemePreference::Dark,
+        gpui::WindowAppearance::Dark,
+    );
+    let mut activity = Activity {
+        kind: ToolKind::Command,
+        ..Activity::default()
+    };
+    assert_eq!(
+        activity.execution_status(colors),
+        ("·", colors.attention, Some("No result yet".into()))
+    );
+    activity.result = Some(ToolResult::default());
+    assert_eq!(
+        activity.execution_status(colors),
+        ("✓", colors.success, None)
+    );
+    let result = activity.result.as_mut().unwrap();
+    result.failed = true;
+    result.status = Some("Failed · exit 2".into());
+    assert_eq!(
+        activity.execution_status(colors),
+        ("!", colors.error, Some("Failed · exit 2".into()))
+    );
 }
 
 #[test]
@@ -1753,7 +1777,12 @@ impl TranscriptPanel {
         let images = self.image_links(row);
         let colors = ui_colors(cx);
         let cache = self.terminal.read(cx).paint_cache.borrow();
-        let monospace = &cache.appearance.font;
+        let compact_size =
+            window.text_style().font_size.to_pixels(window.rem_size()) * 0.85;
+        let monospace = Monospace {
+            font: &cache.appearance.font,
+            size: compact_size,
+        };
         let user = row.role == Role::User && row.activity.is_none();
         let starts_bubble = row.first
             || row.activity.is_some()
@@ -1767,7 +1796,7 @@ impl TranscriptPanel {
             colors,
         );
         let generation = self.generation;
-        let footer = self.row_footer(index, window, colors, background);
+        let footer = self.row_footer(index, compact_size, colors, background);
         let copy = self.code_copy_button(index, panel.clone(), cx);
         div()
             .id(("transcript-row", index))
@@ -1838,7 +1867,7 @@ impl TranscriptPanel {
     fn row_footer(
         &self,
         index: usize,
-        window: &Window,
+        compact_size: Pixels,
         colors: UiColors,
         background: u32,
     ) -> Option<Div> {
@@ -1857,41 +1886,47 @@ impl TranscriptPanel {
             row.activity.as_deref().and_then(Activity::wall_time),
             timestamp,
         );
-        let status = row.activity.as_ref().and_then(|activity| match activity
-            .kind
-        {
-            ToolKind::Batch => Some(
-                activity
-                    .paired_batch_results()
-                    .map_or_else(|| activity.status().to_owned(), batch_status),
-            ),
-            ToolKind::Command
-                if activity.result.as_ref().is_none_or(|result| {
-                    result.failed || result.is_running()
-                }) =>
-            {
-                Some(activity.status().to_owned())
-            }
-            _ => None,
-        });
+        let status = row
+            .activity
+            .as_ref()
+            .filter(|activity| {
+                matches!(activity.kind, ToolKind::Command | ToolKind::Batch)
+            })
+            .map(|activity| {
+                let (mark, color, label) = activity.execution_status(colors);
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(rgb(crate::terminal::readable_text(
+                                color, background,
+                            )))
+                            .child(mark),
+                    )
+                    .children(
+                        label.map(|label| {
+                            div().min_w_0().truncate().child(label)
+                        }),
+                    )
+            });
         if footer.is_none() && status.is_none() {
             return None;
         }
-        let message_size =
-            window.text_style().font_size.to_pixels(window.rem_size());
         Some(
             div()
                 .flex()
                 .justify_between()
                 .gap_2()
-                .text_size(message_size * 0.85)
+                .text_size(compact_size)
                 .text_color(rgb(timestamp_color))
-                .child(div().min_w_0().truncate().children(status))
-                .children(
-                    footer.map(|label| {
-                        div().flex_none().text_right().child(label)
-                    }),
-                ),
+                .children(status)
+                .children(footer.map(|label| {
+                    div().ml_auto().flex_none().text_right().child(label)
+                })),
         )
     }
 
@@ -1946,7 +1981,7 @@ fn render_block(
     block: &Block,
     colors: UiColors,
     background: u32,
-    monospace: &Font,
+    monospace: Monospace<'_>,
     images: Option<&ImageLinks>,
     slot: usize,
     controls: BlockControls,
@@ -2030,9 +2065,7 @@ fn render_block(
         }))
         .child(
             div()
-                .when(block.kind == BlockKind::Code, |div| {
-                    div.font(monospace.clone())
-                })
+                .when(block.kind == BlockKind::Code, |div| monospace.style(div))
                 .child(text),
         )
         .when(
@@ -2069,11 +2102,10 @@ fn highlight(
 impl Render for TranscriptPanel {
     fn render(
         &mut self,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = ui_colors(cx);
-        let focused = self.focus.is_focused(window);
         let panel = cx.weak_entity();
         let links_selected = self
             .selection
@@ -2099,7 +2131,8 @@ impl Render for TranscriptPanel {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .bg(rgb(colors.background))
+            .bg(rgb(colors.scheme.inactive_background(colors.background)))
+            .focus(|style| style.bg(rgb(colors.background)))
             .text_color(rgb(colors.foreground))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left, cx.listener(|panel, _, window, cx| {
@@ -2107,7 +2140,7 @@ impl Render for TranscriptPanel {
                 panel.focus.focus(window, cx);
                 cx.stop_propagation();
             }))
-            .child(self.header(focused, cx))
+            .child(self.header(cx))
             .children((self.list.item_count() > 0 && self.status == Status::UnreadableLog).then(|| {
                 gpui::div().px_3().py_1().text_color(rgb(colors.error)).child(empty)
             }))
@@ -2125,12 +2158,11 @@ impl Render for TranscriptPanel {
                 } else {
                     "↑ ↓ Select · Enter Copy code / Toggle activity · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy selection · Ctrl+Shift+M Copy message · Esc Terminal"
                 }))
-            .children(focused.then(|| panes::focus_stripe(colors)))
     }
 }
 
 impl TranscriptPanel {
-    fn header(&self, focused: bool, cx: &Context<Self>) -> Div {
+    fn header(&self, cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
         div()
             .flex()
@@ -2146,7 +2178,6 @@ impl TranscriptPanel {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Session Stream"),
             )
-            .children(focused.then(|| panes::focus_badge("Focused", colors)))
             .children(self.history_start.filter(|&start| start > 0).map(|_| {
                 settings::key_icon_button(
                     cx,

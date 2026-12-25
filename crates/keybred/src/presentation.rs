@@ -1,6 +1,6 @@
 //! Grid-aligned drawing plans, independent of the native renderer.
 
-use crate::terminal::{CellSnapshot, TerminalTheme};
+use crate::terminal::{CellSnapshot, TerminalTheme, readable_text};
 
 /// Adjacent cells with one background color.
 #[derive(Debug)]
@@ -51,12 +51,14 @@ pub struct RowPlan {
 impl RowPlan {
     /// Group ASCII cells while keeping Unicode and hidden cells aligned.
     pub fn new(cells: &[CellSnapshot]) -> Self {
-        Self::with_theme(cells, TerminalTheme::default())
+        let theme = TerminalTheme::default();
+        Self::with_theme(cells, theme, theme.background)
     }
 
     pub(crate) fn with_theme(
         cells: &[CellSnapshot],
         theme: TerminalTheme,
+        pane_background: u32,
     ) -> Self {
         let mut plan = Self {
             backgrounds: Vec::new(),
@@ -85,7 +87,17 @@ impl RowPlan {
             let foreground = match previous_colors {
                 Some((previous, adjusted)) if previous == colors => adjusted,
                 _ => {
-                    let adjusted = theme.readable_text(colors.0, colors.1);
+                    let adjusted = if colors.1 == theme.background
+                        && pane_background != theme.background
+                    {
+                        if colors.0 == colors.1 {
+                            pane_background
+                        } else {
+                            readable_text(colors.0, pane_background)
+                        }
+                    } else {
+                        theme.readable_text(colors.0, colors.1)
+                    };
                     previous_colors = Some((colors, adjusted));
                     adjusted
                 }

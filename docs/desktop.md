@@ -180,7 +180,8 @@ select the block, choose a link with Left or Right, and press Enter.
 
 Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see its details. The collapsed
-command card shows the command, and a tool batch lists its tool names.
+command card shows the command in a strip, and a tool batch lists its tool
+names. The footer shows status on the left and timing on the right.
 Expanding a tool batch pairs each call's input and output where the log
 records their order. Output that can't be paired stays with the batch.
 Consecutive checks that wait for the same task share a card and total wait
@@ -272,8 +273,10 @@ Use the sidebar’s **⋯** menu to show a running terminal to the right of or
 below the focused pane, or to replace that pane. You can also drag a live
 terminal from the sidebar onto the right or bottom edge of another pane.
 **Layout** arranges visible panes as a main pane with a stack, a grid, or
-the active pane only. Each pane identifies its project and terminal. The
-outlined pane receives keyboard input.
+the active pane only. The tinted header identifies the active terminal
+and its attached Session Stream or Shell, when visible. In a split, the
+lighter pane has keyboard focus. During keyboard resizing, the divider
+has focus.
 
 Open **Recent agent sessions** with Ctrl+Shift+S. It reads local Codex
 and Claude Code history and

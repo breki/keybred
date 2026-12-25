@@ -1,7 +1,7 @@
 use gpui::{App, Global, WindowAppearance};
 
 use crate::preferences::ThemePreference;
-use crate::terminal::{ColorScheme, TerminalTheme, mix_color};
+use crate::terminal::{ColorScheme, TerminalTheme};
 
 #[derive(Clone, Copy)]
 pub(super) struct UiColors {
@@ -39,14 +39,6 @@ impl UiColors {
             ThemePreference::Light => false,
         };
         if dark { Self::DARK } else { Self::LIGHT }
-    }
-
-    pub(super) fn project_border(self, accent: u32) -> u32 {
-        mix_color(
-            self.border,
-            crate::terminal::readable_text(accent, self.panel),
-            75,
-        )
     }
 
     const DARK: Self = Self {
@@ -122,10 +114,8 @@ mod tests {
             let dark = UiColors::resolve(ThemePreference::Dark, appearance);
             assert!(light.scheme == ColorScheme::Light);
             assert!(dark.scheme == ColorScheme::Dark);
-            assert_ne!(
-                light.project_border(0x89_b4_fa),
-                dark.project_border(0x89_b4_fa)
-            );
+            assert_ne!(light.selected, light.panel);
+            assert_ne!(dark.selected, dark.panel);
         }
     }
 }

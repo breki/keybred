@@ -24,6 +24,18 @@ pub(crate) enum ColorScheme {
     Light,
 }
 
+impl ColorScheme {
+    pub(crate) fn inactive_background(self, background: u32) -> u32 {
+        let shade = match self {
+            // Even the brightest project tint must stay darker than the
+            // untinted Session Stream when the stream has focus.
+            Self::Dark => 65,
+            Self::Light => 8,
+        };
+        mix_color(background, 0, shade)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TerminalTheme {
     pub(crate) background: u32,
@@ -187,6 +199,55 @@ mod theme_tests {
     }
 
     #[test]
+    fn project_tints_preserve_focus_contrast_in_both_directions() {
+        for scheme in [ColorScheme::Dark, ColorScheme::Light] {
+            let stream = TerminalTheme::new(scheme, None).background;
+            let inactive_stream = scheme.inactive_background(stream);
+            for color in ProjectColor::ALL {
+                let terminal =
+                    TerminalTheme::new(scheme, Some(color.rgb())).background;
+                let inactive_terminal = scheme.inactive_background(terminal);
+                assert!(
+                    luminance(terminal) > luminance(inactive_stream),
+                    "{color:?}"
+                );
+                assert!(
+                    luminance(stream) > luminance(inactive_terminal),
+                    "{color:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn inactive_panes_darken_default_cells_and_keep_text_readable() {
+        for scheme in [ColorScheme::Dark, ColorScheme::Light] {
+            let mut model = TerminalModel::new(8, 2);
+            let theme =
+                TerminalTheme::new(scheme, Some(ProjectColor::Blue.rgb()));
+            model.theme = theme;
+            model.feed(b"\x1b[38;2;118;118;118mA\x1b[37;40mB");
+            let frame = model.frame();
+            let background = scheme.inactive_background(theme.background);
+            assert!(luminance(background) < luminance(theme.background));
+            let plan = crate::presentation::RowPlan::with_theme(
+                &frame.cells[..frame.columns],
+                theme,
+                background,
+            );
+            assert!(
+                contrast_ratio(
+                    luminance(plan.text[0].foreground),
+                    luminance(background)
+                ) >= 4.5
+            );
+            assert_eq!(plan.backgrounds[0].column, 1);
+            assert_eq!(plan.backgrounds[0].color, frame.cells[1].background);
+            assert_eq!(plan.text[1].foreground, frame.cells[1].foreground);
+        }
+    }
+
+    #[test]
     fn row_shaping_lifts_dark_text_without_painting_default_background_cells() {
         let mut model = TerminalModel::new(8, 2);
         model.theme = TerminalTheme::new(
@@ -198,6 +259,7 @@ mod theme_tests {
         let plan = crate::presentation::RowPlan::with_theme(
             &frame.cells[..frame.columns],
             model.theme,
+            model.theme.background,
         );
         assert!(plan.backgrounds.is_empty());
         assert_eq!(plan.text[0].text, "dark");

@@ -15,7 +15,7 @@ use crate::workspace::{AuxiliaryPane, AuxiliaryState};
 
 use super::{
     Action, TerminalRole, TerminalView, TerminalWindow, live_view::LiveView,
-    panes, settings, ui_colors,
+    settings, ui_colors,
 };
 
 struct ShellPane {
@@ -529,7 +529,7 @@ impl TerminalWindow {
     pub(super) fn render_auxiliary_split(
         &self,
         id: usize,
-        primary: Div,
+        primary: Entity<TerminalView>,
         window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -553,9 +553,7 @@ impl TerminalWindow {
                 .map(|view| view.render().into_any_element()),
             AuxiliaryPane::Shell => auxiliary.shell().map(|shell| {
                 let focus = shell.read(cx).focus.clone();
-                let focused = focus.is_focused(window);
                 div()
-                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -571,9 +569,6 @@ impl TerminalWindow {
                         }),
                     )
                     .child(shell.clone())
-                    .children(
-                        focused.then(|| panes::focus_stripe(ui_colors(cx))),
-                    )
                     .into_any_element()
             }),
         };

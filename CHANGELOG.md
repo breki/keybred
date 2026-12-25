@@ -17,6 +17,10 @@ and this project adheres to
 - Use Rustbase xtask 0.5.0 and its preview-first cleanup command. Use cargo
   xtask cleanup --apply --tier incremental for the former incremental-only
   cleanup.
+- Identify the active terminal with a tinted header and darken unfocused panes.
+  These cues replace focus badges, stripes and pane outlines.
+- Use smaller monospace text in Session Stream. Command and batch cards show
+  status on the left and wall time and timestamps on the right.
 
 ### Fixed
 

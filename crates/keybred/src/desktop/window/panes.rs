@@ -1,6 +1,6 @@
 //! Layout and placement of already running terminals.
 
-use super::super::{UiColors, ui_colors};
+use super::super::ui_colors;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -16,26 +16,6 @@ use crate::session::TabProgram;
 use super::{Action, Tab, TerminalWindow, settings};
 
 pub(super) const LAST_MENU_OPTION: usize = 2;
-
-pub(super) fn focus_stripe(colors: UiColors) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .h(px(3.))
-        .bg(rgb(colors.accent))
-}
-
-pub(super) fn focus_badge(label: &'static str, colors: UiColors) -> Div {
-    div()
-        .flex_none()
-        .rounded_sm()
-        .px_1()
-        .bg(rgb(colors.accent))
-        .text_color(rgb(colors.on_accent))
-        .child(label)
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum Placement {
@@ -297,16 +277,9 @@ impl TerminalWindow {
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let colors = ui_colors(cx);
         let Some(tab) = self.tab(id) else {
             return div().into_any_element();
         };
-        let active = self.tabs.active_id() == Some(id);
-        let terminal_focused = self
-            .auxiliary
-            .get(&id)
-            .is_some_and(super::Auxiliary::is_visible)
-            && tab.view.read(cx).focus.is_focused(window);
         div()
             .id(("terminal-pane", id))
             .relative()
@@ -316,17 +289,6 @@ impl TerminalWindow {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .border_1()
-            .border_color(rgb(if active {
-                colors.accent
-            } else {
-                tab.location
-                    .project
-                    .as_deref()
-                    .map_or(colors.border, |root| {
-                        colors.project_border(self.projects.color(root).rgb())
-                    })
-            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, window, cx| {
@@ -336,7 +298,7 @@ impl TerminalWindow {
                     }
                 }),
             )
-            .child(self.pane_header(id, tab, terminal_focused, cx))
+            .child(self.pane_header(id, tab, cx))
             .children(
                 tab.view
                     .read(cx)
@@ -344,10 +306,9 @@ impl TerminalWindow {
                     .is_standalone_codex()
                     .then(|| Self::standalone_codex_banner(id, cx)),
             )
-            .child(self.render_pane_content(
+            .child(self.render_auxiliary_split(
                 id,
-                tab,
-                terminal_focused,
+                tab.view.clone(),
                 window,
                 cx,
             ))
@@ -405,34 +366,13 @@ impl TerminalWindow {
             )
     }
 
-    fn render_pane_content(
-        &self,
-        id: usize,
-        tab: &Tab,
-        terminal_focused: bool,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let terminal = div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(tab.view.clone())
-            .when(terminal_focused, |div| {
-                div.relative().child(focus_stripe(ui_colors(cx)))
-            });
-        self.render_auxiliary_split(id, terminal, window, cx)
-    }
-
-    fn pane_header(
-        &self,
-        id: usize,
-        tab: &Tab,
-        terminal_focused: bool,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn pane_header(&self, id: usize, tab: &Tab, cx: &Context<Self>) -> Div {
         let colors = ui_colors(cx);
+        let background = if self.tabs.active_id() == Some(id) {
+            colors.selected
+        } else {
+            colors.panel
+        };
         let project = tab.location.project.as_deref();
         let name = tab.location.bombyx.as_ref().map_or_else(
             || tab_label(id, tab.program),
@@ -444,7 +384,7 @@ impl TerminalWindow {
             .items_center()
             .gap(px(5.))
             .px(px(6.))
-            .bg(rgb(colors.panel))
+            .bg(rgb(background))
             .text_color(rgb(colors.foreground))
             .children(project.map(|root| {
                 div()
@@ -452,15 +392,11 @@ impl TerminalWindow {
                     .truncate()
                     .text_color(rgb(crate::terminal::readable_text(
                         self.projects.color(root).rgb(),
-                        colors.panel,
+                        background,
                     )))
                     .child(format!("{} ·", project_name(root)))
             }))
             .child(div().min_w_0().flex_1().truncate().child(name))
-            .children(
-                terminal_focused
-                    .then(|| focus_badge("Terminal focused", colors)),
-            )
             .children((self.tabs.entries().len() > 1).then(|| {
                 settings::action_button(
                     cx,
