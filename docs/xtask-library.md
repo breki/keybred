@@ -47,6 +47,7 @@ Keybred keeps earlier records in `docs/developer/backfeed-ledger.toml`.
 Use `cargo xtask whoholds PATH` to investigate busy files and worktrees.
 Linux uses `lsof`. Windows matches command lines and can miss open
 handles.
+
 The retained `frontend` group is disabled by default and has no
 application or npm dependencies here. Clippy still checks each group
 alone and all groups disabled, so shared glue remains linted.
@@ -71,6 +72,24 @@ Merge these project-owned settings when syncing upstream:
 Skip the deleted application subsystems and shared-library sources.
 Changes to the shared library itself belong upstream and arrive here as
 a dependency bump. See `.claude/commands/template-sync.md` for the process.
+
+### Sync through 319922b
+
+The 0.19.0 scaffold review covered 223 candidates. Keybred adopted
+the shared validation runner, template commands, process inspection,
+four agent workflows, the module limit and injected-clock checks.
+Active-worktree detection and the 300-second Stop hook were already
+in place.
+
+Keybred retained its desktop application, CI cache policy, explicit
+private package selection, review settings and release procedures.
+The web application, server deployment, copied libraries and upstream
+backfeed commands were skipped. The desktop updater migration is
+deferred until Keybred has an adapter for its archive and launch checks.
+
+The `last-synced` field in `.template-sync.toml` records this review.
+The `.rustbase` submodule supplies the shared agent procedures. A crate
+upgrade can advance the submodule independently of `last-synced`.
 
 ## Security exception recorded on 13 December 2026
 

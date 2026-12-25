@@ -2,10 +2,10 @@
 #
 # This file is the anchor for the /template-sync skill.
 # It records which commit of the upstream rustbase
-# template this project was derived from and which
-# commit was last synced in. Both are bumped by
-# /template-sync after a successful sync; do not edit
-# manually.
+# template this project was derived from and the last
+# reviewed revision. Keep created-from as the original
+# revision. /template-sync advances last-synced and
+# last-synced-version after validation.
 #
 # See `.claude/commands/template-sync.md` for the full
 # sync workflow, including conflict handling and the
@@ -24,7 +24,7 @@ repo = "https://github.com/breki/rustbase"
 created-from = "87ec59d50b88e91c33391dc8088f4dd3087931be"
 
 # Commit SHA last synced to.
-last-synced = "87ec59d50b88e91c33391dc8088f4dd3087931be"
+last-synced = "319922b149573274171509c82f46740d65fafbc1"
 
 # Human-readable version at last sync.
-last-synced-version = "0.2.0"
+last-synced-version = "0.19.0"
