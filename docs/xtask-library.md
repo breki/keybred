@@ -39,7 +39,14 @@ Project-specific gates can extend it using the public step API. Retain
 the workspace-test fallback when Coverage is skipped. Dependency cooldown
 must remain ahead of any compilation of adopted dependencies.
 
-The default optional groups are `template-tools` and `clean-cache`.
+The default groups are `template-tools`, `clean-cache` and `whoholds`.
+Rustbase supplies `feedback-add` and `sync-candidates`. Rustbase
+reads feedback from downstream projects and tracks its progress upstream.
+Keybred keeps earlier records in `docs/developer/backfeed-ledger.toml`.
+
+Use `cargo xtask whoholds PATH` to investigate busy files and worktrees.
+Linux uses `lsof`. Windows matches command lines and can miss open
+handles.
 The retained `frontend` group is disabled by default and has no
 application or npm dependencies here. Clippy still checks each group
 alone and all groups disabled, so shared glue remains linted.
@@ -72,17 +79,6 @@ RUSTSEC-2026-0659 in the inherited serde_json lock. The tooling now
 requires at least 1.0.157, which fixes all three. That version was
 published on 7 December and clears the cooldown on 21 December.
 
-The security-fix waiver is prepared in `.dep-age-allow`. Land that file
-alone on the base branch, in its own push or merged change, before
-pushing the dependency update. A combined push does not satisfy the gate,
-which reads the waiver at its comparison base. For a change that only
-needs the serde_json waiver, use this local command:
-
-```bash
-KEYBRED_DEP_AGE_ALLOW=serde_json@1.0.157 cargo xtask validate --check
-```
-
-For the combined GPUI dependency update, supply all applicable entries
-from `.dep-age-allow` in the same comma-separated variable. The
-environment waiver applies to one command. Remove the serde_json file
-entry after the version has cleared the cooldown.
+The waiver expired and was removed along with the expired
+`pin-project-lite` waiver. See [Updating](#updating) for the procedure
+for future releases.

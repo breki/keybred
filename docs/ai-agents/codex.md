@@ -35,6 +35,15 @@ $review
 $commit
 ```
 
+Both Codex and Claude Code expose the pinned workflows below. Use
+`$` in Codex and `/` in Claude Code.
+
+- `handoff` writes a local summary for the next session.
+- `docs-audit` reports documentation problems without editing files.
+- `backlog-report` combines the local backlog and GitHub issues.
+- `rustbase-adopt` previews changes to workflows and crates and waits
+  for approval before editing either repository.
+
 Every command under `.claude/commands/` and the architecture skill under
 `.claude/skills/` have an adapter. Command workflows require explicit
 invocation; the architecture skill can also activate when relevant.
@@ -99,7 +108,8 @@ bash -n .rustbase/.claude/hooks/stop-check.sh
 The hook tests use temporary mock Git and Cargo commands. They verify
 the continuation guard, successful JSON output, and blocking at each
 failed stage without building the workspace or modifying its index.
-They also check that every shared workflow has a Codex adapter.
+The pinned tests check installed adapters. Keybred also checks every local
+Claude command for a matching Codex adapter with explicit invocation.
 
 Use the prerequisites and quality commands in `README.md` and `CLAUDE.md`
 for normal development. After setup, confirm the project skills appear

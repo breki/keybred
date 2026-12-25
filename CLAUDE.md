@@ -81,6 +81,7 @@ cargo xtask changelog promote --version <v> --date <d>
 cargo xtask version-sync
 cargo xtask verify-release-tag <tag>
 cargo xtask todo <list|add|done> ...
+cargo xtask whoholds PATH     # processes using a file or directory
 cargo xtask cleanup           # preview workspace build-cache cleanup
 ```
 
@@ -183,7 +184,8 @@ is required for release.
 
 The gates are implemented by the published rustbase-xtask library;
 `xtask/src/helpers.rs` supplies Keybred settings, and
-`xtask/src/validate.rs` assembles and logs them. The optional `frontend`
+`xtask/src/validate.rs` passes project settings to the shared runner.
+The optional `frontend`
 feature is disabled by default. Its retained guards reject a future web
 application that would otherwise escape validation; it is still linted
 by the feature-combination checks.
@@ -230,6 +232,7 @@ Retain Keybred's local discovery files, architecture skill, and
 | Feature | Default | Purpose |
 |-|-|-|
 | `template-tools` | On | Template sync and feedback commands |
+| `whoholds` | On | Find processes using build files or worktrees |
 | `clean-cache` | On | Clean build caches without following links |
 | `frontend` | Off | Retained shared-library web validation adapter |
 

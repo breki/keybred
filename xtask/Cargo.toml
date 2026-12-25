@@ -17,19 +17,16 @@ workspace = true
 # every feature off and each one alone, so a dropped group leaves
 # no dead code behind. See "Optional xtask features" in CLAUDE.md.
 [features]
-default = ["template-tools", "clean-cache"]
+default = ["template-tools", "clean-cache", "whoholds"]
 # The four `frontend-*` gates and subcommands (Prettier, svelte-check,
 # jscpd, vitest), from the library's `frontend` feature.
 frontend = ["rustbase-xtask/frontend"]
-# The commands behind `/template-sync`, `/template-improve` and
-# `/template-backfeed`: `sync-candidates`, `feedback-add`,
-# `backfeed-diff`, `backfeed-record`. A derived project keeps it
-# to go on syncing and logging feedback.
-template-tools = []
+# Shared commands for /template-sync and /template-improve.
+template-tools = ["rustbase-xtask/template-tools"]
+whoholds = ["rustbase-xtask/whoholds"]
 # `clean-cache`: exposes the shared, preview-first cleanup command.
 clean-cache = ["rustbase-xtask/clean-cache"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-serde_json = "1.0.157"
 rustbase-xtask = { version = "=0.5.0", features = ["clap"] }

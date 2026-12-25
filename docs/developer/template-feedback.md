@@ -1111,6 +1111,59 @@ and `jsdom`; `test` script wired into the frontend.
 
 ## Suggestions to flow back to the template
 
+### tf-2026-12-25-correct-the-cleanup-migration-example -- Correct the cleanup migration example
+
+Step 2 of docs/xtask-library.md still shows version 0.2 and says the
+downstream clean-cache feature names an optional windows-sys dependency.
+In Rustbase 319922b, xtask/Cargo.toml forwards that feature to
+rustbase-xtask/clean-cache. The library owns the Windows dependency.
+
+Keybred 8fc1843 adopted 0.5.0, removed xtask/src/clean_cache.rs and
+its CleanCache dispatch, and dropped the direct Windows dependency.
+Update the example to use the chosen published version and its matching
+feature wiring. For 0.5.0, show cargo xtask cleanup as the preview and
+cargo xtask cleanup --apply --tier incremental as the old operation.
+
+### tf-2026-12-25-use-native-ci-for-host-bound-release-checks -- Use native CI for host-bound release checks
+
+Step 8 of .claude/commands/release.md assumes that installing a Rust
+target suffices for cross-target Clippy. On Linux, Keybred v0.20.1
+failed for aarch64-apple-darwin with a missing shaders.metallib. The
+gpui_platform_apple 0.3.0 build script generates it only on an Apple
+host. Adding rust-std could not supply the Metal shader build.
+
+The native macOS Clippy job passed in Keybred run 51820016430 on
+64914c3. The tagged run 51822314781 also passed after runner retries.
+Document a native workflow_dispatch preflight when a build needs host
+tools. Verify the candidate revision and require the target's actual
+Clippy job to pass before tagging. Record the run and target checked.
+
+### tf-2026-12-25-check-warnings-on-successful-ci-jobs -- Check warnings on successful CI jobs
+
+Step 11 of .claude/commands/issue.md uses gh run watch and discusses
+failures. A successful result can hide actionable warnings. Keybred run
+51822314879 passed all seven jobs with deprecation annotations on each.
+Release run 51822314781 had warnings on 14 successful jobs across attempts.
+
+Keybred 4c043c3 added a post-push check in AGENTS.md. For each run of the
+pushed commit, list jobs with actions/runs/RUN_ID/jobs?filter=all and
+read check-runs/JOB_ID/annotations for every job. Use gh api --paginate
+for both requests. Check logs for warnings that lack annotations and
+report distinct findings with the affected jobs and their impact.
+
+### tf-2026-12-25-update-github-actions-for-node-js-24 -- Update GitHub Actions for Node.js 24
+
+Rustbase 319922b uses checkout@v4 and cache@v4 in both GitHub workflows
+and setup-node@v4 in .github/workflows/ci.yml. GitHub warned that Node.js
+20 was deprecated and forced the actions to run on Node.js 24. Keybred
+run 51822314879 had that warning on all seven jobs. Release run
+51822314781 also flagged the upload and download artifact actions.
+
+Keybred 4c043c3 upgraded checkout to v7.0.1, cache to v6.1.0, upload
+to v7.0.2 and download to v8.0.2. Run 51832378609 passed six jobs with
+no Node.js warning. Update the shared workflow pins to releases declaring
+node24, including setup-node, and verify the frontend and release jobs.
+
 ### tf-2026-12-17-isolate-coverage-artifacts-by-rust-toolchain -- Isolate coverage artifacts by Rust toolchain
 
 After Keybred moved from Rust 1.99.1 to 1.100.1 for GPUI 0.3.0
