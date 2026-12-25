@@ -84,9 +84,9 @@ Node package installation step.
 The inherited web app, server deployment and copied shared-library sources
 have been removed. See the
 [tooling guide](docs/xtask-library.md) for shared-library configuration.
-Linux and Windows are required desktop targets. CI also retains macOS
-checks for the platform-neutral scaffold; this does not establish desktop
-support there. Release CI builds Linux and Windows archives.
+Linux and Windows are the required desktop targets. CI tests both and
+builds their release archives. macOS tests and Clippy are temporarily
+paused.
 
 The current terminal starts Bash on Linux and PowerShell on Windows.
 Scroll history with Shift+PageUp/PageDown, return to live output with

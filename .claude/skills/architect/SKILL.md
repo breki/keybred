@@ -52,6 +52,5 @@ See `docs/desktop.md` for current implementation and verification limits.
 
 Build gates are a crates.io dependency. Do not copy their implementation
 back into this repository. See `docs/xtask-library.md` for configuration
-and updates. CI tests the scaffold on Linux, Windows and macOS; required
-desktop targets are Linux and Windows. Release CI checks gates only and
-does not publish binaries.
+and updates. CI tests Linux and Windows, the required desktop targets.
+The release workflow publishes archives for both platforms.

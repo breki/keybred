@@ -205,8 +205,8 @@ releases").
 ### Release settings
 
 - Primary package `keybred` and manifest `crates/keybred/Cargo.toml`.
-- Cross-target lint covers `x86_64-pc-windows-msvc`,
-  `x86_64-unknown-linux-gnu`, and `aarch64-apple-darwin`.
+- Cross-target lint covers `x86_64-pc-windows-msvc` and
+  `x86_64-unknown-linux-gnu`. The macOS lint is temporarily paused.
 - The operator pushes the signed release commit and annotated tag when
   ready. The tag starts the public binary release workflow.
 

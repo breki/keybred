@@ -17,10 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Tests run on all three platforms the template claims as
-  # first-class: a suite that only ran on Linux would never
-  # exercise the Windows/macOS path handling and process spawning
-  # that xtask and any real CLI depend on.
+  # macOS tests are paused while hosted ARM64 runners are scarce.
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -30,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -185,11 +182,10 @@ jobs:
       - name: Licences, bans and sources
         run: cargo xtask deny
 
-      # The fetch above put every platform's crate sources on disk,
-      # which is where the licence texts are read from. One run per
-      # platform the template targets; the files are thrown away. The
-      # locked dependency graph already includes crates whose archives
-      # omit licence text. The per-target limits match that baseline.
+      # This Linux job reads licence texts from the fetched crates.
+      # It checks macOS dependencies without compiling for macOS.
+      # The per-target limits match the number of crates in Cargo.lock
+      # whose archives omit licence text.
       # The generated notices identify those crates, and Deny still
       # checks all declared licences above.
       - name: Third-party licence file generates
