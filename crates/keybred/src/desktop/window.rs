@@ -705,7 +705,7 @@ impl TerminalWindow {
         {
             terminal.update(cx, |view, _| {
                 if let Some(activity) = &mut view.activity {
-                    activity.visit();
+                    activity.visit(std::time::Instant::now());
                 }
             });
             cx.notify();

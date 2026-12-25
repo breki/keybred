@@ -103,7 +103,12 @@ impl TerminalWindow {
         let job = executor.spawn(async move {
             (
                 updater::last_failure(),
-                stamp.is_some_and(|stamp| updater::automatic_check_due(&stamp)),
+                stamp.is_some_and(|stamp| {
+                    updater::automatic_check_due(
+                        &stamp,
+                        std::time::SystemTime::now(),
+                    )
+                }),
             )
         });
         updates.generation += 1;

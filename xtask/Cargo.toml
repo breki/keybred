@@ -29,4 +29,4 @@ clean-cache = ["rustbase-xtask/clean-cache"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-rustbase-xtask = { version = "=0.5.0", features = ["clap"] }
+rustbase-xtask = { version = "=0.5.0", features = ["clap", "project-checks"] }

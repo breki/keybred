@@ -1,10 +1,17 @@
+use std::path::Path;
+
 use crate::helpers::tasks_config;
 use rustbase_xtask::validate::{self, Plan};
+use rustbase_xtask::{lint, module_size, step::Step};
 
 fn plan(check: bool, skip: &[String]) -> Plan<'_> {
     Plan {
         check,
         skip,
+        after_fmt: vec![
+            Step::new("Module size", "module-size", module_size),
+            Step::new("Clock reads", "clock-check", clock_check),
+        ],
         ..Plan::default()
     }
 }
@@ -13,11 +20,51 @@ pub fn validate(check: bool, skip: &[String]) -> Result<(), String> {
     validate::run(&tasks_config(), plan(check, skip))
 }
 
+pub fn module_size() -> Result<String, String> {
+    let report =
+        module_size::check(&tasks_config(), &module_size::Limits::default())?;
+    report.error.map_or(Ok(report.detail), Err)
+}
+
+pub fn clock_check() -> Result<String, String> {
+    let root = tasks_config().root;
+    let source = Path::new("crates/keybred/src");
+    // Native UI, benchmark and CLI entry points acquire time for core code.
+    // The remaining exceptions are PTY, process and installer I/O deadlines.
+    let boundaries = [
+        "desktop.rs",
+        "desktop",
+        "bin",
+        "agent_status/capture.rs",
+        "session.rs",
+        "session/environment.rs",
+        "updater/install.rs",
+    ]
+    .map(|path| source.join(path));
+    let exclude = boundaries.each_ref().map(std::path::PathBuf::as_path);
+    let hits = lint::check_clock_reads(
+        &root,
+        source,
+        &exclude,
+        &[
+            "Instant::now",
+            "SystemTime::now",
+            "Timestamp::now",
+            ".elapsed(",
+        ],
+    )?;
+    if hits.is_empty() {
+        Ok("core clocks injected".into())
+    } else {
+        Err(hits.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use clap::CommandFactory;
-    use rustbase_xtask::step::{self, Step};
+    use rustbase_xtask::step;
 
     fn steps(
         check: bool,
@@ -51,10 +98,12 @@ mod tests {
         let (steps, _) = steps(true, &[]).unwrap();
         let commands: Vec<_> = steps.iter().map(Step::cmd).collect();
         assert_eq!(
-            &commands[..9],
+            &commands[..11],
             [
                 "dep-age-check",
                 "fmt",
+                "module-size",
+                "clock-check",
                 "canon-check",
                 "records-check",
                 "scripts-check",
@@ -70,7 +119,7 @@ mod tests {
         );
         assert_eq!(
             commands.len(),
-            if cfg!(feature = "frontend") { 16 } else { 12 }
+            if cfg!(feature = "frontend") { 18 } else { 14 }
         );
     }
 

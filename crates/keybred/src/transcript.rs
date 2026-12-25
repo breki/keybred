@@ -138,6 +138,7 @@ impl TranscriptReader {
         mut agent: Option<AgentSession>,
         hint: Option<(CodexReference, bool)>,
         directory: &Path,
+        now: Instant,
     ) -> Update {
         if let (Some(agent), Some((reference, worked))) = (&mut agent, hint) {
             let known =
@@ -158,12 +159,12 @@ impl TranscriptReader {
             };
         };
         if self.path.is_none()
-            && self
-                .last_lookup
-                .is_none_or(|last| last.elapsed() >= Duration::from_secs(2))
+            && self.last_lookup.is_none_or(|last| {
+                now.saturating_duration_since(last) >= Duration::from_secs(2)
+            })
         {
             self.path = transcript_path(agent);
-            self.last_lookup = Some(Instant::now());
+            self.last_lookup = Some(now);
         }
         if let Some(path) = &self.path {
             match self.reader.read(path, agent.program) {

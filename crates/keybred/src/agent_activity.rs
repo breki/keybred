@@ -50,8 +50,12 @@ impl AgentActivity {
         }
     }
 
-    pub(crate) fn feed(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.status, bytes);
+    pub(crate) fn feed(&mut self, bytes: &[u8], now: Instant) {
+        let mut batch = EventBatch {
+            status: &mut self.status,
+            now,
+        };
+        self.parser.advance(&mut batch, bytes);
     }
 
     pub(crate) fn badge(&self) -> Option<Badge> {
@@ -78,14 +82,15 @@ impl AgentActivity {
             .map(|reference| (reference, self.status.codex_worked))
     }
 
-    pub(crate) fn visit(&mut self) {
+    pub(crate) fn visit(&mut self, now: Instant) {
         let previous = self.status.badge();
         self.status.unread = false;
-        self.status.update_readiness(previous);
+        self.status.update_readiness(previous, now);
     }
 
     pub(crate) fn reset(&mut self) {
-        self.status.update("reset", "");
+        self.status.clear();
+        self.status.ready_since = None;
     }
 }
 
@@ -100,18 +105,24 @@ impl Status {
         }
     }
 
-    fn update_readiness(&mut self, previous: Option<Badge>) {
+    fn clear(&mut self) {
+        self.prompts.clear();
+        self.working = false;
+        self.unread = false;
+    }
+
+    fn update_readiness(&mut self, previous: Option<Badge>, now: Instant) {
         let current = self.badge();
         if current != previous {
             self.ready_since = matches!(
                 current,
                 Some(Badge::NeedsInput | Badge::ResponseReady)
             )
-            .then(Instant::now);
+            .then_some(now);
         }
     }
 
-    fn update(&mut self, state: &str, id: &str) {
+    fn update(&mut self, state: &str, id: &str, now: Instant) {
         let previous = self.badge();
         match (state, id) {
             ("blocked", _) => {
@@ -122,11 +133,7 @@ impl Status {
                     self.working = true;
                 }
             }
-            ("clear" | "reset" | "error", "") => {
-                self.prompts.clear();
-                self.working = false;
-                self.unread = false;
-            }
+            ("clear" | "reset" | "error", "") => self.clear(),
             ("clear", _) => self.prompts.retain(|prompt| {
                 prompt != id
                     && !prompt
@@ -155,47 +162,32 @@ impl Status {
             }
             _ => {}
         }
-        self.update_readiness(previous);
+        self.update_readiness(previous, now);
     }
 }
 
-#[test]
-fn readiness_uses_badge_transitions_and_survives_duplicate_reports() {
-    let mut activity = AgentActivity::new(TabProgram::Codex);
-    activity.status.update("working", "");
-    assert_eq!(activity.ready_since(), None);
-    activity.status.update("blocked", "approve");
-    let blocked_at = activity.ready_since().unwrap();
-    activity.status.update("blocked", "approve");
-    activity.visit();
-    assert_eq!(activity.ready_since(), Some(blocked_at));
-    activity.status.update("clear", "approve");
-    assert_eq!(activity.ready_since(), None);
-    activity.status.update("done", "");
-    assert!(activity.ready_since().unwrap() >= blocked_at);
-    activity.visit();
-    assert_eq!(activity.ready_since(), None);
-    activity.status.update("done", "");
-    activity.reset();
-    assert_eq!(activity.ready_since(), None);
+struct EventBatch<'a> {
+    status: &'a mut Status,
+    now: Instant,
 }
 
-impl Perform for Status {
+impl Perform for EventBatch<'_> {
     fn osc_dispatch(&mut self, params: &[&[u8]], _: bool) {
-        match (self.program, params) {
+        match (self.status.program, params) {
             (TabProgram::Codex, [b"0" | b"2", title]) => {
                 if let Some(reference) = CodexReference::from_title(title) {
-                    let same = self.codex_reference.is_some_and(|previous| {
-                        previous.same_thread(reference)
-                    });
+                    let same =
+                        self.status.codex_reference.is_some_and(|previous| {
+                            previous.same_thread(reference)
+                        });
                     if same && reference.id().is_none() {
                         return;
                     }
                     if !same {
-                        self.codex_worked =
-                            self.working && self.codex_reference.is_none();
+                        self.status.codex_worked = self.status.working
+                            && self.status.codex_reference.is_none();
                     }
-                    self.codex_reference = Some(reference);
+                    self.status.codex_reference = Some(reference);
                 }
             }
             (TabProgram::Codex, [b"7501", report])
@@ -219,9 +211,9 @@ impl Perform for Status {
                     && (app == "codex" || app.is_empty() && state == "clear")
                 {
                     if state == "working" && id.is_empty() {
-                        self.codex_worked = true;
+                        self.status.codex_worked = true;
                     }
-                    self.update(state, id);
+                    self.status.update(state, id, self.now);
                 }
             }
             (TabProgram::Claude, [b"777", b"notify", title, report])
@@ -234,10 +226,10 @@ impl Perform for Status {
                         .split(',')
                         .filter(|id| !id.is_empty() && valid_id(id))
                     {
-                        self.update("clear", id);
+                        self.status.update("clear", id, self.now);
                     }
                 } else if valid_id(id) {
-                    self.update(state, id);
+                    self.status.update(state, id, self.now);
                 }
             }
             _ => {}
@@ -321,53 +313,92 @@ mod tests {
     use super::*;
 
     #[test]
+    fn readiness_uses_the_batch_time_and_preserves_duplicate_reports() {
+        let mut activity = AgentActivity::new(TabProgram::Codex);
+        let start = Instant::now();
+        let later = start + std::time::Duration::from_secs(5);
+        let blocked = b"\x1b]7501;state=blocked:app=codex:id=approval\x07";
+        activity.feed(blocked, start);
+        assert_eq!(activity.ready_since(), Some(start));
+        activity.feed(blocked, later);
+        activity.visit(later);
+        assert_eq!(activity.ready_since(), Some(start));
+        activity.feed(b"\x1b]7501;state=clear:id=approval\x07", later);
+        assert_eq!(activity.ready_since(), None);
+        activity.feed(b"\x1b]7501;state=working:app=codex\x07\x1b]7501;state=idle:app=codex\x07", later);
+        assert_eq!(activity.ready_since(), Some(later));
+        activity.visit(later);
+        assert_eq!(activity.ready_since(), None);
+        activity.feed(blocked, later);
+        activity.reset();
+        assert_eq!(activity.ready_since(), None);
+    }
+
+    #[test]
     fn codex_saves_the_thread_announced_by_its_own_terminal() {
         let mut activity = AgentActivity::new(TabProgram::Codex);
-        activity.feed(b"\x1b]0;codex | 01a27624-682d-7e73-9a07-f9c24... | 01a27624-682d-7e73-9a07-f9c247e080e5\x1b\\");
-        activity.feed(b"\x1b]7501;state=working:app=codex\x07");
+        activity.feed(b"\x1b]0;codex | 01a27624-682d-7e73-9a07-f9c24... | 01a27624-682d-7e73-9a07-f9c247e080e5\x1b\\", Instant::now());
+        activity.feed(b"\x1b]7501;state=working:app=codex\x07", Instant::now());
         activity.feed(
             b"\x1b]2;codex | 01a27624-682d-7e73-9a07-f9c24... | Renamed\x07",
+            Instant::now(),
         );
         let id = uuid::Uuid::parse_str("01a27624-682d-7e73-9a07-f9c247e080e5")
             .unwrap();
         assert_eq!(activity.codex_session_id(None), Some(id));
-        activity.feed(b"\x1b]0;codex | 01a27624-682d-7e73-9a07-f9c25... | 01a27624-682d-7e73-9a07-f9c257e080e5\x07");
-        activity.feed(b"\x1b]7501;state=working:app=codex\x07");
+        activity.feed(b"\x1b]0;codex | 01a27624-682d-7e73-9a07-f9c25... | 01a27624-682d-7e73-9a07-f9c257e080e5\x07", Instant::now());
+        activity.feed(b"\x1b]7501;state=working:app=codex\x07", Instant::now());
         assert_ne!(activity.codex_session_id(Some(id)), Some(id));
     }
 
     #[test]
     fn codex_uses_complete_sequences_and_keeps_pending_approvals() {
         let mut activity = AgentActivity::new(TabProgram::Codex);
-        activity.feed(b"\x1b]7501;state=idle:app=codex\x1b\\");
+        activity.feed(b"\x1b]7501;state=idle:app=codex\x1b\\", Instant::now());
         assert_eq!(activity.badge(), None);
-        activity.feed(b"normal output\x1b]7501;state=work");
-        activity.feed(b"ing:app=codex\x07");
+        activity.feed(b"normal output\x1b]7501;state=work", Instant::now());
+        activity.feed(b"ing:app=codex\x07", Instant::now());
         assert_eq!(activity.badge(), Some(Badge::Working));
-        activity.feed(b"\x1b]7501;state=blocked:app=codex:id=approval\x07");
-        activity.feed(b"\x1b]7501;state=idle:app=codex\x07");
-        activity.visit();
+        activity.feed(
+            b"\x1b]7501;state=blocked:app=codex:id=approval\x07",
+            Instant::now(),
+        );
+        activity.feed(b"\x1b]7501;state=idle:app=codex\x07", Instant::now());
+        activity.visit(Instant::now());
         assert_eq!(activity.badge(), Some(Badge::NeedsInput));
-        activity.feed(b"\x1b]7501;state=clear:id=approval\x07");
+        activity.feed(b"\x1b]7501;state=clear:id=approval\x07", Instant::now());
         assert_eq!(activity.badge(), None);
-        activity.feed(b"\x1b]7501;state=working:app=codex\x07\x1b]7501;state=idle:app=codex\x07");
+        activity.feed(b"\x1b]7501;state=working:app=codex\x07\x1b]7501;state=idle:app=codex\x07", Instant::now());
         assert_eq!(activity.badge(), Some(Badge::ResponseReady));
-        activity.visit();
+        activity.visit(Instant::now());
         assert_eq!(activity.badge(), None);
     }
 
     #[test]
     fn claude_clears_only_the_prompt_that_was_handled() {
         let mut activity = AgentActivity::new(TabProgram::Claude);
-        activity
-            .feed(b"\x1b]777;notify;Keybred Claude status;blocked:tool1\x07");
-        activity
-            .feed(b"\x1b]777;notify;Keybred Claude status;blocked:tool2\x07");
-        activity.feed(b"\x1b]777;notify;Keybred Claude status;clear:tool2\x07");
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;blocked:tool1\x07",
+            Instant::now(),
+        );
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;blocked:tool2\x07",
+            Instant::now(),
+        );
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;clear:tool2\x07",
+            Instant::now(),
+        );
         assert_eq!(activity.badge(), Some(Badge::NeedsInput));
-        activity.feed(b"\x1b]777;notify;Keybred Claude status;clear:tool1\x07");
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;clear:tool1\x07",
+            Instant::now(),
+        );
         assert_eq!(activity.badge(), Some(Badge::Working));
-        activity.feed(b"\x1b]777;notify;Keybred Claude status;done:\x07");
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;done:\x07",
+            Instant::now(),
+        );
         assert_eq!(activity.badge(), Some(Badge::ResponseReady));
         activity.reset();
         assert_eq!(activity.badge(), None);
@@ -376,15 +407,30 @@ mod tests {
     #[test]
     fn ignores_unrelated_and_malformed_status_reports() {
         let mut activity = AgentActivity::new(TabProgram::Codex);
-        activity.feed(b"\x1b]7501;state=blocked:app=other\x07");
-        activity.feed(b"\x1b]7501;state=blocked:app=codex:id=invalid id\x07");
-        activity.feed(b"\x1b]7501;state=bogus:app=codex:extra=ignored\x07");
-        activity.feed(b"\x1b]777;notify;Keybred Claude status;done:\x07");
+        activity.feed(b"\x1b]7501;state=blocked:app=other\x07", Instant::now());
+        activity.feed(
+            b"\x1b]7501;state=blocked:app=codex:id=invalid id\x07",
+            Instant::now(),
+        );
+        activity.feed(
+            b"\x1b]7501;state=bogus:app=codex:extra=ignored\x07",
+            Instant::now(),
+        );
+        activity.feed(
+            b"\x1b]777;notify;Keybred Claude status;done:\x07",
+            Instant::now(),
+        );
         assert_eq!(activity.badge(), None);
-        activity.feed(b"\x1b]7501;state=blocked:app=codex:id=prompt/step\x07");
-        activity.feed(b"\x1b]7501;state=working:app=codex:id=other\x07");
+        activity.feed(
+            b"\x1b]7501;state=blocked:app=codex:id=prompt/step\x07",
+            Instant::now(),
+        );
+        activity.feed(
+            b"\x1b]7501;state=working:app=codex:id=other\x07",
+            Instant::now(),
+        );
         assert_eq!(activity.badge(), Some(Badge::NeedsInput));
-        activity.feed(b"\x1b]7501;state=clear:id=prompt\x07");
+        activity.feed(b"\x1b]7501;state=clear:id=prompt\x07", Instant::now());
         assert_eq!(activity.badge(), None);
     }
 
@@ -405,8 +451,10 @@ mod tests {
             let message: serde_json::Value =
                 serde_json::from_slice(&output).unwrap();
             assert_eq!(message.as_object().unwrap().len(), 1);
-            activity
-                .feed(message["terminalSequence"].as_str().unwrap().as_bytes());
+            activity.feed(
+                message["terminalSequence"].as_str().unwrap().as_bytes(),
+                Instant::now(),
+            );
             assert_eq!(activity.badge(), badge);
         }
         let mut output = Vec::new();
@@ -431,8 +479,10 @@ mod tests {
             write_claude_activity(signal, input, &mut output).unwrap();
             let message: serde_json::Value =
                 serde_json::from_slice(&output).unwrap();
-            activity
-                .feed(message["terminalSequence"].as_str().unwrap().as_bytes());
+            activity.feed(
+                message["terminalSequence"].as_str().unwrap().as_bytes(),
+                Instant::now(),
+            );
             assert_eq!(activity.badge(), badge);
         }
     }

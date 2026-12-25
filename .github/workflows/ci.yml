@@ -114,6 +114,10 @@ jobs:
       # just fixed.
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Check module sizes
+        run: cargo xtask module-size
+      - name: Check core clock reads
+        run: cargo xtask clock-check
 
   clippy:
     name: Clippy

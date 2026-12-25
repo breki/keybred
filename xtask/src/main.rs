@@ -20,6 +20,10 @@ struct Cli {
 enum XCommand {
     #[command(flatten)]
     Lib(LibCommand),
+    /// Enforce the non-test line limit on application modules
+    ModuleSize,
+    /// Find direct clock reads in core decision logic
+    ClockCheck,
     /// Run every gate in order (CLAUDE.md, Definition of Done)
     Validate {
         /// Check formatting read-only (`fmt --check`)
@@ -41,6 +45,12 @@ fn main() {
 
     let result = match cli.command {
         XCommand::Lib(cmd) => cli::run(cmd, &tasks_config()),
+        XCommand::ModuleSize => {
+            validate::module_size().map(|detail| println!("{detail}"))
+        }
+        XCommand::ClockCheck => {
+            validate::clock_check().map(|detail| println!("{detail}"))
+        }
         XCommand::Validate { check, skip } => validate::validate(check, &skip),
     };
 

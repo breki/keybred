@@ -145,7 +145,7 @@ impl StatusBar {
                         let status = agent.and_then(|lookup| {
                             let state = lookup.probe.as_ref().and_then(crate::agent_session::AgentSessionProbe::state_dir).map(std::path::Path::to_owned);
                             let agent = lookup.read()?;
-                            Some(reader.sample(agent, state.as_deref()))
+                            Some(reader.sample(agent, state.as_deref(), jiff::Timestamp::now()))
                         });
                         (sampler, reader, data, status)
                     })

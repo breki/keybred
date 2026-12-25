@@ -24,6 +24,11 @@ module_name_repetitions = "allow"
 # Native window/painting, desktop benchmark and PTY leaves are exercised by
 # native runs. Terminal parsing and keyboard policy stay covered.
 ignore = [
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\](input|chrome|paint)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]settings[/\\]render\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\]live_view[/\\](activity|input|render)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\]project_picker[/\\](discovery|input|render)\.rs$',
+    'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]window[/\\]sidebar[/\\](rows|titles)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\](desktop|session)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\]desktop[/\\](benchmark|settings|window|window_placement)\.rs$',
     'crates[/\\]keybred[/\\]src[/\\]desktop[/\\]dialog[/\\]frame\.rs$',

@@ -1,6 +1,9 @@
 //! Status metrics for an existing interactive agent session.
 
-use std::io::{self, Read, Seek, SeekFrom, Write};
+mod capture;
+pub use capture::capture_agent_status;
+
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -9,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::agent_session::{AgentSession, STATE_DIR};
+use crate::agent_session::AgentSession;
+#[cfg(test)]
 use crate::preferences::write_config;
 use crate::session::TabProgram;
 use crate::session_catalog::transcript_path;
@@ -86,10 +90,12 @@ impl AgentStatusReader {
         &mut self,
         agent: AgentSession,
         state_dir: Option<&Path>,
+        now: Timestamp,
     ) -> AgentStatus {
+        let now = now.as_second();
         if agent.program == TabProgram::Claude
             && let Some(status) =
-                state_dir.and_then(|path| read_claude(path, agent.id))
+                state_dir.and_then(|path| read_claude(path, agent.id, now))
         {
             return status;
         }
@@ -101,10 +107,9 @@ impl AgentStatusReader {
         if self.log.is_none() {
             self.log = transcript_path(agent);
         }
-        let status = self
-            .log
-            .as_deref()
-            .and_then(|path| sample_log(path, agent.program, &mut self.cached));
+        let status = self.log.as_deref().and_then(|path| {
+            sample_log(path, agent.program, &mut self.cached, now)
+        });
         if status.is_none() {
             self.log = None;
             self.cached = None;
@@ -113,14 +118,18 @@ impl AgentStatusReader {
     }
 }
 
-fn read_claude(directory: &Path, id: Option<Uuid>) -> Option<AgentStatus> {
+fn read_claude(
+    directory: &Path,
+    id: Option<Uuid>,
+    now: i64,
+) -> Option<AgentStatus> {
     let file = open_log(&directory.join(STATUS_FILE)).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut snapshot: ClaudeSnapshot =
         serde_json::from_reader(file.take(4096)).ok()?;
-    snapshot.status.expire_limits();
+    snapshot.status.expire_limits(now);
     (Some(snapshot.session_id) == id).then_some(snapshot.status)
 }
 
@@ -138,8 +147,7 @@ impl AgentStatus {
         }
     }
 
-    fn expire_limits(&mut self) {
-        let now = Timestamp::now().as_second();
+    fn expire_limits(&mut self, now: i64) {
         self.limits
             .retain(|limit| limit.reset.is_none_or(|reset| reset > now));
     }
@@ -149,6 +157,7 @@ fn sample_log(
     path: &Path,
     program: TabProgram,
     cached: &mut Option<LogSample>,
+    now: i64,
 ) -> Option<AgentStatus> {
     let mut file = open_log(path).ok()?;
     let metadata = file.metadata().ok()?;
@@ -161,7 +170,7 @@ fn sample_log(
         && sample.length == length
         && Some(sample.modified) == modified
     {
-        sample.status.expire_limits();
+        sample.status.expire_limits(now);
         return Some(sample.status.clone());
     }
     let previous = cached.as_ref().filter(|sample| {
@@ -213,7 +222,7 @@ fn sample_log(
                     && payload["type"] == "token_count"
                     && let Some(limits) = payload["rate_limits"].as_object()
                 {
-                    status.limits = codex_limits(limits);
+                    status.limits = codex_limits(limits, now);
                     quota = true;
                 }
                 if value["type"] == "turn_context"
@@ -233,7 +242,7 @@ fn sample_log(
     if let Some(previous) = previous {
         status.retain_unreported(&previous.status, usage, quota);
     }
-    status.expire_limits();
+    status.expire_limits(now);
     *cached = modified.and_then(|modified| {
         Some(LogSample {
             length,
@@ -266,12 +275,20 @@ fn codex_effort(value: &Value) -> Option<String> {
     .then(|| effort.to_owned())
 }
 
-fn codex_limits(limits: &serde_json::Map<String, Value>) -> Vec<Limit> {
+fn codex_limits(
+    limits: &serde_json::Map<String, Value>,
+    now: i64,
+) -> Vec<Limit> {
     ["primary", "secondary"]
         .into_iter()
         .filter_map(|key| {
             let limit = limits.get(key)?;
-            read_limit(limit, "used_percent", limit["window_minutes"].as_u64())
+            read_limit(
+                limit,
+                "used_percent",
+                limit["window_minutes"].as_u64(),
+                now,
+            )
         })
         .collect()
 }
@@ -287,19 +304,18 @@ fn read_limit(
     value: &Value,
     used_key: &str,
     minutes: Option<u64>,
+    now: i64,
 ) -> Option<Limit> {
     let used = value[used_key].as_f64()?;
     let reset = value["resets_at"].as_i64();
-    (used >= 0.
-        && reset.is_none_or(|reset| reset > Timestamp::now().as_second()))
-    .then_some(Limit {
+    (used >= 0. && reset.is_none_or(|reset| reset > now)).then_some(Limit {
         minutes,
         used,
         reset,
     })
 }
 
-fn claude_snapshot(raw: &Value) -> Option<ClaudeSnapshot> {
+fn claude_snapshot(raw: &Value, now: i64) -> Option<ClaudeSnapshot> {
     let session_id = raw["session_id"].as_str()?.parse().ok()?;
     let status = AgentStatus {
         model: model(&raw["model"]["display_name"])
@@ -316,6 +332,7 @@ fn claude_snapshot(raw: &Value) -> Option<ClaudeSnapshot> {
                     &raw["rate_limits"][name],
                     "used_percentage",
                     Some(minutes),
+                    now,
                 )
             })
             .collect(),
@@ -323,40 +340,18 @@ fn claude_snapshot(raw: &Value) -> Option<ClaudeSnapshot> {
     Some(ClaudeSnapshot { session_id, status })
 }
 
-/// Forward Claude's status-line input and publish its metrics to Keybred.
-pub fn capture_agent_status() -> io::Result<()> {
-    let mut input = io::stdin().lock();
-    let mut payload = Vec::new();
-    input.by_ref().take(128 * 1024).read_to_end(&mut payload)?;
-    let mut output = io::stdout().lock();
-    output.write_all(&payload)?;
-    io::copy(&mut input, &mut output)?;
-    if let Some(directory) = std::env::var_os(STATE_DIR).map(PathBuf::from)
-        && directory.is_absolute()
-        && directory.is_dir()
-        && let Ok(raw) = serde_json::from_slice(&payload)
-        && let Some(snapshot) = claude_snapshot(&raw)
-    {
-        // A missing telemetry file should not interrupt the existing renderer.
-        let _ = write_config(
-            &directory.join(STATUS_FILE),
-            &serde_json::to_string(&snapshot)?,
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use std::fmt::Write as _;
+    use std::io::Write as _;
 
     #[test]
     fn codex_uses_current_context_and_latest_reported_quota() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rollout.jsonl");
-        let reset = Timestamp::now().as_second() + 300;
+        let reset = 1_000;
         let records = [
             json!({"type": "turn_context", "payload": {"model": "fixture-model", "effort": "high"}}),
             json!({"type": "event_msg", "payload": {
@@ -384,9 +379,19 @@ mod tests {
         );
         std::fs::write(&path, contents).unwrap();
         let mut cached = None;
-        let status = sample_log(&path, TabProgram::Codex, &mut cached).unwrap();
+        let before =
+            sample_log(&path, TabProgram::Codex, &mut cached, reset - 1)
+                .unwrap();
+        assert_eq!(before.limits.len(), 1);
+        let expired =
+            sample_log(&path, TabProgram::Codex, &mut cached, reset).unwrap();
+        assert_eq!(expired.limits, []);
+        let mut cached = None;
+        let status =
+            sample_log(&path, TabProgram::Codex, &mut cached, reset - 1)
+                .unwrap();
         assert_eq!(
-            sample_log(&path, TabProgram::Codex, &mut cached),
+            sample_log(&path, TabProgram::Codex, &mut cached, reset - 1),
             Some(status.clone())
         );
         assert_eq!(status.model.as_deref(), Some("fixture-model"));
@@ -411,7 +416,7 @@ mod tests {
             .unwrap();
         append.write_all(b"\n").unwrap();
         assert_eq!(
-            sample_log(&path, TabProgram::Codex, &mut cached),
+            sample_log(&path, TabProgram::Codex, &mut cached, reset - 1),
             Some(status)
         );
         writeln!(
@@ -420,12 +425,13 @@ mod tests {
             json!({"type": "turn_context", "payload": {"model": "next-model"}})
         )
         .unwrap();
-        let next = sample_log(&path, TabProgram::Codex, &mut cached).unwrap();
+        let next = sample_log(&path, TabProgram::Codex, &mut cached, reset - 1)
+            .unwrap();
         assert_eq!(next.model.as_deref(), Some("next-model"));
         assert_eq!(next.effort, None);
         std::fs::write(&path, b"{}\n").unwrap();
         assert_eq!(
-            sample_log(&path, TabProgram::Codex, &mut cached),
+            sample_log(&path, TabProgram::Codex, &mut cached, reset - 1),
             Some(AgentStatus::default())
         );
         assert_eq!(
@@ -440,19 +446,24 @@ mod tests {
     fn claude_snapshot_contains_metrics_and_matches_only_its_session() {
         let directory = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4();
-        let snapshot = claude_snapshot(&json!({
-            "session_id": id,
-            "model": {"display_name": "Fixture Claude"},
-            "context_window": {"used_percentage": 12.5},
-            "rate_limits": {"seven_day": {"used_percentage": 40}},
-            "transcript_path": "/private/history.jsonl"
-        }))
+        let snapshot = claude_snapshot(
+            &json!({
+                "session_id": id,
+                "model": {"display_name": "Fixture Claude"},
+                "context_window": {"used_percentage": 12.5},
+                "rate_limits": {"seven_day": {"used_percentage": 40}},
+                "transcript_path": "/private/history.jsonl"
+            }),
+            0,
+        )
         .unwrap();
         let encoded = serde_json::to_string(&snapshot).unwrap();
         assert!(!encoded.contains("/private"));
         write_config(&directory.path().join(STATUS_FILE), &encoded).unwrap();
-        assert!(read_claude(directory.path(), Some(Uuid::new_v4())).is_none());
-        let status = read_claude(directory.path(), Some(id)).unwrap();
+        assert!(
+            read_claude(directory.path(), Some(Uuid::new_v4()), 0).is_none()
+        );
+        let status = read_claude(directory.path(), Some(id), 0).unwrap();
         assert_eq!(status.model.as_deref(), Some("Fixture Claude"));
         assert_eq!(status.context, Some(12.5));
         assert_eq!(status.limits[0].minutes, Some(10080));
@@ -464,7 +475,8 @@ mod tests {
                     program: TabProgram::Claude,
                     id: Some(id)
                 },
-                Some(directory.path())
+                Some(directory.path()),
+                Timestamp::UNIX_EPOCH
             ),
             status
         );
@@ -479,12 +491,13 @@ mod tests {
             "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\"}}\n",
             "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"model\":\"subagent\"}}\n",
         )).unwrap();
-        let status = sample_log(&path, TabProgram::Claude, &mut None).unwrap();
+        let status =
+            sample_log(&path, TabProgram::Claude, &mut None, 0).unwrap();
         assert_eq!(status.model.as_deref(), Some("fixture-model"));
         assert!(status.context.is_none());
         assert_eq!(status.limits, []);
         assert_eq!(
-            sample_log(directory.path(), TabProgram::Claude, &mut None),
+            sample_log(directory.path(), TabProgram::Claude, &mut None, 0),
             None
         );
     }

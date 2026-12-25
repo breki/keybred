@@ -367,6 +367,24 @@ fn codex_uses_embedded_bytes_for_a_clipboard_attachment() {
 }
 
 #[test]
+fn watcher_retries_a_missing_log_at_two_seconds() {
+    let agent = AgentSession {
+        program: TabProgram::Shell,
+        id: Some(uuid::Uuid::new_v4()),
+    };
+    let mut watcher = TranscriptReader::default();
+    let start = Instant::now();
+    for millis in [0, 1999, 2000] {
+        let now = start + Duration::from_millis(millis);
+        watcher.poll(Some(agent), None, Path::new("."), now);
+        assert_eq!(
+            watcher.last_lookup,
+            Some(if millis == 2000 { now } else { start })
+        );
+    }
+}
+
+#[test]
 fn watcher_keeps_messages_bound_to_the_current_session() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("first.jsonl");
@@ -388,22 +406,22 @@ fn watcher_keeps_messages_bound_to_the_current_session() {
         path: Some(path.clone()),
         ..TranscriptReader::default()
     };
-    let update = watcher.poll(Some(agent), None, root.path());
+    let update = watcher.poll(Some(agent), None, root.path(), Instant::now());
     assert_eq!(update.status, Status::Following);
     assert_eq!(update.messages[0].blocks[0].text, "First session");
     assert!(update.messages[0].blocks[1].image.is_some());
     assert!(!update.reset);
     assert!(
         watcher
-            .poll(Some(agent), None, root.path())
+            .poll(Some(agent), None, root.path(), Instant::now())
             .messages
             .is_empty()
     );
     std::fs::remove_file(path).unwrap();
-    let update = watcher.poll(Some(agent), None, root.path());
+    let update = watcher.poll(Some(agent), None, root.path(), Instant::now());
     assert_eq!(update.status, Status::WaitingForLog);
     assert!(update.reset);
-    let update = watcher.poll(None, None, root.path());
+    let update = watcher.poll(None, None, root.path(), Instant::now());
     assert_eq!(update.status, Status::WaitingForSession);
     assert!(update.reset);
 }
@@ -423,14 +441,20 @@ fn watcher_resolves_codex_identity_and_distinguishes_unreadable_logs() {
         ..Default::default()
     };
     let status = watcher
-        .poll(Some(agent), Some((hint, false)), Path::new("."))
+        .poll(
+            Some(agent),
+            Some((hint, false)),
+            Path::new("."),
+            Instant::now(),
+        )
         .status;
     assert_eq!(status, Status::UnreadableLog);
     let missing = AgentSession {
         program: TabProgram::Shell,
         id: Some(id),
     };
-    let update = watcher.poll(Some(missing), None, Path::new("."));
+    let update =
+        watcher.poll(Some(missing), None, Path::new("."), Instant::now());
     assert!(update.reset);
     assert_eq!(update.status, Status::WaitingForLog);
 }
@@ -764,7 +788,7 @@ fn codex_tool_output_keeps_text_without_embedding_image_data() {
         path: Some(path),
         ..TranscriptReader::default()
     };
-    let update = reader.poll(Some(agent), None, root.path());
+    let update = reader.poll(Some(agent), None, root.path(), Instant::now());
     let Some(ToolEvent::Result { result, .. }) =
         update.messages[0].blocks[0].activity.as_deref()
     else {

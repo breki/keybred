@@ -62,6 +62,8 @@ cargo xtask test [filter]     # tests only
 cargo xtask test --ignored    # ignored tests
 cargo xtask clippy            # workspace and xtask feature combinations
 cargo xtask doc               # public and private rustdoc
+cargo xtask module-size       # at most 1,000 non-test lines per module
+cargo xtask clock-check       # injected time for core decisions
 cargo xtask canon-check       # instruction paths and references
 cargo xtask records-check     # backlog ids and references
 cargo xtask scripts-check     # indexed executable script modes
@@ -162,10 +164,17 @@ Use in-app events for automated tests on a live Wayland desktop.
 System-wide input simulation, including XTest through XWayland, can
 trigger Ubuntu's Remote Desktop permission prompt.
 
-Validation runs dependency cooldown first, then formatting, canon,
-records, script modes, duplication, Clippy, public/private rustdoc,
+Validation runs dependency cooldown first, then formatting, module
+size, clock reads, canon, records, script modes, duplication, Clippy,
+public/private rustdoc,
 licences, xtask tests, application coverage and audit. The gates enforce:
 
+- Rust modules are limited to 1,000 lines. The checker excludes
+  `#[cfg(test)]` items, files named `tests.rs`, `test_support.rs` or
+  `*_tests.rs`, and files under `tests/`. Standalone `#[test]` functions
+  count toward the limit.
+- Core decision functions take time from their callers. Read clocks at
+  the UI, CLI, benchmark and I/O boundaries.
 - No warnings; all xtask feature combinations compile cleanly.
 - Coverage at least 90% overall and 85% per file.
 - Duplication at most 6% pooled and 12% in each application crate.

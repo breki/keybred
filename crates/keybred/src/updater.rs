@@ -126,11 +126,11 @@ pub(crate) fn supported() -> bool {
     TARGET.is_some()
 }
 
-pub(crate) fn automatic_check_due(stamp: &Path) -> bool {
+pub(crate) fn automatic_check_due(stamp: &Path, now: SystemTime) -> bool {
     let recent = fs::metadata(stamp)
         .and_then(|entry| entry.modified())
         .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .and_then(|modified| now.duration_since(modified).ok())
         .is_some_and(|age| age < Duration::from_hours(24));
     if recent {
         return false;
@@ -222,9 +222,15 @@ fn release_catalog_is_paginated_and_response_sizes_are_bounded() {
 fn startup_check_runs_at_most_once_a_day() {
     let dir = tempfile::tempdir().unwrap();
     let stamp = dir.path().join("config/last-check");
-    assert!(automatic_check_due(&stamp));
-    assert!(!automatic_check_due(&stamp));
-    assert!(!automatic_check_due(&stamp.join("bad")));
+    assert!(automatic_check_due(&stamp, SystemTime::UNIX_EPOCH));
+    let written = fs::metadata(&stamp).unwrap().modified().unwrap();
+    let day = Duration::from_hours(24);
+    assert!(!automatic_check_due(
+        &stamp,
+        written + day - Duration::from_secs(1)
+    ));
+    assert!(automatic_check_due(&stamp, written + day));
+    assert!(!automatic_check_due(&stamp.join("bad"), written));
 }
 
 fn select(
