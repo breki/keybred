@@ -36,6 +36,15 @@ the result of `cargo -q xtask changelog infer-bump` without asking.
 
 ## Validation
 
+After pushing to Keybred, check every GitHub Actions run for the pushed
+commit, including release runs and retries. Read job annotations and
+warning lines in the logs even when a job succeeds. Report distinct
+warnings, their impact and any fixes alongside the run results.
+For each run, list jobs across attempts with
+`gh api --paginate 'repos/breki/keybred/actions/runs/RUN_ID/jobs?filter=all'`.
+For each job, read its annotations with
+`gh api --paginate repos/breki/keybred/check-runs/JOB_ID/annotations`.
+
 `.codex/hooks.json` runs the pinned Rustbase Stop hook and adapts
 its output to the Codex JSON protocol.
 Both run fmt-check, clippy, rustdoc, and tests for changed Rust files.

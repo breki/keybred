@@ -32,7 +32,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
@@ -46,7 +46,7 @@ jobs:
 
       # Test artifacts can exceed the runner's free disk space. Use a
       # separate cache prefix so old archives containing target stay unused.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -70,7 +70,7 @@ jobs:
     name: Dependency cooldown
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0   # the base commit must be present
 
@@ -109,7 +109,7 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
       # The read-only form. `cargo xtask fmt` rewrites files in
@@ -122,7 +122,7 @@ jobs:
     name: Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
       - name: Install Linux desktop development libraries
@@ -130,7 +130,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libfontconfig1-dev libssl-dev libxcb1-dev
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -152,7 +152,7 @@ jobs:
     name: Licences
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
@@ -165,7 +165,7 @@ jobs:
       # reports `Deny OK` for anything, and `restore-keys` would
       # make a stale default-branch entry reachable from any PR run.
       # Only `target` is cached, which the gate never reads.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: target
           key: ${{ runner.os }}-deny-target-${{ hashFiles('**/Cargo.lock') }}
