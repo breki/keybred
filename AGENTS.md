@@ -30,6 +30,10 @@ Read `.rustbase/docs/ai-agents/shared-canon.md` and
 `.rustbase/docs/ai-agents/shared-codex.md` from the pinned checkout.
 Follow Keybred's local decisions in `CLAUDE.md`.
 
+Keybred overrides the version confirmation in step 3 of the shared
+release procedure. Use the requested bump when given. Otherwise use
+the result of `cargo -q xtask changelog infer-bump` without asking.
+
 ## Validation
 
 `.codex/hooks.json` runs the pinned Rustbase Stop hook and adapts
