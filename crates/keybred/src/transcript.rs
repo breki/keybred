@@ -611,9 +611,12 @@ fn decode_message(
         }
         _ => return None,
     };
+    let claude_user = program == TabProgram::Claude && role == Role::User;
     let mut blocks = match content {
-        Value::String(text) => markdown::parse(text),
-        Value::Array(items) => structured_content(program, items, record),
+        Value::String(text) => text_blocks(text, claude_user),
+        Value::Array(items) => {
+            structured_content(program, items, record, claude_user)
+        }
         _ => Vec::new(),
     };
     if kind == "event_msg" && payload["type"] == "user_message" {
@@ -649,6 +652,7 @@ fn structured_content(
     program: TabProgram,
     items: &[Value],
     record: &Value,
+    claude_user: bool,
 ) -> Vec<Block> {
     // Claude records this metadata at the message level, without a tool ID.
     let metadata = if program == TabProgram::Claude
@@ -670,7 +674,7 @@ fn structured_content(
             {
                 return vec![Block::activity(event)];
             }
-            content_blocks(item)
+            content_blocks(item, claude_user)
         })
         .collect()
 }
@@ -707,13 +711,67 @@ fn generated_image(item: &Value) -> Option<Message> {
     })
 }
 
-fn content_blocks(item: &Value) -> Vec<Block> {
+fn content_blocks(item: &Value, claude_user: bool) -> Vec<Block> {
     match item["type"].as_str() {
-        Some("Text" | "text" | "input_text" | "output_text") => {
-            item["text"].as_str().map_or_else(Vec::new, markdown::parse)
-        }
+        Some("Text" | "text" | "input_text" | "output_text") => item["text"]
+            .as_str()
+            .map_or_else(Vec::new, |text| text_blocks(text, claude_user)),
         _ => image_block(item).into_iter().collect(),
     }
+}
+
+fn text_blocks(text: &str, claude_user: bool) -> Vec<Block> {
+    if claude_user && let Some(text) = claude_command(text) {
+        return vec![Block {
+            text,
+            ..Block::default()
+        }];
+    }
+    markdown::parse(text)
+}
+
+fn claude_command(text: &str) -> Option<String> {
+    // Claude records a display label alongside the slash-prefixed name.
+    let (name, rest) = if let Some((_, rest)) = command_field(text, "message") {
+        command_field(rest, "name")?
+    } else {
+        let (name, rest) = command_field(text, "name")?;
+        let (_, rest) = command_field(rest, "message")?;
+        (name, rest)
+    };
+    let name = name.trim();
+    let command = name.strip_prefix('/')?;
+    if command.is_empty()
+        || command
+            .contains(|ch: char| ch.is_whitespace() || ch == '<' || ch == '>')
+    {
+        return None;
+    }
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Some(name.to_owned());
+    }
+    // Arguments can contain literal closing tags. Only the last ends them.
+    let args = rest
+        .strip_prefix("<command-args>")?
+        .strip_suffix("</command-args>")?
+        .trim();
+    Some(if args.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {args}")
+    })
+}
+
+fn command_field<'a>(text: &'a str, field: &str) -> Option<(&'a str, &'a str)> {
+    let (value, rest) = text
+        .trim_start()
+        .strip_prefix("<command-")?
+        .strip_prefix(field)?
+        .strip_prefix('>')?
+        .split_once(&format!("</command-{field}>"))?;
+    // A missing closing tag must not swallow a later command.
+    (!value.contains("<command-")).then_some((value, rest))
 }
 
 fn image_block(item: &Value) -> Option<Block> {

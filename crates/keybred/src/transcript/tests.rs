@@ -508,6 +508,86 @@ fn markdown_keeps_images_tasks_and_line_breaks_as_readable_blocks() {
 }
 
 #[test]
+fn claude_displays_slash_commands_as_literal_user_text() {
+    let name = "<command-name>/demo:check</command-name>";
+    let label = "<command-message>demo:check</command-message>";
+    let args = "<command-args>check **this**\nand `that`</command-args>";
+    let literal_tag_args =
+        "<command-args>show </command-args> here</command-args>";
+    for (content, expected) in [
+        (
+            json!(format!("{label}\n{name}  {args}")),
+            "/demo:check check **this**\nand `that`",
+        ),
+        (
+            json!([{"type":"text","text":format!("{name}{label}{args}")}]),
+            "/demo:check check **this**\nand `that`",
+        ),
+        (json!(format!("{label}{name}")), "/demo:check"),
+        (
+            json!(format!("{name}{label}<command-args> </command-args>")),
+            "/demo:check",
+        ),
+        (
+            json!(format!("{label}{name}{literal_tag_args}")),
+            "/demo:check show </command-args> here",
+        ),
+    ] {
+        let record = json!({"type":"user","message":{"content":content}});
+        let message = message(TabProgram::Claude, &record).unwrap();
+        assert_eq!(message.role, Role::User);
+        assert_eq!(message.blocks.len(), 1);
+        assert_eq!(message.blocks[0].text, expected);
+        assert_eq!(message.blocks[0].highlights, []);
+    }
+}
+
+#[test]
+fn log_reader_keeps_claude_commands_and_later_prompts_in_order() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let command = concat!(
+        "<command-message>review</command-message>\n",
+        "<command-name>/review</command-name>\n",
+        "<command-args>these changes</command-args>"
+    );
+    for content in [command, "What changed?"] {
+        let record = json!({"type":"user","message":{"content":content}});
+        writeln!(file, "{record}").unwrap();
+    }
+    let update = LogReader::default()
+        .read(file.path(), TabProgram::Claude)
+        .unwrap();
+    assert_eq!(update.messages.len(), 2);
+    assert_eq!(update.messages[0].blocks[0].text, "/review these changes");
+    assert_eq!(update.messages[1].blocks[0].text, "What changed?");
+}
+
+#[test]
+fn command_decoding_preserves_other_transcript_text() {
+    let label = "<command-message>demo</command-message>";
+    let name = "<command-name>/demo</command-name>";
+    for (role, text) in [
+        ("user", name.to_owned()),
+        ("user", format!("{label}{name} trailing prose")),
+        ("user", format!("{label}<command-name>demo</command-name>")),
+        ("user", format!("{label}{name}<command-args>unfinished")),
+        ("user", format!("<command-message>one{name}{label}{name}")),
+        ("user", format!("{name}<command-message>one{name}{label}")),
+        ("assistant", format!("{label}{name}")),
+    ] {
+        let record = json!({"type":role,"message":{"content":text}});
+        let message = message(TabProgram::Claude, &record).unwrap();
+        assert_eq!(message.blocks[0].text, text);
+    }
+    let text = format!("{label}{name}");
+    let record = json!({
+        "type":"event_msg","payload":{"type":"user_message","message":text}
+    });
+    let message = message(TabProgram::Codex, &record).unwrap();
+    assert_eq!(message.blocks[0].text, text);
+}
+
+#[test]
 fn claude_reads_tool_results_and_embedded_images_in_order() {
     let sidechain = json!({
         "type":"user","isSidechain":true,"message":{"content":"Child prompt"}

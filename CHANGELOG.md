@@ -20,6 +20,9 @@ and this project adheres to
 
 ### Fixed
 
+- Show Claude slash commands and their arguments as plain text in Session Stream
+  instead of displaying the internal command tags.
+
 ### Removed
 
 ## [0.20.0] - 2026-12-23
