@@ -12,7 +12,7 @@ the [shortcut reference](keyboard-shortcuts.md) for the application keymap.
 - Ctrl+Shift+H opens Shell, Ctrl+Shift+I toggles Session Stream, and
   Ctrl+Shift+L pauses or resumes following. Resize the auxiliary split
   with Ctrl+Alt+Shift+J and arrows. Rotate with Alt+Shift+backslash.
-  Ctrl+Shift+arrows shifts focus between panes according to direction.
+  Alt+Arrow moves focus between panes along the split direction.
 - Ctrl+Shift+K visits older pending agents before newer ones. Unanswered
   prompts stay pending, and a pass visits each one once before wrapping.
 - Ctrl+Shift+B reconnects the active terminal. Keybred uses the appropriate

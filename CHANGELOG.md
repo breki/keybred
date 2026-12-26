@@ -14,6 +14,9 @@ and this project adheres to
 
 ### Changed
 
+- Use Alt+Arrow instead of Ctrl+Shift+Arrow to move focus between the terminal
+  and its visible Shell or Session Stream pane.
+
 ### Fixed
 
 ### Removed

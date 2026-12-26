@@ -66,8 +66,8 @@ processes. Input messages may be up to one MiB.
 | Ctrl+Shift+H | Toggle the active agent session’s shell pane |
 | Ctrl+Shift+I | Toggle the active agent's Session Stream pane |
 | Ctrl+Shift+L | Pause or resume the active agent's visible Session Stream |
-| Ctrl+Shift+Left/Right | Move focus between side-by-side panes in the active terminal |
-| Ctrl+Shift+Up/Down | Move focus between stacked panes in the active terminal |
+| Alt+Left/Right | Move focus between side-by-side panes in the active terminal |
+| Alt+Up/Down | Move focus between stacked panes in the active terminal |
 | Ctrl+Alt+Shift+J | Focus the auxiliary split divider for arrow-key resizing |
 | Alt+Shift+backslash | Switch the direction of the auxiliary split |
 | Ctrl+Alt+S | Open terminal settings |
@@ -138,9 +138,8 @@ Drag the divider to resize. For keyboard resizing, press Ctrl+Alt+Shift+J,
 then Left/Right for a side-by-side split or Up/Down for a stacked split.
 Enter or Escape returns to the agent. Use **Switch split** or
 Alt+Shift+backslash to change the split direction.
-Use Ctrl+Shift+Left/Right to focus side-by-side panes, or Ctrl+Shift+Up/Down
-to focus stacked panes. Ctrl+Alt+K/J switches terminals in sidebar
-order.
+Use Alt+Left/Right to focus side-by-side panes or Alt+Up/Down to focus
+stacked panes. Ctrl+Alt+K/J switches terminals in sidebar order.
 
 Keybred restores the pane selection, split direction and size, and
 auxiliary focus on restart. Keybred starts a fresh shell in its saved

@@ -111,16 +111,14 @@ fn auxiliary_focus_target(
     stroke: &Keystroke,
 ) -> Option<PaneFocusTarget> {
     let m = &stroke.modifiers;
-    if !m.control || m.platform || m.function {
+    if !m.alt || m.control || m.shift || m.platform || m.function {
         return None;
     }
-    match (axis, m.shift, m.alt, stroke.key.as_str()) {
-        (Axis::Horizontal, true, false, "left")
-        | (Axis::Vertical, true, false, "up") => {
+    match (axis, stroke.key.as_str()) {
+        (Axis::Horizontal, "left") | (Axis::Vertical, "up") => {
             Some(PaneFocusTarget::Terminal)
         }
-        (Axis::Horizontal, true, false, "right")
-        | (Axis::Vertical, true, false, "down") => {
+        (Axis::Horizontal, "right") | (Axis::Vertical, "down") => {
             Some(PaneFocusTarget::Auxiliary)
         }
         _ => None,
@@ -132,29 +130,26 @@ fn arrows_follow_the_auxiliary_split_without_taking_sidebar_shortcuts() {
     for (axis, key, expected) in [
         (
             Axis::Horizontal,
-            "ctrl-shift-left",
+            "alt-left",
             Some(PaneFocusTarget::Terminal),
         ),
         (
             Axis::Horizontal,
-            "ctrl-shift-right",
+            "alt-right",
             Some(PaneFocusTarget::Auxiliary),
         ),
-        (
-            Axis::Vertical,
-            "ctrl-shift-up",
-            Some(PaneFocusTarget::Terminal),
-        ),
-        (
-            Axis::Vertical,
-            "ctrl-shift-down",
-            Some(PaneFocusTarget::Auxiliary),
-        ),
+        (Axis::Vertical, "alt-up", Some(PaneFocusTarget::Terminal)),
+        (Axis::Vertical, "alt-down", Some(PaneFocusTarget::Auxiliary)),
         (Axis::Vertical, "ctrl-alt-up", None),
         (Axis::Vertical, "ctrl-alt-down", None),
         (Axis::Horizontal, "ctrl-alt-down", None),
-        (Axis::Vertical, "ctrl-shift-right", None),
-        (Axis::Horizontal, "ctrl-shift-alt-right", None),
+        (Axis::Vertical, "alt-right", None),
+        (Axis::Horizontal, "alt-up", None),
+        (Axis::Horizontal, "shift-alt-right", None),
+        (Axis::Horizontal, "ctrl-shift-left", None),
+        (Axis::Horizontal, "ctrl-shift-right", None),
+        (Axis::Vertical, "ctrl-shift-up", None),
+        (Axis::Vertical, "ctrl-shift-down", None),
     ] {
         assert_eq!(
             auxiliary_focus_target(axis, &Keystroke::parse(key).unwrap()),

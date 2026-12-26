@@ -6,7 +6,7 @@ const CONTEXTUAL: &[(&str, &str, &str)] = &[
     (
         "Panes",
         "Focus adjacent pane in the active terminal",
-        "Ctrl+Shift+Left/Right/Up/Down",
+        "Alt+Left/Right/Up/Down",
     ),
     ("Panes", "Resize focused split divider", "Arrows"),
     (

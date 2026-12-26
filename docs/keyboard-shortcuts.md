@@ -22,8 +22,8 @@ records the decisions for issue #7.
 | Toggle the agent session shell | Ctrl+Shift+H | ActivateTerminalToolWindow |
 | Toggle Session Stream | Ctrl+Shift+I | |
 | Pause or resume Session Stream | Ctrl+Shift+L | |
-| Move focus between side-by-side panes in the active terminal | Ctrl+Shift+Left/Right | |
-| Move focus between stacked panes in the active terminal | Ctrl+Shift+Up/Down | |
+| Move focus between side-by-side panes in the active terminal | Alt+Left/Right | |
+| Move focus between stacked panes in the active terminal | Alt+Up/Down | |
 | Focus the auxiliary split divider | Ctrl+Alt+Shift+J | |
 | Switch auxiliary split direction | Alt+Shift+backslash | |
 | Open the new-tab project picker | Ctrl+Shift+O | OpenFile |
