@@ -14,6 +14,16 @@ and this project adheres to
 
 ### Changed
 
+### Fixed
+
+### Removed
+
+## [0.20.2] - 2026-12-26
+
+### Added
+
+### Changed
+
 - Use Alt+Arrow instead of Ctrl+Shift+Arrow to move focus between the terminal
   and its visible Shell or Session Stream pane.
 
