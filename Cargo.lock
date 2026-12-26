@@ -4701,9 +4701,9 @@ dependencies = [
 
 [[package]]
 name = "rustbase-xtask"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "58a6ca81905736b17e31d56418bba5052bcfdc2fe8a6527f4cb6be4e0994da2d"
+checksum = "a2ec625c929b7e5e41c0a03c5450044ff41908133122f96b3187b7703a0f70dc"
 dependencies = [
  "clap",
  "serde_json",

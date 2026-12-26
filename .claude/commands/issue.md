@@ -8,5 +8,9 @@ Read `.rustbase/.claude/commands/issue.md` in full. Follow that
 procedure in the Keybred worktree, using Keybred's project settings
 and the arguments supplied to this command.
 
+For post-push checks, use the read-only run, job and annotation
+queries in the shared canon. The client handles `gh api` requests
+through its normal permission checks.
+
 If those instructions are unavailable, stop and see
 "Pinned Rustbase workflows" in `docs/ai-agents/codex.md`.

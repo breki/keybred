@@ -25,7 +25,7 @@ executable (`target/debug/xtask` or `target/debug/xtask.exe`). For updates
 that need no waiver, use `dep-preflight` from the same executable.
 
 ```bash
-KEYBRED_DEP_AGE_ALLOW=rustbase-xtask@0.5.0 target/debug/xtask dep-age-check
+KEYBRED_DEP_AGE_ALLOW=rustbase-xtask@0.5.1 target/debug/xtask dep-age-check
 ```
 
 Then run `cargo xtask validate`. Do not copy upstream library sources.
@@ -90,6 +90,21 @@ deferred until Keybred has an adapter for its archive and launch checks.
 The `last-synced` field in `.template-sync.toml` records this review.
 The `.rustbase` submodule supplies the shared agent procedures. A crate
 upgrade can advance the submodule independently of `last-synced`.
+
+### Tooling upgrade to 0.5.1
+
+The published crate and the `.rustbase` agent procedures both use
+Rustbase commit `56fc894`. The library isolates coverage by compiler
+and host, checks exact locked versions and limits registry retries.
+The scaffold review stays at `319922b`.
+
+To verify the registry workarounds, use a disposable checkout with
+an empty committed lockfile and no waivers. Add the 12 historical
+registry entries from `.dep-age-allow` at `eb0651c` and the four
+additional suffixed versions from Keybred's lockfile. Run
+`dep-preflight` and `dep-age-check` with the published xtask binary.
+Both checks passed for all 16 versions, so the temporary entries
+were removed.
 
 ## Security exception recorded on 13 December 2026
 
