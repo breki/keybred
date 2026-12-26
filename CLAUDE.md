@@ -90,8 +90,9 @@ cargo xtask cleanup           # preview workspace build-cache cleanup
 Never use raw `cargo test` or `cargo clippy`; use xtask. The release
 workflow's explicit cross-target lint is the scoped exception.
 Use `cargo -q xtask` in agent workflows to suppress Cargo build progress.
-Template maintenance commands remain available through `/template-sync`
-and `/template-improve`.
+Use `/template-sync-review` to review both directions before applying
+changes through `/template-sync` or recording them with
+`/template-improve`.
 
 ### PowerShell build wrapper
 

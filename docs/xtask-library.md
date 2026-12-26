@@ -70,6 +70,9 @@ Merge these project-owned settings when syncing upstream:
 - `xtask/src/validate.rs`: local gate assembly and guards.
 
 Skip the deleted application subsystems and shared-library sources.
+Keep `xtask/src/backfeed.rs`, `xtask/src/sync_review.rs` and their CLI
+wiring upstream. Use the pinned checkout for a review through the
+pin or a separate Rustbase checkout for a newer revision.
 Changes to the shared library itself belong upstream and arrive here as
 a dependency bump. See `.claude/commands/template-sync.md` for the process.
 
@@ -93,8 +96,10 @@ upgrade can advance the submodule independently of `last-synced`.
 
 ### Tooling upgrade to 0.5.1
 
-The published crate and the `.rustbase` agent procedures both use
-Rustbase commit `56fc894`. The library isolates coverage by compiler
+The 0.5.1 upgrade pinned the crate and agent procedures to Rustbase
+commit `56fc894`. The later agent pin adds `/template-sync-review`.
+Run its `sync-review` helper from Rustbase alongside the backfeed
+commands. The library isolates coverage by compiler
 and host, checks exact locked versions and limits registry retries.
 The scaffold review stays at `319922b`.
 

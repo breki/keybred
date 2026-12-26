@@ -41,6 +41,10 @@ Both Codex and Claude Code expose the pinned workflows below. Use
 - `handoff` writes a local summary for the next session.
 - `docs-audit` reports documentation problems without editing files.
 - `backlog-report` combines the local backlog and GitHub issues.
+- `template-sync-review` reviews committed changes in both directions.
+  From Keybred, use `$template-sync-review --report-only` for the
+  HTML report or `$template-sync-review --resume PATH` for a saved
+  decision record.
 - `rustbase-adopt` previews changes to workflows and crates and waits
   for approval before editing either repository.
 
