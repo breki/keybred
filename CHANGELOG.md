@@ -16,6 +16,8 @@ and this project adheres to
 
 ### Fixed
 
+- Clicking the auxiliary Shell pane now sends keyboard input to that shell.
+
 ### Removed
 
 ## [0.20.2] - 2026-12-26

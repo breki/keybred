@@ -557,10 +557,13 @@ impl TerminalWindow {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, _, window, cx| {
+                            view.sidebar_selection = None;
                             if view.tabs.active_id() != Some(id) {
                                 view.select_tab(id, window, cx);
                             }
                             focus.focus(window, cx);
+                            // The window would otherwise refocus the agent.
+                            cx.stop_propagation();
                         }),
                     )
                     .child(shell.clone())
