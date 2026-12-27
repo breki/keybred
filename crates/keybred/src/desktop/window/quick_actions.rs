@@ -155,7 +155,7 @@ impl TerminalWindow {
             Action::CopySelection => active.is_some_and(|tab| {
                 tab.view.read(cx).copy_selection_available()
             }),
-            Action::Settings | Action::CopyMode | Action::Paste => active
+            Action::Settings | Action::LargerText | Action::CopyMode | Action::Paste => active
                 .is_some_and(|tab| {
                     let terminal = tab.view.read(cx);
                     terminal.model.borrow().copy_mode().is_none()
@@ -248,6 +248,7 @@ impl TerminalWindow {
             }
             Action::Settings
             | Action::ProjectSettings
+            | Action::LargerText
             | Action::CopyMode
             | Action::CopySelection
             | Action::Paste => {
@@ -333,7 +334,10 @@ impl TerminalWindow {
         self.sidebar_selection = None;
         let auxiliary = matches!(
             action,
-            Action::CopyMode | Action::CopySelection | Action::Paste
+            Action::LargerText
+                | Action::CopyMode
+                | Action::CopySelection
+                | Action::Paste
         )
         .then(|| self.focused_auxiliary_shell(window, cx))
         .flatten();
@@ -342,6 +346,7 @@ impl TerminalWindow {
         }
         if let Some(terminal) = auxiliary.as_ref().or_else(|| self.active()) {
             terminal.update(cx, |terminal, cx| match action {
+                Action::LargerText => terminal.toggle_larger_text(cx),
                 Action::CopyMode => terminal.start_copy_action(cx),
                 Action::CopySelection => terminal.copy_selection(cx),
                 Action::Paste => terminal.paste_clipboard(cx),

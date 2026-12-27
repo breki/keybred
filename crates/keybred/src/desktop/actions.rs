@@ -31,6 +31,7 @@ pub(super) enum Action {
     AuxiliaryShell,
     ResizeAuxiliary,
     RotateAuxiliary,
+    LargerText,
     CopyMode,
     CopySelection,
     CopyGitBranch,
@@ -65,6 +66,7 @@ impl Action {
         Self::AuxiliaryShell,
         Self::ResizeAuxiliary,
         Self::RotateAuxiliary,
+        Self::LargerText,
         Self::CopyMode,
         Self::CopySelection,
         Self::CopyGitBranch,
@@ -128,6 +130,7 @@ impl Action {
             Self::RotateAuxiliary => {
                 ("Switch auxiliary split direction", "Alt+Shift+\\")
             }
+            Self::LargerText => ("Toggle larger terminal text", "Ctrl+Alt+Z"),
             Self::CopyMode => ("Enter terminal copy mode", "Ctrl+Shift+X"),
             Self::CopySelection => ("Copy terminal selection", "Ctrl+Shift+C"),
             Self::Paste => ("Paste into terminal", "Ctrl+Shift+V"),
@@ -154,7 +157,10 @@ impl Action {
             Self::FocusSidebar | Self::ResizeSidebar | Self::ToggleSidebar => {
                 "Projects"
             }
-            Self::CopyMode | Self::CopySelection | Self::Paste => "Terminal",
+            Self::LargerText
+            | Self::CopyMode
+            | Self::CopySelection
+            | Self::Paste => "Terminal",
             _ => "Workspace",
         }
     }
@@ -188,6 +194,7 @@ impl Action {
         let binding = self.shortcut().to_ascii_lowercase();
         let keywords = match self {
             Self::NewTerminal => "new terminal tab",
+            Self::LargerText => "zoom font size",
             Self::ReconnectTerminal => "codex shared server bombyx",
             _ => "",
         };
@@ -366,6 +373,14 @@ mod tests {
                 !Action::SEARCHABLE.iter().any(|action| action.matches(&key))
             );
         }
+    }
+
+    #[test]
+    fn larger_text_is_searchable_and_has_a_distinct_shortcut() {
+        let key = Keystroke::parse("ctrl-alt-z").unwrap();
+        assert!(Action::SEARCHABLE.iter().any(|action| {
+            action.matches(&key) && action.matches_query("larger text")
+        }));
     }
 
     #[test]

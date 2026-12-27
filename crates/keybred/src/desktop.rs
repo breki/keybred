@@ -583,20 +583,9 @@ impl TerminalView {
             interface,
             project: None,
             preferences_path,
-            paint_cache: Rc::new(RefCell::new(PaintCache {
-                observer,
-                appearance,
-                frame: Frame {
-                    columns: 0,
-                    rows: 0,
-                    cells: Vec::new(),
-                    cursor: None,
-                },
-                rows: Vec::new(),
-                background: None,
-                metrics: None,
-                bounds: None,
-            })),
+            paint_cache: Rc::new(RefCell::new(PaintCache::new(
+                appearance, observer,
+            ))),
             _reader: reader,
             hover_position: None,
             link_hover: false,

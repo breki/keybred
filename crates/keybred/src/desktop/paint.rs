@@ -110,16 +110,79 @@ pub(super) struct CachedRow {
 }
 
 pub(super) struct PaintCache {
-    pub(super) observer: Option<benchmark::PaintObserver>,
+    observer: Option<benchmark::PaintObserver>,
     pub(super) appearance: Appearance,
-    pub(super) frame: Frame,
+    larger: Option<Appearance>,
+    frame: Frame,
     pub(super) rows: Vec<CachedRow>,
-    pub(super) background: Option<u32>,
+    background: Option<u32>,
     pub(super) metrics: Option<(Pixels, Pixels)>,
     pub(super) bounds: Option<Bounds<Pixels>>,
 }
 
+#[test]
+fn larger_text_is_local_and_never_becomes_a_saved_size() {
+    let appearance = Appearance {
+        font: gpui::font("monospace"),
+        size: 19,
+        line_height: 120,
+    };
+    let mut pane = PaintCache::new(appearance.clone(), None);
+    let other = PaintCache::new(appearance, None);
+    pane.metrics = Some((px(10.), px(20.)));
+    pane.toggle_larger_text();
+    assert_eq!(pane.display_appearance().size, 29);
+    assert_eq!(pane.display_appearance().line_height, 120);
+    assert_eq!(pane.appearance.size, 19);
+    assert_eq!(other.display_appearance().size, 19);
+    assert!(pane.metrics.is_none());
+    pane.toggle_larger_text();
+    assert_eq!(pane.display_appearance().size, 19);
+
+    pane.toggle_larger_text();
+    pane.set_appearance(other.appearance);
+    assert_eq!(pane.display_appearance().size, 19);
+}
+
 impl PaintCache {
+    pub(super) fn new(
+        appearance: Appearance,
+        observer: Option<benchmark::PaintObserver>,
+    ) -> Self {
+        Self {
+            observer,
+            appearance,
+            larger: None,
+            frame: Frame {
+                columns: 0,
+                rows: 0,
+                cells: Vec::new(),
+                cursor: None,
+            },
+            rows: Vec::new(),
+            background: None,
+            metrics: None,
+            bounds: None,
+        }
+    }
+
+    fn display_appearance(&self) -> &Appearance {
+        self.larger.as_ref().unwrap_or(&self.appearance)
+    }
+
+    pub(super) fn toggle_larger_text(&mut self) {
+        self.larger = self.larger.is_none().then(|| Appearance {
+            size: self.appearance.size + self.appearance.size.div_ceil(2),
+            ..self.appearance.clone()
+        });
+        self.invalidate_font();
+    }
+
+    fn invalidate_font(&mut self) {
+        self.metrics = None;
+        self.rows.clear();
+    }
+
     pub(super) fn set_background(&mut self, background: u32) {
         if self.background != Some(background) {
             self.background = Some(background);
@@ -128,25 +191,27 @@ impl PaintCache {
     }
 
     pub(super) fn set_appearance(&mut self, appearance: Appearance) {
-        if self.appearance != appearance {
+        if self.larger.take().is_some() || self.appearance != appearance {
             self.appearance = appearance;
-            self.metrics = None;
-            self.rows.clear();
+            self.invalidate_font();
         }
     }
 
     pub(super) fn metrics(&mut self, window: &Window) -> (Pixels, Pixels) {
-        *self.metrics.get_or_insert_with(|| {
-            let system = window.text_system();
-            let id = system.resolve_font(&self.appearance.font);
-            let font_size = self.appearance.pixels();
-            let width = system
-                .advance(id, font_size, ' ')
-                .expect("verified monospace font")
-                .width;
-            let height = self.appearance.row_height(system);
-            (width, height)
-        })
+        if let Some(metrics) = self.metrics {
+            return metrics;
+        }
+        let appearance = self.display_appearance();
+        let system = window.text_system();
+        let id = system.resolve_font(&appearance.font);
+        let font_size = appearance.pixels();
+        let width = system
+            .advance(id, font_size, ' ')
+            .expect("verified monospace font")
+            .width;
+        let height = appearance.row_height(system);
+        self.metrics = Some((width, height));
+        (width, height)
     }
 
     pub(super) fn paint(
@@ -178,7 +243,9 @@ impl PaintCache {
             let text = plan
                 .text
                 .into_iter()
-                .map(|span| shape_terminal_span(span, &self.appearance, window))
+                .map(|span| {
+                    shape_terminal_span(span, self.display_appearance(), window)
+                })
                 .collect();
             let cached = CachedRow {
                 cells: cells.to_vec(),

@@ -741,6 +741,7 @@ impl TerminalWindow {
                     action,
                     Action::Settings
                         | Action::ProjectSettings
+                        | Action::LargerText
                         | Action::CopyMode
                         | Action::CopySelection
                         | Action::Paste

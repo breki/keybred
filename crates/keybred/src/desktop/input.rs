@@ -167,6 +167,13 @@ impl TerminalView {
             return;
         }
         let modifiers = &stroke.modifiers;
+        if actions::Action::LargerText.matches(stroke) {
+            if !event.is_held {
+                self.toggle_larger_text(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if actions::Action::CopyMode.matches(stroke) {
             if !event.is_held {
                 self.start_copy_action(cx);
@@ -197,6 +204,11 @@ impl TerminalView {
             InputAction::Ignore => return,
         }
         cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(super) fn toggle_larger_text(&mut self, cx: &mut Context<Self>) {
+        self.paint_cache.borrow_mut().toggle_larger_text();
         cx.notify();
     }
 

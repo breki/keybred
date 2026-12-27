@@ -59,6 +59,7 @@ processes. Input messages may be up to one MiB.
 | Shift+Up / Shift+Down | Scroll one row on the primary screen. Forward to the program on the alternate screen. |
 | Shift+PageUp / Shift+PageDown | Navigate shell history output |
 | Shift+End | Return to live output |
+| Ctrl+Alt+Z | Toggle larger text in the focused terminal |
 | Ctrl+Shift+X | Enter terminal copy mode |
 | Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+click | Open a terminal web link in the default browser |
@@ -96,6 +97,13 @@ processes. Input messages may be up to one MiB.
 
 In the quit dialog, Cancel is selected initially. Press Tab, then Enter
 to confirm, or Escape to keep working.
+
+Press Ctrl+Alt+Z to enlarge text by 50% in the focused terminal or
+auxiliary shell. Keybred rounds up to the next whole pixel and resizes
+the running terminal so the program can redraw its prompt. Press the
+shortcut again to restore the previous size. The pane layout and saved
+font settings stay the same. Opening appearance settings or applying a
+new font resets the temporary size.
 
 In copy mode, use the arrows to move and Shift+arrows to extend the
 selection. Press Shift+V to select whole lines or V to select characters.

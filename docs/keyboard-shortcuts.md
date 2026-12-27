@@ -18,6 +18,7 @@ records the decisions for issue #7.
 | Quick Actions | Ctrl+Shift+A | GotoAction |
 | Keyboard Shortcuts | Ctrl+Shift+/ | |
 | Open terminal settings | Ctrl+Alt+S | ShowSettings |
+| Toggle larger text in the focused terminal or shell | Ctrl+Alt+Z | |
 | Open project appearance | Ctrl+Alt+Shift+S | ShowProjectStructureSettings |
 | Toggle the agent session shell | Ctrl+Shift+H | ActivateTerminalToolWindow |
 | Toggle Session Stream | Ctrl+Shift+I | |

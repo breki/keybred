@@ -12,6 +12,9 @@ and this project adheres to
 
 ### Added
 
+- Press Ctrl+Alt+Z or use Quick Actions to toggle larger text in the focused
+  terminal or auxiliary shell without changing saved font settings.
+
 ### Changed
 
 ### Fixed
