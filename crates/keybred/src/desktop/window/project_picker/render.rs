@@ -6,8 +6,99 @@ use super::{
 use crate::desktop::dialog::body_height;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
+    AppContext, InteractiveElement, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled,
 };
+
+fn control_button(
+    button: Stateful<Div>,
+    control: Control,
+    cx: &Context<TerminalWindow>,
+) -> Stateful<Div> {
+    button
+        .max_w_full()
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .on_click(cx.listener(move |view, _, window, cx| {
+            if let Some(picker) = &mut view.project_picker {
+                picker.focus_control(control);
+                view.activate_picker_control(window, cx);
+                cx.notify();
+            }
+        }))
+}
+
+impl ProjectPicker {
+    pub(in crate::desktop::window) fn header_actions(
+        &self,
+        directory: &Path,
+        text_size: Pixels,
+        icons_only: bool,
+        cx: &Context<TerminalWindow>,
+    ) -> Option<Div> {
+        if !matches!(self.form, Form::Select) {
+            return None;
+        }
+        let colors = ui_colors(cx);
+        let button = |control, id, label: Div| {
+            control_button(settings::button(cx, id, label), control, cx)
+                .flex_none()
+                .px_1()
+                .py_0()
+                .text_size((text_size - px(2.)).max(px(8.)))
+                .border_1()
+                .border_color(rgb(if self.control == control {
+                    colors.accent
+                } else {
+                    colors.border
+                }))
+        };
+        let path = directory.display().to_string();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .max_w_full()
+                .child(
+                    button(
+                        Control::AddProject,
+                        "open-tab-add",
+                        div().child(if icons_only {
+                            "+"
+                        } else {
+                            "+ Add project…"
+                        }),
+                    )
+                    .tooltip(|_, cx| {
+                        cx.new(|_| {
+                            crate::desktop::Tooltip("Add project…".into())
+                        })
+                        .into()
+                    }),
+                )
+                .child(
+                    button(
+                        Control::LaunchDirectory,
+                        "open-tab-launch-directory",
+                        settings::icon_label(
+                            cx,
+                            if icons_only { "" } else { "Launch directory" },
+                            crate::desktop::icons::SHELL,
+                        ),
+                    )
+                    .tooltip(move |_, cx| {
+                        cx.new(|_| {
+                            crate::desktop::Tooltip(format!(
+                                "Launch directory · {path}"
+                            ))
+                        })
+                        .into()
+                    }),
+                ),
+        )
+    }
+}
 
 impl TerminalWindow {
     pub(in crate::desktop::window) fn render_project_picker(
@@ -17,24 +108,26 @@ impl TerminalWindow {
     ) -> Option<Div> {
         let colors = ui_colors(cx);
         let picker = self.project_picker.as_ref()?;
-        let launch_directory = self.shell_directory.as_deref()?;
+        let directory = self.shell_directory.as_deref()?;
         let dialog_size = self
             .dialog_state(Kind::OpenTab)
             .fit(Kind::OpenTab.default_size(), window.viewport_size());
         let text_size = self.interface_style(cx).pixels();
+        let compact = dialog_size.height < (text_size * 10.).max(px(240.));
+        let icons_only = dialog_size.height < text_size * 10.
+            && dialog_size.width < text_size * 24.;
+        let header =
+            picker.header_actions(directory, text_size, icons_only, cx);
+        let padding = if compact { px(4.) } else { px(36.) };
         let body_height =
-            (body_height(dialog_size.height, text_size) - text_size - px(36.))
+            (body_height(dialog_size.height, text_size) - text_size - padding)
                 .max(px(1.));
         let show_details = body_height >= text_size * 3.;
         let (title, placeholder) = Self::picker_heading(picker);
         let list = match picker.form {
-            Form::Select => self.project_choices(
-                picker,
-                launch_directory,
-                body_height,
-                show_details,
-                cx,
-            ),
+            Form::Select => {
+                self.project_choices(picker, body_height, show_details, cx)
+            }
             Form::Launch { .. } => {
                 Self::worktree_choices(picker, body_height, show_details, cx)
             }
@@ -48,7 +141,7 @@ impl TerminalWindow {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .gap_2()
+            .gap(if compact { px(4.) } else { px(8.) })
             .overflow_y_scroll()
             .track_scroll(&picker.body_scroll)
             .child(
@@ -66,7 +159,7 @@ impl TerminalWindow {
                 if picker.repeat_agent().is_none()
                     && !matches!(picker.form, Form::Bombyx { .. })
                 {
-                    Self::picker_input(picker, placeholder, cx)
+                    Self::picker_input(picker, placeholder, compact, cx)
                         .into_any_element()
                 } else {
                     div().into_any_element()
@@ -99,23 +192,30 @@ impl TerminalWindow {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .line_height(text_size + px(8.))
-            .p(px(12.))
+            .line_height(if compact {
+                text_size
+            } else {
+                text_size + px(8.)
+            })
+            .px(px(12.))
+            .py(if compact { px(2.) } else { px(12.) })
             .child(body)
-            .child(
-                div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_color(rgb(colors.muted))
-                    .child(if picker.resize_focused() {
-                        "← → Width · ↑ ↓ Height"
-                    } else {
-                        "Tab to move · Arrows to choose · Enter to activate"
-                    }),
-            );
+            .children((!compact).then(|| Self::picker_hint(picker, cx)));
 
-        Some(self.dialog(Kind::OpenTab, title, card, cx))
+        Some(self.dialog_with_header(Kind::OpenTab, title, card, header, cx))
+    }
+
+    fn picker_hint(picker: &ProjectPicker, cx: &Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_color(rgb(ui_colors(cx).muted))
+            .child(if picker.resize_focused() {
+                "← → Width · ↑ ↓ Height"
+            } else {
+                "Tab to move · Arrows to choose · Enter to activate"
+            })
     }
 
     fn picker_heading(picker: &ProjectPicker) -> (String, &'static str) {
@@ -151,6 +251,7 @@ impl TerminalWindow {
     fn picker_input(
         picker: &ProjectPicker,
         placeholder: &'static str,
+        compact: bool,
         cx: &Context<Self>,
     ) -> impl gpui::IntoElement {
         let colors = ui_colors(cx);
@@ -174,7 +275,7 @@ impl TerminalWindow {
                 .rounded_md()
                 .bg(rgb(colors.background))
                 .px(px(10.))
-                .py(px(6.))
+                .py(if compact { px(0.) } else { px(6.) })
                 .on_click(cx.listener(|view, _, _, cx| {
                     if let Some(picker) = &mut view.project_picker {
                         picker.focus_control(Control::Input);
@@ -218,17 +319,11 @@ impl TerminalWindow {
         };
         let button = |control, label, id, shortcut| {
             picker.outline(
-                settings::key_button(cx, id, label, shortcut)
-                    .max_w_full()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        if let Some(picker) = &mut view.project_picker {
-                            picker.focus_control(control);
-                            view.activate_picker_control(window, cx);
-                            cx.notify();
-                        }
-                    })),
+                control_button(
+                    settings::key_button(cx, id, label, shortcut),
+                    control,
+                    cx,
+                ),
                 control,
                 ui_colors(cx).accent,
             )
@@ -465,11 +560,22 @@ impl TerminalWindow {
     fn project_choices(
         &self,
         picker: &ProjectPicker,
-        launch_directory: &Path,
         height: Pixels,
         show_details: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let choices = picker.choices(&self.projects);
+        if choices.is_empty() {
+            return picker.outline(
+                div()
+                    .text_color(rgb(ui_colors(cx).muted))
+                    .min_h(self.interface_style(cx).pixels() + px(2.))
+                    .truncate()
+                    .child("No matching projects"),
+                Control::Projects,
+                ui_colors(cx).accent,
+            );
+        }
         div().flex().flex_col().flex_none().gap(px(8.)).child(
             div()
                 .id("project-choices")
@@ -481,12 +587,12 @@ impl TerminalWindow {
                 .overflow_y_scroll()
                 .track_scroll(&picker.scroll)
                 .children(
-                    picker
-                        .choices(&self.projects, launch_directory)
+                    choices
                         .into_iter()
                         .enumerate()
                         .scan(false, |bombyx_section, (index, choice)| {
-                            let heading = matches!(choice, Choice::Bombyx(_))
+                            let heading = show_details
+                                && matches!(choice, Choice::Bombyx(_))
                                 && !*bombyx_section;
                             *bombyx_section |= heading;
                             Some((index, choice, heading))
@@ -520,28 +626,43 @@ impl TerminalWindow {
                 Some(path),
                 Some(self.projects.color(path)),
             ),
-            Choice::LaunchDirectory(path) => {
-                ("Launch directory".into(), Some(path), None)
-            }
             Choice::Bombyx(vm) => (vm.target.name.clone().into(), None, None),
-            Choice::Add => ("Add project…".into(), None, None),
         };
-        let button = super::super::super::shortcut_tooltip(
-            settings::button(
-                cx,
-                ("project-choice", index),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .children(color.map(|color| {
-                        div().size(px(9.)).rounded_full().bg(rgb(color.rgb()))
-                    }))
-                    .child(div().min_w_0().child(name.into_owned())),
+        let label = if show_details {
+            name.into_owned()
+        } else {
+            choice.compact_label()
+        };
+        let tooltip = match choice {
+            Choice::Project(path) => path.display().to_string(),
+            Choice::Bombyx(vm) => format!(
+                "{} · {} · {}",
+                vm.target.name,
+                vm.target.host,
+                vm.state.label()
             ),
-            "Open project choice",
-            "Enter when selected",
-        );
+        };
+        let button = settings::button(
+            cx,
+            ("project-choice", index),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .children(color.map(|color| {
+                    div().size(px(9.)).rounded_full().bg(rgb(color.rgb()))
+                }))
+                .child(
+                    div()
+                        .min_w_0()
+                        .when(!show_details, Styled::truncate)
+                        .child(label),
+                ),
+        )
+        .tooltip(move |_, cx| {
+            cx.new(|_| crate::desktop::Tooltip(tooltip.clone())).into()
+        })
+        .when(!show_details, Styled::py_0);
         let row = if picker.selected == index {
             picker.outline(button, Control::Projects, colors.accent)
         } else {
@@ -549,14 +670,14 @@ impl TerminalWindow {
         }
         .when(picker.selected == index, |div| div.bg(rgb(colors.raised)))
         .children(match choice {
-            Choice::Bombyx(vm) => {
+            Choice::Bombyx(vm) if show_details => {
                 Some(div().text_color(rgb(colors.muted)).child(format!(
                     "Bombyx · {} · {}",
                     vm.target.host,
                     vm.state.label()
                 )))
             }
-            _ => None,
+            Choice::Project(_) | Choice::Bombyx(_) => None,
         })
         .children(path.filter(|_| show_details).map(|path| {
             div()
@@ -564,8 +685,8 @@ impl TerminalWindow {
                 .text_color(rgb(colors.muted))
                 .child(path.to_string_lossy().into_owned())
         }))
-        .on_click(cx.listener(move |view, _, window, cx| {
-            view.choose_project(index, window, cx);
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.choose_project(index, cx);
         }));
         div()
             .children(

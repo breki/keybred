@@ -17,6 +17,10 @@ and this project adheres to
 
 ### Changed
 
+- Move Add project and Launch directory to the Open project header so they stay
+  accessible during search. Compact results show the parent folder or Bombyx
+  host.
+
 ### Fixed
 
 - Clicking the auxiliary Shell pane now sends keyboard input to that shell.

@@ -818,7 +818,7 @@ pub(super) fn action_button(
     super::shortcut_tooltip(button, action.title(), action.shortcut())
 }
 
-fn icon_label(
+pub(super) fn icon_label(
     cx: &gpui::App,
     label: impl IntoElement,
     path: &'static str,

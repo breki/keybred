@@ -27,7 +27,7 @@ pub(super) enum Kind {
 impl Kind {
     pub(super) fn default_size(self) -> Size<Pixels> {
         let (width, height) = match self {
-            Self::OpenTab => (560., 500.),
+            Self::OpenTab => (640., 500.),
             Self::Recent => (760., 560.),
             Self::Sessions => (660., 520.),
             Self::Quit | Self::RemoveProject | Self::AgentLaunch => {
@@ -278,16 +278,29 @@ impl TerminalWindow {
         body: impl IntoElement,
         cx: &Context<Self>,
     ) -> Div {
+        self.dialog_with_header(kind, title, body, None, cx)
+    }
+
+    pub(super) fn dialog_with_header(
+        &self,
+        kind: Kind,
+        title: impl Into<SharedString>,
+        body: impl IntoElement,
+        header_actions: Option<Div>,
+        cx: &Context<Self>,
+    ) -> Div {
         let focus = self
             .project_picker
             .as_ref()
             .filter(|_| kind == Kind::OpenTab);
+        let text_size = self.interface_style(cx).pixels();
         Frame {
             target: kind,
             title: title.into(),
+            header_actions,
             state: self.dialog_state(kind),
             default: kind.default_size(),
-            text_size: self.interface_style(cx).pixels(),
+            text_size,
             grip_focused: self.dialog_resize_focus == Some(kind)
                 || focus.is_some_and(
                     super::project_picker::ProjectPicker::resize_focused,

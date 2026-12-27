@@ -1,6 +1,6 @@
 use super::{
     BROWSE_SHORTCUT, Context, Control, DialogSize, Form, Keystroke, Kind,
-    TabProgram, TerminalWindow, Window,
+    TabLocation, TabProgram, TerminalWindow, Window,
 };
 
 impl TerminalWindow {
@@ -131,11 +131,8 @@ impl TerminalWindow {
         }
         match picker.control {
             Control::Projects if !horizontal => {
-                if let Some(directory) = &self.shell_directory {
-                    let length =
-                        picker.choices(&self.projects, directory).len();
-                    picker.step_choice(forward, length);
-                }
+                let length = picker.choices(&self.projects).len();
+                picker.step_choice(forward, length);
             }
             Control::WorktreeSearch
                 if key == "down" && !picker.filtered_worktrees().is_empty() =>
@@ -176,6 +173,21 @@ impl TerminalWindow {
             return;
         };
         match picker.control {
+            Control::AddProject => picker.switch_form(Form::Add),
+            Control::LaunchDirectory => {
+                if let Some(directory) = self.shell_directory.clone() {
+                    let location = TabLocation {
+                        directory,
+                        ..Default::default()
+                    };
+                    self.open_project_tab(
+                        location,
+                        TabProgram::Shell,
+                        window,
+                        cx,
+                    );
+                }
+            }
             Control::Back => self.cancel_project_picker(window, cx),
             Control::Browse => self.browse_for_project(window, cx),
             Control::Program if matches!(picker.form, Form::Bombyx { .. }) => {
@@ -203,7 +215,7 @@ impl TerminalWindow {
                 Form::Bombyx { .. } => self.launch_bombyx_choice(window, cx),
                 Form::Select => {
                     let selected = picker.selected;
-                    self.choose_project(selected, window, cx);
+                    self.choose_project(selected, cx);
                 }
             },
         }

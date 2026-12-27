@@ -85,12 +85,90 @@ enum Form {
 enum Choice<'a> {
     Project(&'a Path),
     Bombyx(&'a Vm),
-    Add,
-    LaunchDirectory(&'a Path),
+}
+
+impl Choice<'_> {
+    fn compact_label(self) -> String {
+        match self {
+            Self::Project(path) => {
+                let name = project_name(path);
+                match path.parent().and_then(Path::file_name) {
+                    Some(parent) => {
+                        format!("{}/{name}", parent.to_string_lossy())
+                    }
+                    None => name.into_owned(),
+                }
+            }
+            Self::Bombyx(vm) => {
+                format!("{} · {}", vm.target.name, vm.target.host)
+            }
+        }
+    }
+}
+
+fn project_matches<'a>(
+    projects: &'a Projects,
+    vms: &'a [Vm],
+    input: &str,
+) -> Vec<Choice<'a>> {
+    let query = input.trim().to_lowercase();
+    let remote = vms.iter().filter(|vm| {
+        vm.target.name.to_lowercase().contains(&query)
+            || vm.target.host.to_lowercase().contains(&query)
+    });
+    projects
+        .matching(input)
+        .map(Choice::Project)
+        .chain(remote.map(Choice::Bombyx))
+        .collect()
+}
+
+#[test]
+fn compact_project_rows_distinguish_paths_and_hosts() {
+    let first = Path::new("client-a/api");
+    let second = Path::new("client-b/api");
+    assert_eq!(Choice::Project(first).compact_label(), "client-a/api");
+    assert_eq!(Choice::Project(second).compact_label(), "client-b/api");
+    let vm = Vm {
+        target: bombyx::Target {
+            name: "api".into(),
+            host: "dev".into(),
+            program: TabProgram::Shell,
+        },
+        state: State::Running,
+    };
+    assert_eq!(Choice::Bombyx(&vm).compact_label(), "api · dev");
+}
+
+#[test]
+fn project_search_only_lists_local_and_bombyx_projects() {
+    let mut projects = Projects::default();
+    let root = std::env::temp_dir().join("keybred-local");
+    projects.add(root.clone(), None).unwrap();
+    let remote = Vm {
+        target: bombyx::Target {
+            name: "remote".into(),
+            host: "dev-host".into(),
+            program: TabProgram::Shell,
+        },
+        state: State::Running,
+    };
+    let vms = [remote];
+    assert!(matches!(
+        project_matches(&projects, &vms, "").as_slice(),
+        [Choice::Project(path), Choice::Bombyx(_)] if *path == root
+    ));
+    assert!(matches!(
+        project_matches(&projects, &vms, " DEV-HOST ").as_slice(),
+        [Choice::Bombyx(_)]
+    ));
+    assert!(project_matches(&projects, &vms, "missing").is_empty());
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Control {
+    AddProject,
+    LaunchDirectory,
     Input,
     Projects,
     Worktrees,
@@ -144,7 +222,14 @@ impl ProjectPicker {
             };
         }
         match self.form {
-            Form::Select => &[Input, Projects, Back, Resize],
+            Form::Select => &[
+                Control::AddProject,
+                Control::LaunchDirectory,
+                Input,
+                Projects,
+                Back,
+                Resize,
+            ],
             Form::Add => &[Input, Browse, Submit, Back, Resize],
             Form::Bombyx {
                 choose_program: true,
@@ -204,7 +289,11 @@ impl ProjectPicker {
                 );
                 BodySection::Actions
             }
-            Control::Resize => return,
+            Control::AddProject
+            | Control::LaunchDirectory
+            | Control::Resize => {
+                return;
+            }
         };
         self.body_scroll.scroll_to_item(section as usize);
     }
@@ -245,31 +334,8 @@ impl ProjectPicker {
         })
     }
 
-    fn choices<'a>(
-        &'a self,
-        projects: &'a Projects,
-        launch_directory: &'a Path,
-    ) -> Vec<Choice<'a>> {
-        let mut choices: Vec<_> = projects
-            .matching(&self.input)
-            .map(Choice::Project)
-            .collect();
-        choices.push(Choice::Add);
-        if self.input.trim().is_empty() {
-            choices.push(Choice::LaunchDirectory(launch_directory));
-        }
-        let query = self.input.trim().to_lowercase();
-        choices.extend(
-            self.bombyx
-                .projects
-                .iter()
-                .filter(|vm| {
-                    vm.target.name.to_lowercase().contains(&query)
-                        || vm.target.host.to_lowercase().contains(&query)
-                })
-                .map(Choice::Bombyx),
-        );
-        choices
+    fn choices<'a>(&'a self, projects: &'a Projects) -> Vec<Choice<'a>> {
+        project_matches(projects, &self.bombyx.projects, &self.input)
     }
 
     fn edit(&mut self, text: Option<&str>) {
@@ -608,23 +674,12 @@ impl TerminalWindow {
         self.focus_active(window, cx);
     }
 
-    fn choose_project(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(picker), Some(directory)) =
-            (&mut self.project_picker, &self.shell_directory)
-        else {
+    fn choose_project(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(picker) = &self.project_picker else {
             return;
         };
-        let choices = picker.choices(&self.projects, directory);
+        let choices = picker.choices(&self.projects);
         match choices.get(index) {
-            Some(Choice::Add) => {
-                picker.switch_form(Form::Add);
-                cx.notify();
-            }
             Some(Choice::Project(root)) => {
                 let root = (*root).to_owned();
                 self.show_project_launcher(root, cx);
@@ -632,13 +687,6 @@ impl TerminalWindow {
             Some(Choice::Bombyx(vm)) => {
                 let target = vm.target.clone();
                 self.choose_bombyx_program(target, cx);
-            }
-            Some(Choice::LaunchDirectory(path)) => {
-                let location = TabLocation {
-                    directory: (*path).to_owned(),
-                    ..Default::default()
-                };
-                self.open_project_tab(location, TabProgram::Shell, window, cx);
             }
             None => {}
         }

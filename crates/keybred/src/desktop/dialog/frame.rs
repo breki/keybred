@@ -35,6 +35,7 @@ pub(in crate::desktop) struct Frame<T> {
     pub(in crate::desktop) default: Size<Pixels>,
     pub(in crate::desktop) text_size: Pixels,
     pub(in crate::desktop) title: SharedString,
+    pub(in crate::desktop) header_actions: Option<Div>,
     pub(in crate::desktop) grip_focused: bool,
 }
 
@@ -50,11 +51,10 @@ impl<T: 'static + Copy + PartialEq> Frame<T> {
         let Self {
             target,
             state,
-            default,
-            text_size,
-            title,
             grip_focused,
+            ..
         } = self;
+        let default = self.default;
         let colors = ui_colors(cx);
         let maximize = if state.maximized {
             "Restore"
@@ -132,15 +132,7 @@ impl<T: 'static + Copy + PartialEq> Frame<T> {
                     }
                 },
             ))
-            .child(card(
-                title,
-                state,
-                default,
-                text_size,
-                body,
-                [maximizer, grip],
-                colors,
-            ))
+            .child(card(self, body, [maximizer, grip], colors))
     }
 }
 
@@ -160,15 +152,20 @@ pub(in crate::desktop) fn body_height(
         .max(px(1.))
 }
 
-fn card(
-    title: SharedString,
-    state: DialogSize,
-    default: Size<Pixels>,
-    text_size: Pixels,
+fn card<T>(
+    frame: Frame<T>,
     body: impl IntoElement,
     [maximize, grip]: [gpui::Stateful<Div>; 2],
     colors: super::super::UiColors,
 ) -> gpui::Stateful<Div> {
+    let Frame {
+        title,
+        header_actions,
+        state,
+        default,
+        text_size,
+        ..
+    } = frame;
     let requested = state.requested.unwrap_or(default);
     div()
         .id(title.clone())
@@ -195,18 +192,35 @@ fn card(
                 .justify_between()
                 .gap_2()
                 .px_3()
-                .h(header_height(text_size))
+                .when_else(
+                    header_actions.is_some(),
+                    |header| {
+                        header
+                            .flex_wrap()
+                            .min_h(header_height(text_size))
+                            .py_1()
+                    },
+                    |header| header.h(header_height(text_size)),
+                )
                 .line_height(text_size + px(4.))
                 .border_b_1()
                 .border_color(rgb(colors.border))
                 .child(
                     div()
                         .min_w_0()
+                        .when(header_actions.is_some(), Styled::flex_1)
                         .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
-                .child(maximize.flex_none()),
+                .child(
+                    maximize
+                        .flex_none()
+                        .when(header_actions.is_some(), |button| {
+                            button.text_size(text_size.min(px(18.)))
+                        }),
+                )
+                .children(header_actions),
         )
         .child(
             div()

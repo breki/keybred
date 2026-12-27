@@ -44,6 +44,7 @@ impl TerminalView {
                 default: settings_size(),
                 text_size,
                 title: title.into(),
+                header_actions: None,
                 grip_focused: panel.resize_focused,
             }
             .render(editor, cx, |view, (), action, viewport, cx| {

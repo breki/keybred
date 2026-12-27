@@ -304,8 +304,12 @@ Focus **Resize** and use Left or Right to change the width and Up or Down
 to change the height. You can also drag the **Resize** handle with the
 mouse.
 
-Type in the project picker to search saved folders by name or path. Use
-Up and Down to select a result, then press Enter. Choose **Shell**,
+Type in the project picker to search saved folders by name or path and
+Bombyx projects by name or host. In a compact list, `client-a/api` is a
+local folder and `api · dev` is a Bombyx project on host `dev`. Hover over
+a row for its full details.
+
+Use Up and Down to select a result, then press Enter. Choose **Shell**,
 **Codex**, or **Claude Code** with Up and Down. Type a relative subfolder
 or use **Browse…** (Ctrl+O) to pick a folder within the project. Press
 Enter to start the selected program in the tab.
@@ -331,11 +335,18 @@ clears its terminal scrollback. The agent starts again in the same pane
 and starting folder, resuming the conversation when its session ID is
 available. If the ID is unavailable, it starts a fresh conversation.
 
+The picker header keeps **Add project…** and **Launch directory** available
+while you search. From the search box, press Shift+Tab once for **Launch
+directory** or twice for **Add project…**, then press Enter. In a tight
+layout, the plus opens **Add project…** and the terminal icon opens
+**Launch directory**. Hover over either icon to see its label.
+
 **Add project…** accepts a typed or pasted folder path. You can also use
 **Browse…** (Ctrl+O) to select the root. Saving the project opens the
 same launcher. Keybred saves the roots in `projects.json` alongside
 `terminal.conf`. Choose **Launch directory** to open a shell in the
-original directory without saving a project.
+original directory without saving a project. Hover over the button to see
+the path.
 
 Agent launchers find `codex` and `claude` on the terminal's resolved PATH.
 When installed, mise and direnv supply the environment for the terminal's
