@@ -8,3 +8,7 @@
 # is 14 days old.
 rustbase-xtask@0.5.0  # first-party Rustbase release; prune 2027-01-07
 rustbase-xtask@0.5.1  # first-party Rustbase release; prune 2027-01-09
+zbus@6.9.0  # RUSTSEC-2026-0724 fix; prune 2027-01-09
+zbus_macros@6.9.0  # required by zbus 6.9.0; prune 2027-01-09
+zocket@0.2.2  # required by zbus 6.9.0; prune 2027-01-09
+zoter@0.3.0  # required by zbus 6.9.0; prune 2026-12-31
