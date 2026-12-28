@@ -12,6 +12,16 @@ and this project adheres to
 
 ### Added
 
+### Changed
+
+### Fixed
+
+### Removed
+
+## [0.21.0] - 2026-12-28
+
+### Added
+
 - Press Ctrl+Alt+Z or use Quick Actions to toggle larger text in the focused
   terminal or auxiliary shell without changing saved font settings.
 - Expand Voice transcript in a Codex request to read the conversation with
