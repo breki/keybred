@@ -17,7 +17,9 @@ fn plan(check: bool, skip: &[String]) -> Plan<'_> {
 }
 
 pub fn validate(check: bool, skip: &[String]) -> Result<(), String> {
-    validate::run(&tasks_config(), plan(check, skip))
+    let config = tasks_config();
+    crate::audit_waiver::check(&config.root)?;
+    validate::run(&config, plan(check, skip))
 }
 
 pub fn module_size() -> Result<String, String> {

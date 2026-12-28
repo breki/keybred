@@ -8,6 +8,8 @@ use gpui::prelude::FluentBuilder;
 use gpui::{ParentElement, Styled};
 use std::fmt::Write as _;
 
+mod command;
+
 #[derive(Default)]
 pub(super) struct Activity {
     pub(super) title: String,
@@ -21,6 +23,9 @@ pub(super) struct Activity {
     terminal_check_failed: bool,
     pub(super) batch: Batch,
     pub(super) wait: Option<WaitSeries>,
+    session: Option<u64>,
+    saved_command: Option<String>,
+    polls: command::PollHistory,
 }
 
 pub(super) struct WaitSeries {
@@ -163,6 +168,25 @@ fn edit_title(file: &str, project_root: &Path) -> String {
     )
 }
 
+fn visible_input(
+    input: String,
+    kind: ToolKind,
+    batch: &Batch,
+    saved_helper: bool,
+) -> String {
+    let unresolved = kind == ToolKind::Batch
+        && batch.calls.is_empty()
+        && input.contains("load(");
+    if saved_helper
+        || (kind == ToolKind::Other || unresolved)
+            && !input.trim_start().starts_with(['{', '['])
+    {
+        input
+    } else {
+        String::new()
+    }
+}
+
 impl TranscriptPanel {
     pub(super) fn apply_activity(
         &mut self,
@@ -180,15 +204,13 @@ impl TranscriptPanel {
                 claude,
                 batch,
                 wait_target,
+                saved_helper,
                 ..
             } => {
-                let input = if kind == ToolKind::Other
-                    && !input.trim_start().starts_with(['{', '['])
-                {
-                    input
-                } else {
-                    String::new()
-                };
+                let mut input =
+                    visible_input(input, kind, &batch, saved_helper);
+                let saved_command = (saved_helper && kind == ToolKind::Command)
+                    .then(|| std::mem::take(&mut input));
                 let title = match &claude {
                     Some(ClaudeCall::Edit { file, .. }) => {
                         edit_title(file, &self.project_root)
@@ -201,6 +223,7 @@ impl TranscriptPanel {
                         title,
                         kind,
                         input,
+                        saved_command,
                         command,
                         claude,
                         batch,
@@ -212,7 +235,7 @@ impl TranscriptPanel {
                     },
                 )
             }
-            ToolEvent::Result { id, result } => {
+            ToolEvent::Result { id, mut result } => {
                 if let Some(&index) = self.calls.get(&id) {
                     self.update_activity_result(index, result, cx);
                     return false;
@@ -220,6 +243,7 @@ impl TranscriptPanel {
                 let unlinked =
                     result.followup == Some(TerminalFollowup::Unlinked);
                 let activity = Activity {
+                    input: result.poll_input.take().unwrap_or_default(),
                     title: if unlinked {
                         "Terminal interaction"
                     } else {
@@ -261,6 +285,7 @@ impl TranscriptPanel {
             timestamp,
             block: Block::default(),
             activity: Some(Box::new(activity)),
+            voice_expanded: false,
         });
         true
     }
@@ -288,6 +313,8 @@ impl TranscriptPanel {
             {
                 image.asset.clone().remove_asset(cx);
             }
+            activity.session = result.shell.and_then(|shell| shell.session);
+            activity.polls = command::PollHistory::default();
             activity.result = Some(result);
         }
         if activity.images().iter().any(|block| block.image.is_some()) {
@@ -305,10 +332,27 @@ impl Activity {
     }
 
     pub(super) fn append_terminal_result(&mut self, mut next: ToolResult) {
+        if let Some(input) = next.poll_input.take() {
+            let timing = next
+                .wall_time
+                .map_or_else(String::new, |time| format!(" · {time:.1} s"));
+            self.polls.push(format!("write_stdin{timing}\n{input}"));
+        }
         let Some(result) = &mut self.result else {
             self.result = Some(next);
             return;
         };
+        if self.saved_command.is_some()
+            && let Some(session) = next.polled_session
+            && result.shell.is_none()
+            && result.output.parse::<u64>() == Ok(session)
+        {
+            self.session = Some(session);
+            result.output.clear();
+            result.status = next.status.clone();
+            result.shell = next.shell;
+            result.failed = next.failed;
+        }
         self.terminal_input_sent |=
             next.followup == Some(TerminalFollowup::InputSent);
         let exit = next.shell.and_then(|shell| shell.exit);
@@ -344,6 +388,9 @@ impl Activity {
     }
 
     pub(super) fn wall_time(&self) -> Option<String> {
+        if let Some(time) = self.command_time() {
+            return Some(format!("{time:.1} s"));
+        }
         let earlier = self.wait.iter().flat_map(|series| &series.earlier);
         let mut times = earlier
             .chain(self.result.iter())
@@ -395,6 +442,7 @@ impl Activity {
                     output
                 },
             ),
+            ("exec_command", self.saved_command.as_deref().unwrap_or("")),
             ("Tool input", self.input.as_str()),
             (
                 "Terminal input",
@@ -422,7 +470,11 @@ impl Activity {
     }
 
     pub(super) fn append_clipboard(&self, copied: &mut String) {
-        copied.push_str(&self.title);
+        copied.push_str(if self.is_stop_hook() {
+            "Keybred Stop hook"
+        } else {
+            &self.title
+        });
         copied.push_str(" · ");
         copied.push_str(self.status());
         if let Some(time) = self.wall_time() {
@@ -430,10 +482,19 @@ impl Activity {
             copied.push_str(&time);
         }
         if !self.expanded
-            && let Some(command) = &self.command
+            && !self.is_stop_hook()
+            && let Some(command) = self.caption()
         {
             copied.push('\n');
             copied.push_str(command.lines().next().unwrap_or(command));
+        }
+        if self.expanded && self.is_stop_hook() {
+            let _ = write!(copied, "\n{}", command::CHECKS);
+        }
+        if self.expanded
+            && let Some(label) = self.session_label()
+        {
+            let _ = write!(copied, "\n{label}");
         }
         let results = self.paired_batch_results();
         if self.expanded {
@@ -464,6 +525,10 @@ impl Activity {
             copied.push_str(label);
             copied.push('\n');
             copied.push_str(text);
+        }
+        for poll in self.visible_polls() {
+            copied.push('\n');
+            copied.push_str(poll);
         }
         for image in self.images() {
             copied.push('\n');
@@ -583,7 +648,7 @@ impl Activity {
     ) -> Div {
         let paired = self.paired_batch_results();
         let marker = if self.expanded { "▾" } else { "▸" };
-        let caption = if let Some(command) = &self.command {
+        let caption = if let Some(command) = self.caption() {
             format!("{marker} {command}")
         } else if self.batch.calls.is_empty() {
             format!("{marker} {}", self.title)
@@ -620,6 +685,7 @@ impl Activity {
             .min_w_0()
             .gap_1()
             .child(strip(caption).when(!self.expanded, Styled::truncate))
+            .children(self.command_summary(monospace))
             .children(per_call.filter(|_| self.expanded))
             .children(
                 self.expanded
@@ -630,13 +696,19 @@ impl Activity {
                     }),
             )
             .children(
-                self.details().filter(|(label, _)| *label != "Command").map(
-                    |(label, text)| {
+                self.details()
+                    .filter(|(label, _)| {
+                        *label != "Command" || self.is_stop_hook()
+                    })
+                    .map(|(label, text)| {
                         div().child(div().text_color(muted).child(label)).child(
                             monospace.style(div()).child(text.to_owned()),
                         )
-                    },
-                ),
+                    }),
+            )
+            .children(
+                self.visible_polls()
+                    .map(|poll| monospace.style(div()).child(poll.to_owned())),
             )
             .children(self.images().iter().enumerate().map(|(index, image)| {
                 render_block(
@@ -664,7 +736,9 @@ impl Activity {
         } else {
             ("✓", colors.success, None)
         };
-        let label = if self.kind == ToolKind::Batch {
+        let label = if self.saved_command.is_some() {
+            Some(self.status().to_owned())
+        } else if self.kind == ToolKind::Batch {
             Some(
                 self.paired_batch_results()
                     .map_or_else(|| self.status().to_owned(), batch_status),

@@ -7,6 +7,7 @@ use super::{Block, image_block};
 mod batch;
 mod edit;
 mod execution;
+mod helpers;
 mod terminal;
 
 pub(crate) use batch::{Batch, BatchCall, BatchResult};
@@ -35,6 +36,7 @@ pub(crate) enum ToolEvent {
         command: Option<String>,
         claude: Option<ClaudeCall>,
         interaction: Option<TerminalInteraction>,
+        saved_helper: bool,
         batch: Batch,
         wait_target: Option<String>,
     },
@@ -59,6 +61,8 @@ pub(crate) struct ToolResult {
     pub(crate) edit_patch: Option<String>,
     pub(crate) shell: Option<ShellResult>,
     pub(crate) followup: Option<TerminalFollowup>,
+    pub(crate) poll_input: Option<String>,
+    pub(crate) polled_session: Option<u64>,
     pub(crate) output_truncated: bool,
     pub(crate) batch: Vec<BatchResult>,
 }
@@ -234,6 +238,7 @@ fn call(
         command: (kind != ToolKind::Batch).then_some(command).flatten(),
         claude,
         interaction: execution::terminal_interaction(name, input),
+        saved_helper: false,
         batch,
         wait_target: (name == "wait")
             .then(|| {

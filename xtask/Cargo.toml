@@ -29,4 +29,6 @@ clean-cache = ["rustbase-xtask/clean-cache"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+jiff = { version = "=1.0.3", default-features = false, features = ["std"] }
 rustbase-xtask = { version = "=0.5.1", features = ["clap", "project-checks"] }
+toml = { version = "=0.8.23", default-features = false, features = ["parse"] }

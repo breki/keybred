@@ -1,3 +1,4 @@
+mod audit_waiver;
 mod helpers;
 mod validate;
 
@@ -44,7 +45,15 @@ fn main() {
     let cli = Cli::parse();
 
     let result = match cli.command {
-        XCommand::Lib(cmd) => cli::run(cmd, &tasks_config()),
+        XCommand::Lib(cmd) => {
+            let config = tasks_config();
+            if matches!(cmd, LibCommand::Audit) {
+                audit_waiver::check(&config.root)
+                    .and_then(|()| cli::run(cmd, &config))
+            } else {
+                cli::run(cmd, &config)
+            }
+        }
         XCommand::ModuleSize => {
             validate::module_size().map(|detail| println!("{detail}"))
         }

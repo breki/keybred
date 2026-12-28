@@ -66,7 +66,7 @@ impl TranscriptPanel {
                     if panel.generation == generation {
                         panel.select(index, event.modifiers().shift);
                         if !event.modifiers().shift {
-                            panel.toggle_activity(index);
+                            panel.toggle_details(index);
                         }
                         cx.notify();
                     }
@@ -103,6 +103,13 @@ impl TranscriptPanel {
                             monospace,
                             images.as_ref(),
                         ),
+                        None if row.block.kind
+                            == BlockKind::VoiceTranscript =>
+                        {
+                            render_voice_transcript(
+                                row, colors, background, monospace,
+                            )
+                        }
                         None => render_block(
                             &row.block,
                             colors,
@@ -236,6 +243,33 @@ impl TranscriptPanel {
 pub(super) struct BlockControls {
     copy: Option<gpui::Stateful<Div>>,
     selected_link: Option<usize>,
+}
+
+fn render_voice_transcript(
+    row: &Row,
+    colors: UiColors,
+    background: u32,
+    monospace: Monospace<'_>,
+) -> Div {
+    let label = if row.voice_expanded {
+        "▾ Voice transcript"
+    } else {
+        "▸ Voice transcript"
+    };
+    div()
+        .cursor(CursorStyle::PointingHand)
+        .child(div().text_size(monospace.size).child(label))
+        .children(row.voice_expanded.then(|| {
+            render_block(
+                &row.block,
+                colors,
+                background,
+                monospace,
+                None,
+                0,
+                BlockControls::default(),
+            )
+        }))
 }
 
 pub(super) fn render_block(
@@ -417,7 +451,7 @@ impl Render for TranscriptPanel {
                 .child(if links_selected {
                     "↑ ↓ Select · ← → Choose link · Enter Open link · Ctrl+Shift+C Copy · Esc Terminal"
                 } else {
-                    "↑ ↓ Select · Enter Copy code / Toggle activity · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy selection · Ctrl+Shift+M Copy message · Esc Terminal"
+                    "↑ ↓ Select · Enter Copy code / Toggle details · Shift+↑ ↓ Extend · Ctrl+Shift+C Copy selection · Ctrl+Shift+M Copy message · Esc Terminal"
                 }))
     }
 }

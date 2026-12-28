@@ -320,6 +320,116 @@ fn codex_keeps_one_copy_when_both_prompt_events_are_logged() {
 }
 
 #[test]
+fn realtime_delegation_shows_only_the_new_codex_prompt_once() {
+    let text = concat!(
+        "<realtime_delegation>\n",
+        "<input>Check **this** file.</input>\n",
+        "<transcript_delta>assistant: Earlier reply\n",
+        "user: Check **this** file.</transcript_delta>\n",
+        "</realtime_delegation>"
+    );
+    let legacy = json!({
+        "type":"event_msg","payload":{"type":"user_message","message":text,
+            "local_images":["example.png"]}
+    });
+    let current = json!({
+        "type":"event_msg","payload":{"type":"item_completed","item":{
+            "type":"UserMessage","content":[
+                {"type":"Text","text":text},
+                {"type":"local_image","path":"example.png"}
+            ]
+        }}
+    });
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(file, "{legacy}\n{current}").unwrap();
+    let update = LogReader::default()
+        .read(file.path(), TabProgram::Codex)
+        .unwrap();
+    assert_eq!(update.messages.len(), 1);
+    let blocks = &update.messages[0].blocks;
+    assert_eq!(blocks.len(), 3);
+    assert_eq!(blocks[0].text, "Check this file.");
+    assert!(blocks[0].highlights[0].1.bold);
+    assert_eq!(blocks[1].kind, BlockKind::VoiceTranscript);
+    assert_eq!(
+        blocks[1].text,
+        "Codex: Earlier reply\nYou: Check **this** file."
+    );
+    assert_eq!(blocks[2].image_target.as_deref(), Some("example.png"));
+}
+
+#[test]
+fn realtime_delegation_keeps_continuations_and_decodes_entities_once() {
+    let text = concat!(
+        "<realtime_delegation><input>Why?</input>",
+        "<transcript_delta>user: A &lt; B &amp; C\n",
+        "continued\nassistant: Use &amp;lt; literally.\n",
+        "user: Why?</transcript_delta></realtime_delegation>"
+    );
+    let record = json!({
+        "type":"event_msg","payload":{"type":"user_message","message":text}
+    });
+    let result = message(TabProgram::Codex, &record).unwrap();
+    assert_eq!(result.blocks.len(), 2);
+    let context = &result.blocks[1];
+    assert_eq!(
+        context.text,
+        "You: A < B & C\ncontinued\nCodex: Use &lt; literally.\nYou: Why?"
+    );
+    assert_eq!(context.highlights.len(), 3);
+    assert!(context.highlights.iter().all(|(_, style)| style.bold));
+}
+
+#[test]
+fn realtime_delegation_accepts_input_without_a_transcript() {
+    for source in ["", "<source>transcript_tail_flush</source>\n"] {
+        let text = format!(
+            "<realtime_delegation>\n{source}  \
+             <input>Compare a &lt; b &amp; c &gt; d</input>\n\
+             </realtime_delegation>"
+        );
+        let record = json!({
+            "type":"event_msg","payload":{"type":"user_message","message":text}
+        });
+        let result = message(TabProgram::Codex, &record).unwrap();
+        assert_eq!(result.blocks.len(), 1);
+        assert_eq!(result.blocks[0].text, "Compare a < b & c > d");
+    }
+}
+
+#[test]
+fn realtime_delegation_preserves_other_text_and_incomplete_wrappers() {
+    let wrapper = concat!(
+        "<realtime_delegation><input>New prompt</input>",
+        "<transcript_delta>Context</transcript_delta></realtime_delegation>"
+    );
+    for text in [
+        format!("Example: {wrapper}"),
+        format!("{wrapper} trailing text"),
+        wrapper.replace("</input>", ""),
+        wrapper.replace("</transcript_delta>", ""),
+    ] {
+        let record = json!({
+            "type":"event_msg","payload":{"type":"user_message","message":text}
+        });
+        let result = message(TabProgram::Codex, &record).unwrap();
+        assert_eq!(result.blocks[0].text, text);
+    }
+    let assistant = json!({
+        "type":"event_msg","payload":{"type":"agent_message","message":wrapper}
+    });
+    assert_eq!(
+        message(TabProgram::Codex, &assistant).unwrap().blocks[0].text,
+        wrapper
+    );
+    let claude = json!({"type":"user","message":{"content":wrapper}});
+    assert_eq!(
+        message(TabProgram::Claude, &claude).unwrap().blocks[0].text,
+        wrapper
+    );
+}
+
+#[test]
 fn codex_uses_embedded_bytes_for_a_clipboard_attachment() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     let mut reader = LogReader::default();
@@ -914,6 +1024,102 @@ fn ordinary_codex_tool_results_keep_shell_shaped_json() {
         Some(ToolEvent::Result { result, .. })
             if result.output == output && result.status.is_none()
     ));
+}
+
+#[test]
+fn saved_helpers_link_the_two_stop_hook_runs_across_reads() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let mut reader = LogReader::default();
+    let call = |id, input: &str| {
+        json!({"type":"response_item","payload":{
+            "type":"custom_tool_call","call_id":id,"name":"exec","input":input
+        }})
+    };
+    let output = |id, seconds: f64, text: &str| {
+        json!({"type":"response_item","payload":{
+            "type":"custom_tool_call_output","call_id":id,"output":[
+                {"type":"input_text","text":format!("Script completed\nWall time {seconds} seconds\nOutput:\n")},
+                {"type":"input_text","text":text}
+            ]
+        }})
+    };
+    let setup = concat!(
+        r#"store('run',`async(cmd,opts={})=>tools.exec_command({cmd,login:false,...opts})`)"#,
+        "\n",
+        r#"store('esc',`async(cmd,justification,extra={})=>{let r=await eval(load('run'))(cmd,{sandbox_permissions:'require_escalated',justification,...extra});text(r.session_id??r.output);if(r.exit_code)text(r.exit_code)}`)"#,
+        "\n",
+        r#"store("poll",`async(id,wait=10000)=>text(await tools.write_stdin({session_id:id,chars:'',yield_time_ms:wait,max_output_tokens:500}))`)"#
+    );
+    let launch = concat!(
+        r#"store("hook",`async()=>eval(load("esc"))("time bash -c 'root=\\"$(git rev-parse --show-toplevel)\\" && bash \\"$root/scripts/check-rustbase-pin.sh\\" && bash \\"$root/.rustbase/scripts/codex-stop-check.sh\\"' <<< '{}'","Rerun the exact Stop hook",{yield_time_ms:500,max_output_tokens:500})`)"#,
+        "\nawait eval(load('hook'))()"
+    );
+    writeln!(
+        file,
+        "{}\n{}",
+        call("setup", setup),
+        output("setup", 0.1, "")
+    )
+    .unwrap();
+    reader.read(file.path(), TabProgram::Codex).unwrap();
+    for (id, input, session, elapsed) in [
+        ("first", launch, 33401, 3.3),
+        ("second", "await eval(load('hook'))()", 94294, 3.1),
+    ] {
+        writeln!(
+            file,
+            "{}\n{}",
+            call(id, input),
+            output(id, elapsed, &session.to_string())
+        )
+        .unwrap();
+        let update = reader.read(file.path(), TabProgram::Codex).unwrap();
+        assert_eq!(update.messages.len(), 2);
+        assert!(matches!(update.messages[0].blocks[0].activity.as_deref(),
+            Some(ToolEvent::Call {kind:ToolKind::Command,command:Some(cmd),..})
+                if cmd.contains("bash \"$root/.rustbase/scripts/codex-stop-check.sh\"")));
+        assert!(matches!(update.messages[1].blocks[0].activity.as_deref(),
+            Some(ToolEvent::Result {result,..}) if result.output == session.to_string()));
+        if session == 33401 {
+            let pending =
+                json!({"chunk_id":"b503c7","session_id":33401,"output":""});
+            writeln!(
+                file,
+                "{}\n{}",
+                call("pending", "await eval(load('poll'))(33401,20000)"),
+                output("pending", 20., &pending.to_string())
+            )
+            .unwrap();
+        }
+        let (wait, seconds, stdout) = if session == 33401 {
+            (
+                30000,
+                28.3,
+                "{}\n\nreal\t1m7.115s\nuser\t3m24.608s\nsys\t0m14.893s\n",
+            )
+        } else {
+            (
+                20000,
+                19.6,
+                "{}\n\nreal\t0m22.502s\nuser\t0m17.057s\nsys\t0m5.949s\n",
+            )
+        };
+        let poll = format!("await eval(load('poll'))({session},{wait})");
+        let shell = json!({"chunk_id":"a9791c","exit_code":0,"output":stdout});
+        writeln!(
+            file,
+            "{}\n{}",
+            call("finish", &poll),
+            output("finish", seconds, &shell.to_string())
+        )
+        .unwrap();
+        let update = reader.read(file.path(), TabProgram::Codex).unwrap();
+        assert_eq!(update.messages.len(), if session == 33401 { 2 } else { 1 });
+        for message in &update.messages {
+            assert!(matches!(message.blocks[0].activity.as_deref(),
+                Some(ToolEvent::Result {id:target,result}) if target == id && result.followup == Some(TerminalFollowup::Poll)));
+        }
+    }
 }
 
 #[test]

@@ -48,6 +48,7 @@ pub(crate) enum BlockKind {
     Quote,
     Code,
     Image,
+    VoiceTranscript,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -421,7 +422,7 @@ impl LogReader {
         }
         message.blocks.retain_mut(|block| {
             block.activity.as_deref_mut().is_none_or(|event| {
-                Arc::make_mut(&mut self.terminal_calls).retain(event)
+                Arc::make_mut(&mut self.terminal_calls).retain(event, payload)
             })
         });
         if message.blocks.is_empty() {
@@ -612,12 +613,10 @@ fn decode_message(
         }
         _ => return None,
     };
-    let claude_user = program == TabProgram::Claude && role == Role::User;
+    let user = (role == Role::User).then_some(program);
     let mut blocks = match content {
-        Value::String(text) => text_blocks(text, claude_user),
-        Value::Array(items) => {
-            structured_content(program, items, record, claude_user)
-        }
+        Value::String(text) => text_blocks(text, user),
+        Value::Array(items) => structured_content(program, items, record, user),
         _ => Vec::new(),
     };
     if kind == "event_msg" && payload["type"] == "user_message" {
@@ -653,7 +652,7 @@ fn structured_content(
     program: TabProgram,
     items: &[Value],
     record: &Value,
-    claude_user: bool,
+    user: Option<TabProgram>,
 ) -> Vec<Block> {
     // Claude records this metadata at the message level, without a tool ID.
     let metadata = if program == TabProgram::Claude
@@ -675,7 +674,7 @@ fn structured_content(
             {
                 return vec![Block::activity(event)];
             }
-            content_blocks(item, claude_user)
+            content_blocks(item, user)
         })
         .collect()
 }
@@ -712,23 +711,97 @@ fn generated_image(item: &Value) -> Option<Message> {
     })
 }
 
-fn content_blocks(item: &Value, claude_user: bool) -> Vec<Block> {
+fn content_blocks(item: &Value, user: Option<TabProgram>) -> Vec<Block> {
     match item["type"].as_str() {
         Some("Text" | "text" | "input_text" | "output_text") => item["text"]
             .as_str()
-            .map_or_else(Vec::new, |text| text_blocks(text, claude_user)),
+            .map_or_else(Vec::new, |text| text_blocks(text, user)),
         _ => image_block(item).into_iter().collect(),
     }
 }
 
-fn text_blocks(text: &str, claude_user: bool) -> Vec<Block> {
-    if claude_user && let Some(text) = claude_command(text) {
+fn text_blocks(text: &str, user: Option<TabProgram>) -> Vec<Block> {
+    if user == Some(TabProgram::Claude)
+        && let Some(text) = claude_command(text)
+    {
         return vec![Block {
             text,
             ..Block::default()
         }];
     }
+    if user == Some(TabProgram::Codex)
+        && let Some((input, transcript)) = realtime_delegation(text)
+    {
+        let mut blocks = markdown::parse(input);
+        if let Some(transcript) =
+            transcript.filter(|text| !text.trim().is_empty())
+        {
+            blocks.push(voice_transcript(transcript));
+        }
+        return blocks;
+    }
     markdown::parse(text)
+}
+
+fn realtime_delegation(text: &str) -> Option<(&str, Option<&str>)> {
+    // Codex includes the recent conversation as context for the new prompt.
+    let body = text
+        .trim()
+        .strip_prefix("<realtime_delegation>")?
+        .strip_suffix("</realtime_delegation>")?
+        .trim();
+    let body = body
+        .strip_prefix("<source>transcript_tail_flush</source>")
+        .unwrap_or(body)
+        .trim_start();
+    let (input, rest) = body.strip_prefix("<input>")?.split_once("</input>")?;
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Some((input, None));
+    }
+    let transcript = rest
+        .strip_prefix("<transcript_delta>")?
+        .strip_suffix("</transcript_delta>")?;
+    Some((input, Some(transcript)))
+}
+
+fn voice_transcript(text: &str) -> Block {
+    let mut block = Block {
+        kind: BlockKind::VoiceTranscript,
+        ..Block::default()
+    };
+    for (index, line) in text.lines().enumerate() {
+        if index > 0 {
+            block.text.push('\n');
+        }
+        let line = line
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        let turn = line
+            .strip_prefix("user: ")
+            .map(|text| ("You:", text))
+            .or_else(|| {
+                line.strip_prefix("assistant: ")
+                    .map(|text| ("Codex:", text))
+            });
+        let Some((speaker, content)) = turn else {
+            block.text.push_str(&line);
+            continue;
+        };
+        let start = block.text.len();
+        block.text.push_str(speaker);
+        block.highlights.push((
+            start..block.text.len(),
+            Inline {
+                bold: true,
+                ..Inline::default()
+            },
+        ));
+        block.text.push(' ');
+        block.text.push_str(content);
+    }
+    block
 }
 
 fn claude_command(text: &str) -> Option<String> {

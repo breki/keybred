@@ -124,6 +124,7 @@ struct Row {
     timestamp: Option<Timestamp>,
     block: Block,
     activity: Option<Box<Activity>>,
+    voice_expanded: bool,
 }
 
 impl Row {
@@ -442,6 +443,7 @@ impl TranscriptPanel {
                     timestamp,
                     block,
                     activity: None,
+                    voice_expanded: false,
                 });
                 self.last_message_key.clone_from(&message.key);
                 continuation = true;
@@ -536,18 +538,24 @@ impl TranscriptPanel {
         }
     }
 
-    fn toggle_activity(&mut self, index: usize) {
-        if let Some(visible) = self.visible_index(index)
-            && let Some(activity) = &mut self.rows[index].activity
-        {
-            self.following = false;
+    fn toggle_details(&mut self, index: usize) {
+        let Some(visible) = self.visible_index(index) else {
+            return;
+        };
+        let row = &mut self.rows[index];
+        if let Some(activity) = &mut row.activity {
             activity.expanded = !activity.expanded;
-            self.remeasure_row(index);
-            self.list.scroll_to(ListOffset {
-                item_ix: visible,
-                offset_in_item: px(0.),
-            });
+        } else if row.block.kind == BlockKind::VoiceTranscript {
+            row.voice_expanded = !row.voice_expanded;
+        } else {
+            return;
         }
+        self.following = false;
+        self.remeasure_row(index);
+        self.list.scroll_to(ListOffset {
+            item_ix: visible,
+            offset_in_item: px(0.),
+        });
     }
 
     fn release_images(&self, cx: &mut App) {

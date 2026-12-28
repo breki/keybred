@@ -134,7 +134,7 @@ fn statement(script: &str) -> Option<(&str, &str)> {
     (depth == 0).then_some((script, ""))
 }
 
-fn quoted(text: &str, delimiter: char) -> Option<&str> {
+pub(super) fn quoted(text: &str, delimiter: char) -> Option<&str> {
     let mut chars = text[1..].char_indices();
     while let Some((offset, c)) = chars.next() {
         if c == '\\' {

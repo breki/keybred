@@ -185,18 +185,29 @@ press Enter. This copies only that block's code, including its indentation.
 Click a Markdown link to open it in your browser. From the keyboard,
 select the block, choose a link with Left or Right, and press Enter.
 
+For a Codex voice request, click **Voice transcript** or select it and
+press Enter to see the conversation supplied with the prompt. The
+transcript includes the final question when Codex recorded it there.
+Copying includes these speaker turns while the transcript is expanded.
+
 Tool calls and subagent invocations appear as collapsed activity rows.
 Select one and press Enter, or click it, to see its details. The collapsed
-command card shows the command in a strip, and a tool batch lists its tool
-names. The footer shows status on the left and timing on the right.
+command card shows the command or a label such as **Keybred Stop hook**.
+A tool batch lists its tool names. The footer shows status on the left
+and timing on the right.
 Expanding a tool batch pairs each call's input and output where the log
 records their order. Output that can't be paired stays with the batch.
 Consecutive checks that wait for the same task share a card and total wait
 time. Expand it to see each check.
-In Codex, **Run command** collects output and the final exit status from
-later checks on the same command. Empty polls are hidden. The expanded
-entry shows input sent and failed checks, and keeps the original call's
-recorded wall time. A check appears separately as
+In Codex, a command card collects output and the final exit status from
+later checks. Each poll asks for output or completion of the same run.
+Keybred recognizes some JavaScript helpers saved earlier in the log.
+Expand a linked card to see the original command, session ID, calls and
+wait times for the last 16 polls.
+A timed command shows the shell's total duration in the footer when
+available. Otherwise the footer shows the original call's wall time.
+The expanded entry shows input sent and failed checks. A check appears
+separately as
 **Terminal interaction** when Keybred can't link it to a command.
 
 Claude Code Edit cards show the project-relative path when available and
@@ -693,8 +704,14 @@ GPUI 0.3.0 uses the separate `gpui_platform` crate to start the native
 backend on Linux and Windows. The upgrade removes `proc-macro-error2`
 from the build. It requires Rust 1.100 or newer. The maintainer approved
 a local cooldown override to verify this upgrade before 23 December 2026.
-The local advisory database reports no known vulnerabilities and five
-unmaintained-dependency warnings for the updated lockfile.
+The December 28 security update moved the compatible `zbus` dependency
+to 6.9.0. GPUI still uses 5.19.0 for Linux accessibility and portals.
+A local D-Bus peer can interrupt those connections. Keybred's audit
+exception for [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
+expires after January 11, 2027 UTC. Both `cargo xtask audit` and
+`cargo xtask validate` enforce the deadline and locked versions.
+Remove the entry from `.cargo/audit.toml` when the dependency changes
+and run `cargo xtask audit` again.
 
 For GPUI 0.2.2, preflight pinned fresh transitive dependencies to aged versions.
 pin-project-lite 0.2.19 is retained for its upstream soundness fixes;

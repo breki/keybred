@@ -61,7 +61,7 @@ const CONTEXTUAL: &[(&str, &str, &str)] = &[
     ),
     (
         "Session Stream",
-        "Open link, copy code, or expand activity",
+        "Open link, copy code, or toggle activity or voice transcript",
         "Enter",
     ),
     (

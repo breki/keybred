@@ -58,6 +58,11 @@ impl TranscriptPanel {
         }
         let mut copied = String::new();
         for row in &self.rows[start..end] {
+            if row.block.kind == BlockKind::VoiceTranscript
+                && !row.voice_expanded
+            {
+                continue;
+            }
             if !copied.is_empty() {
                 copied.push_str("\n\n");
             }
@@ -71,7 +76,7 @@ impl TranscriptPanel {
                 copied.push_str(&row.block.text);
             }
         }
-        Some(copied)
+        (!copied.is_empty()).then_some(copied)
     }
 }
 impl TranscriptPanel {
@@ -149,7 +154,7 @@ impl TranscriptPanel {
                     {
                         cx.open_url(url);
                     } else if !self.copy_code_block(selection.cursor, cx) {
-                        self.toggle_activity(selection.cursor);
+                        self.toggle_details(selection.cursor);
                     }
                 }
             }

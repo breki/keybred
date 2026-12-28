@@ -1,0 +1,7 @@
+[advisories]
+# GPUI 0.3.0 still needs zbus 5 for Linux accessibility and portals.
+# A local D-Bus peer can interrupt those connections. The 6.x path is fixed.
+# Remove this exception when GPUI drops zbus 5 or by 2027-01-12 UTC.
+# cargo xtask audit and cargo xtask validate check the deadline and lockfile.
+# Plain cargo audit ignores the advisory until the entry is removed.
+ignore = ["RUSTSEC-2026-0724"]

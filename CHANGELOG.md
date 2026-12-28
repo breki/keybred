@@ -14,16 +14,24 @@ and this project adheres to
 
 - Press Ctrl+Alt+Z or use Quick Actions to toggle larger text in the focused
   terminal or auxiliary shell without changing saved font settings.
+- Expand Voice transcript in a Codex request to read the conversation with
+  speaker labels.
 
 ### Changed
 
 - Move Add project and Launch directory to the Open project header so they stay
   accessible during search. Compact results show the parent folder or Bombyx
   host.
+- Group recognized Codex helper calls and polls into a single command card.
+  Expand it for the original calls and timings. Timed runs show the full shell
+  duration.
 
 ### Fixed
 
 - Clicking the auxiliary Shell pane now sends keyboard input to that shell.
+- Update zbus 6 to 6.9.0 for RUSTSEC-2026-0724. Linux accessibility and portals
+  still use affected zbus 5.19.0. A local D-Bus peer can interrupt those
+  connections.
 
 ### Removed
 

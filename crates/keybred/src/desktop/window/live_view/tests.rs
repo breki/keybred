@@ -40,6 +40,7 @@ fn balloon_timestamps_use_only_the_last_block_and_skip_matching_seconds() {
         timestamp: Some(time.parse().unwrap()),
         block: Block::default(),
         activity: None,
+        voice_expanded: false,
     });
     assert_eq!(balloon_timestamp(&rows, 0, 0), None);
     assert_eq!(balloon_timestamp(&rows, 1, 0), rows[1].timestamp);
